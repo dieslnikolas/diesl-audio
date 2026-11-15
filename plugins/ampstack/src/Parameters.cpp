@@ -9,10 +9,13 @@ const std::array<ModuleInfo, numModules>& moduleInfos()
         { Module::gate, "Noise Gate", "GATE", ids::gateOn, 0xff3ec9b6 },
         { Module::comp, "Compressor", "COMP", ids::compOn, 0xff4f9dff },
         { Module::pitch, "Pitch", "PITCH", ids::pitchOn, 0xffa57bff },
+        { Module::pedal, "Pedal", "PEDAL", ids::pedalOn, 0xffc9d13e },
         { Module::amp, "Amp", "AMP", ids::ampOn, 0xfff5a524 },
         { Module::cab, "Cabinet IR", "CAB", ids::cabOn, 0xffff7a45 },
         { Module::eq, "Equalizer", "EQ", ids::eqOn, 0xff7bd88f },
         { Module::doubler, "Doubler", "DOUBLE", ids::dblOn, 0xffff6fae },
+        { Module::delay, "Delay", "DELAY", ids::dlyOn, 0xff5ec8ff },
+        { Module::reverb, "Reverb", "REVERB", ids::revOn, 0xff8f8cff },
         { Module::bass, "Bass Sim", "BASS", ids::bassOn, 0xffe8505b },
     } };
     return infos;
@@ -80,12 +83,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 
     addBool (layout, ids::pitchOn, "Pitch On", false);
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::pitchMode, 1 }, "Pitch Mode",
-                                                              juce::StringArray { "Octaver", "Shift" }, 0));
+                                                              juce::StringArray { "Octaver", "Shift", "Sub" }, 0));
     addFloat (layout, ids::octDown, "Octave Down", Range (0.0f, 1.0f), 0.7f, formatPercent);
     addFloat (layout, ids::octUp, "Octave Up", Range (0.0f, 1.0f), 0.0f, formatPercent);
     addFloat (layout, ids::octDry, "Octave Dry", Range (0.0f, 1.0f), 1.0f, formatPercent);
     addFloat (layout, ids::shiftSemitones, "Shift", Range (-12.0f, 12.0f, 1.0f), -2.0f, formatSemitones);
     addFloat (layout, ids::shiftMix, "Shift Mix", Range (0.0f, 1.0f), 1.0f, formatPercent);
+
+    addBool (layout, ids::pedalOn, "Pedal On", false);
+    addFloat (layout, ids::pedalInput, "Pedal Drive", Range (-24.0f, 24.0f, 0.1f), 0.0f, formatDb);
+    addFloat (layout, ids::pedalOutput, "Pedal Level", Range (-24.0f, 24.0f, 0.1f), 0.0f, formatDb);
 
     addBool (layout, ids::ampOn, "Amp On", true);
     addFloat (layout, ids::ampInput, "Amp Input", Range (-24.0f, 24.0f, 0.1f), 0.0f, formatDb);
@@ -111,7 +118,25 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     addFloat (layout, ids::dblSpread, "Double Spread", skewed (5.0f, 40.0f, 15.0f), 16.0f, formatMs);
     addFloat (layout, ids::dblHumanize, "Double Humanize", Range (0.0f, 1.0f), 0.5f, formatPercent);
 
+    addBool (layout, ids::dlyOn, "Delay On", false);
+    addFloat (layout, ids::dlyTime, "Delay Time", skewed (20.0f, 2000.0f, 350.0f), 380.0f, formatMs);
+    addBool (layout, ids::dlySync, "Delay Sync", false);
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::dlyDivision, 1 }, "Delay Division",
+                                                              delayDivisionNames, 1));
+    addFloat (layout, ids::dlyFeedback, "Delay Feedback", Range (0.0f, 0.95f), 0.3f, formatPercent);
+    addFloat (layout, ids::dlyMix, "Delay Mix", Range (0.0f, 1.0f), 0.25f, formatPercent);
+    addFloat (layout, ids::dlyTone, "Delay Tone", skewed (800.0f, 16000.0f, 3500.0f), 4000.0f, formatHz);
+    addBool (layout, ids::dlyPingPong, "Delay Ping-Pong", false);
+
+    addBool (layout, ids::revOn, "Reverb On", false);
+    addFloat (layout, ids::revSize, "Reverb Size", Range (0.0f, 1.0f), 0.4f, formatPercent);
+    addFloat (layout, ids::revPredelay, "Reverb Pre-delay", Range (0.0f, 150.0f, 0.1f), 15.0f, formatMs);
+    addFloat (layout, ids::revTone, "Reverb Tone", skewed (1000.0f, 16000.0f, 5000.0f), 6000.0f, formatHz);
+    addFloat (layout, ids::revMix, "Reverb Mix", Range (0.0f, 1.0f), 0.2f, formatPercent);
+
     addBool (layout, ids::bassOn, "Bass On", false);
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::bassMode, 1 }, "Bass Mode",
+                                                              juce::StringArray { "Clean (single notes)", "Chords (lo-fi)" }, 0));
     addFloat (layout, ids::bassLevel, "Bass Level", Range (-36.0f, 12.0f, 0.1f), -6.0f, formatDb);
     addFloat (layout, ids::bassTone, "Bass Tone", skewed (120.0f, 1500.0f, 400.0f), 400.0f, formatHz);
     addFloat (layout, ids::bassDrive, "Bass Drive", Range (0.0f, 1.0f), 0.3f, formatPercent);

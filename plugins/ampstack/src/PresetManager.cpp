@@ -9,38 +9,99 @@ namespace ampstack
 
 juce::File PresetManager::defaultDirectory() { return Library::dataDirectory().getChildFile ("Presets"); }
 
-PresetManager::PresetManager (AmpStackProcessor& p, juce::File dir) : processor (p), directory (std::move (dir)) {}
+PresetManager::PresetManager (AmpStackProcessor& p, juce::File dir)
+    : processor (p), directory (std::move (dir)),
+      factoryDir (directory.getChildFile ("Factory")), userDir (directory.getChildFile ("User"))
+{
+}
 
 void PresetManager::ensureFactoryPresets()
 {
-    if (directory.isDirectory())
-        return;
-    directory.createDirectory();
+   #if JUCE_LINUX || JUCE_BSD
+    // Up to 0.2 the presets lived in ~/.local/share/DieslAudio/AmpStack/Presets; they now sit in the
+    // library next to the amps and cabs. Move them over once.
+    if (juce::SystemStats::getEnvironmentVariable ("AMPSTACK_HOME", {}).isEmpty() && ! directory.exists())
+    {
+        const auto old = juce::File::getSpecialLocation (juce::File::userHomeDirectory)
+                             .getChildFile (".local/share/DieslAudio/AmpStack/Presets");
+        if (old.isDirectory())
+        {
+            directory.getParentDirectory().createDirectory();
+            if (! old.moveFileTo (directory))
+                old.copyDirectoryTo (directory);
+        }
+    }
+   #endif
+
+    factoryDir.createDirectory();
+    userDir.createDirectory();
     writeFactoryPresets();
+
+    // Versions before the Factory/User split kept everything in one folder. A file whose name is a
+    // factory preset is an old copy of it; anything else was saved by the user.
+    for (const auto& f : directory.findChildFiles (juce::File::findFiles, false, juce::String ("*") + extension))
+    {
+        if (fileIn (factoryDir, f.getFileNameWithoutExtension()).existsAsFile())
+            f.deleteFile();
+        else
+            f.moveFileTo (userDir.getChildFile (f.getFileName()));
+    }
+}
+
+juce::File PresetManager::fileIn (const juce::File& dir, const juce::String& name) const
+{
+    return dir.getChildFile (juce::File::createLegalFileName (name) + extension);
 }
 
 juce::File PresetManager::fileFor (const juce::String& name) const
 {
-    return directory.getChildFile (juce::File::createLegalFileName (name) + extension);
+    const auto user = fileIn (userDir, name);
+    return user.existsAsFile() ? user : fileIn (factoryDir, name);
 }
 
-juce::StringArray PresetManager::getPresetNames() const
+bool PresetManager::isFactory (const juce::String& name) const
+{
+    return fileIn (factoryDir, name).existsAsFile() && ! fileIn (userDir, name).existsAsFile();
+}
+
+juce::StringArray PresetManager::namesIn (const juce::File& dir)
 {
     juce::StringArray names;
-    for (const auto& f : directory.findChildFiles (juce::File::findFiles, false, juce::String ("*") + extension))
+    for (const auto& f : dir.findChildFiles (juce::File::findFiles, false, juce::String ("*") + extension))
         names.add (f.getFileNameWithoutExtension());
     names.sortNatural();
     return names;
 }
 
+juce::StringArray PresetManager::getPresetNames() const
+{
+    auto names = getFactoryNames();
+    names.addArray (getUserNames());
+    names.removeDuplicates (false);
+    names.sortNatural();
+    return names;
+}
+
+juce::String PresetManager::suggestUserName (const juce::String& base) const
+{
+    const auto root = base.trim().isEmpty() ? juce::String ("My preset") : base.trim();
+    for (int n = 1;; ++n)
+    {
+        const auto candidate = root + (n == 1 ? " (my)" : " (my " + juce::String (n) + ")");
+        if (! fileIn (factoryDir, candidate).existsAsFile() && ! fileIn (userDir, candidate).existsAsFile())
+            return candidate;
+    }
+}
+
 bool PresetManager::save (const juce::String& name)
 {
-    if (name.trim().isEmpty())
+    const auto clean = name.trim();
+    if (clean.isEmpty() || fileIn (factoryDir, clean).existsAsFile())
         return false;
     auto xml = processor.createStateXml (true);
-    if (! xml->writeTo (fileFor (name)))
+    if (! xml->writeTo (fileIn (userDir, clean)))
         return false;
-    currentName = name.trim();
+    currentName = clean;
     processor.markPresetClean();
     dirty = false;
     sendChangeMessage();
@@ -61,7 +122,7 @@ bool PresetManager::load (const juce::String& name)
 
 bool PresetManager::remove (const juce::String& name)
 {
-    if (! fileFor (name).deleteFile())
+    if (! fileIn (userDir, name).deleteFile())
         return false;
     if (currentName == name)
         currentName = {};
@@ -116,6 +177,9 @@ void PresetManager::writeFactoryPresets()
 
     for (const auto& preset : factory)
     {
+        if (fileIn (factoryDir, preset.name).existsAsFile())
+            continue;
+
         for (auto* p : processor.getParameters())
             if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
                 ranged->setValueNotifyingHost (ranged->getDefaultValue());
@@ -124,7 +188,7 @@ void PresetManager::writeFactoryPresets()
             if (auto* p = apvts.getParameter (id))
                 p->setValueNotifyingHost (p->convertTo0to1 (value));
 
-        processor.createStateXml (false)->writeTo (fileFor (preset.name));
+        processor.createStateXml (false)->writeTo (fileIn (factoryDir, preset.name));
     }
 
     apvts.replaceState (saved);

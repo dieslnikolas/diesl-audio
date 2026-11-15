@@ -46,7 +46,7 @@ private:
     Library::Kind kind = Library::Kind::amp;
     Filter filter = Filter::all;
 
-    juce::TextButton ampsTab { "AMPS" }, cabsTab { "CABS" };
+    juce::TextButton ampsTab { "AMPS" }, pedalsTab { "PEDALS" }, cabsTab { "CABS" };
     juce::TextButton allButton { "All" }, favButton { "Favourites" }, recentButton { "Recent" };
     juce::TextEditor search;
     juce::ListBox list { "library", this };

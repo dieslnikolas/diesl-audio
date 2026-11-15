@@ -1,5 +1,9 @@
 #include "HeaderBar.h"
 
+#include <map>
+
+#include "ChangelogData.h"
+
 namespace ampstack
 {
 
@@ -44,30 +48,21 @@ HeaderBar::HeaderBar (AmpStackProcessor& p)
       output (p.getState(), ids::outGain, "OUT")
 {
     auto& presets = processor.getPresets();
-    prevPreset.onClick = [&presets] { presets.step (-1); };
-    nextPreset.onClick = [&presets] { presets.step (1); };
+    prevPreset.onClick = [this] { guardPresetChange ([this] { processor.getPresets().step (-1); }); };
+    nextPreset.onClick = [this] { guardPresetChange ([this] { processor.getPresets().step (1); }); };
     presetButton.onClick = [this] { showPresetMenu(); };
     presetButton.setTooltip ("Choose a preset");
-    saveButton.setTooltip ("Save over the current preset");
+    saveButton.setTooltip ("Save your changes (factory presets are saved as a new user preset)");
     saveButton.onClick = [this] {
-        const auto name = processor.getPresets().getCurrentName();
-        name.isEmpty() ? showSaveAs() : (void) processor.getPresets().save (name);
+        auto& pm = processor.getPresets();
+        const auto name = pm.getCurrentName();
+        if (name.isEmpty() || pm.isFactory (name))
+            showSaveAs();
+        else
+            pm.save (name);
     };
-    moreButton.onClick = [this] {
-        juce::PopupMenu menu;
-        const auto current = processor.getPresets().getCurrentName();
-        menu.addItem (1, "Save as new preset...");
-        menu.addItem (2, "Delete \"" + current + "\"", current.isNotEmpty());
-        menu.addItem (3, "Open preset folder");
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&moreButton), [this, current] (int r) {
-            if (r == 1)
-                showSaveAs();
-            else if (r == 2)
-                processor.getPresets().remove (current);
-            else if (r == 3)
-                PresetManager::defaultDirectory().revealToUser();
-        });
-    };
+    moreButton.setTooltip ("Presets, settings, version and what's new");
+    moreButton.onClick = [this] { showMainMenu(); };
 
     tunerButton.setClickingTogglesState (true);
     tunerButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3ec9b6));
@@ -97,30 +92,167 @@ void HeaderBar::changeListenerCallback (juce::ChangeBroadcaster*) { updatePreset
 void HeaderBar::showPresetMenu()
 {
     auto& presets = processor.getPresets();
-    const auto names = presets.getPresetNames();
+    const auto current = presets.getCurrentName();
+    juce::StringArray all;
     juce::PopupMenu menu;
-    for (int i = 0; i < names.size(); ++i)
-        menu.addItem (i + 1, names[i], true, names[i] == presets.getCurrentName());
-    if (names.isEmpty())
-        menu.addItem (-1, "No presets yet", false);
+
+    // Factory presets grouped by the part before " - " (Pop Punk, Pair, Nikous, ...).
+    menu.addSectionHeader ("Factory");
+    std::map<juce::String, juce::PopupMenu> groups;
+    juce::StringArray groupOrder;
+    for (const auto& name : presets.getFactoryNames())
+    {
+        all.add (name);
+        const auto group = name.contains (" - ") ? name.upToFirstOccurrenceOf (" - ", false, false) : juce::String ("General");
+        const auto label = name.contains (" - ") ? name.fromFirstOccurrenceOf (" - ", false, false) : name;
+        if (! groupOrder.contains (group))
+            groupOrder.add (group);
+        groups[group].addItem (all.size(), label, true, name == current);
+    }
+    for (const auto& g : groupOrder)
+        menu.addSubMenu (g, groups[g], true, nullptr, current.startsWith (g + " - ") || (g == "General" && presets.isFactory (current) && ! current.contains (" - ")));
+
+    menu.addSectionHeader ("User");
+    const auto user = presets.getUserNames();
+    if (user.isEmpty())
+        menu.addItem (-1, "Nothing saved yet - edit a preset and press Save", false);
+    for (const auto& name : user)
+    {
+        all.add (name);
+        menu.addItem (all.size(), name, true, name == current);
+    }
+
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetButton).withMinimumWidth (presetButton.getWidth()),
-                        [this, names] (int r) {
+                        [this, all] (int r) {
                             if (r > 0)
-                                processor.getPresets().load (names[r - 1]);
+                                guardPresetChange ([this, name = all[r - 1]] { processor.getPresets().load (name); });
                         });
 }
 
-void HeaderBar::showSaveAs()
+void HeaderBar::guardPresetChange (std::function<void()> change)
 {
-    saveDialog = std::make_unique<juce::AlertWindow> ("Save preset", "Name for the new preset:", juce::MessageBoxIconType::NoIcon, this);
-    saveDialog->addTextEditor ("name", processor.getPresets().getCurrentName());
+    auto& presets = processor.getPresets();
+    if (! presets.isDirty() || ! processor.getLibrary().getSetting ("ask_unsaved", true))
+    {
+        change();
+        return;
+    }
+
+    const auto name = presets.getCurrentName();
+    askDialog = std::make_unique<juce::AlertWindow> ("Unsaved changes", "\"" + name + "\" has changes that are not saved.",
+                                                     juce::MessageBoxIconType::NoIcon, this);
+    askDialog->addButton (presets.isFactory (name) ? "Save as my preset" : "Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    askDialog->addButton ("Discard", 2);
+    askDialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    askDialog->enterModalState (true, juce::ModalCallbackFunction::create ([this, change, name] (int result) {
+        askDialog.reset();
+        auto& pm = processor.getPresets();
+        if (result == 1)
+        {
+            if (pm.isFactory (name))
+                showSaveAs (change);
+            else if (pm.save (name))
+                change();
+        }
+        else if (result == 2)
+            change();
+    }), false);
+}
+
+void HeaderBar::showSaveAs (std::function<void()> after)
+{
+    auto& pm = processor.getPresets();
+    const auto current = pm.getCurrentName();
+    const auto suggestion = current.isEmpty() || pm.isFactory (current) ? pm.suggestUserName (current) : current;
+
+    saveDialog = std::make_unique<juce::AlertWindow> ("Save preset", "Saved to your user presets. Factory presets stay unchanged.",
+                                                      juce::MessageBoxIconType::NoIcon, this);
+    saveDialog->addTextEditor ("name", suggestion);
     saveDialog->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
     saveDialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    saveDialog->enterModalState (true, juce::ModalCallbackFunction::create ([this] (int result) {
+    saveDialog->enterModalState (true, juce::ModalCallbackFunction::create ([this, after] (int result) {
         if (result == 1 && saveDialog != nullptr)
-            processor.getPresets().save (saveDialog->getTextEditorContents ("name"));
+        {
+            auto& p = processor.getPresets();
+            auto name = saveDialog->getTextEditorContents ("name").trim();
+            if (p.getFactoryNames().contains (name))
+                name = p.suggestUserName (name); // never over a factory preset
+            if (p.save (name) && after)
+                after();
+        }
         saveDialog.reset();
     }), false);
+}
+
+void HeaderBar::showText (const juce::String& title, const juce::String& text)
+{
+    auto* w = new juce::AlertWindow (title, {}, juce::MessageBoxIconType::NoIcon, this);
+    auto* editor = new juce::TextEditor();
+    editor->setMultiLine (true);
+    editor->setReadOnly (true);
+    editor->setScrollbarsShown (true);
+    editor->setFont (AmpLookAndFeel::font (14.0f));
+    editor->setText (text);
+    editor->setSize (620, 420);
+    w->addCustomComponent (editor);
+    w->addButton ("Close", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([editor] (int) { delete editor; }), true);
+}
+
+void HeaderBar::showMainMenu()
+{
+    auto& pm = processor.getPresets();
+    auto& lib = processor.getLibrary();
+    const auto current = pm.getCurrentName();
+    const bool userPreset = current.isNotEmpty() && ! pm.isFactory (current);
+
+    juce::PopupMenu presetsMenu;
+    presetsMenu.addItem (1, "Save as new user preset...");
+    presetsMenu.addItem (2, "Delete \"" + current + "\"", userPreset);
+    presetsMenu.addItem (3, "Open user preset folder");
+
+    juce::PopupMenu settings;
+    settings.addItem (10, "Ask before leaving a preset with unsaved changes", true, lib.getSetting ("ask_unsaved", true));
+    settings.addItem (11, "Tuner mutes the output", true, lib.getSetting ("tuner_mute", true));
+    settings.addItem (12, "Show the library panel", true, lib.getSetting ("library_open", true));
+
+    juce::PopupMenu menu;
+    menu.addSubMenu ("Presets", presetsMenu);
+    menu.addSubMenu ("Settings", settings);
+    menu.addSeparator();
+    menu.addItem (20, "What's new");
+    menu.addItem (21, juce::String ("About AmpStack ") + AMPSTACK_VERSION);
+    menu.addItem (22, "Check for updates (coming soon)", false);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&moreButton), [this, current] (int r) {
+        auto& library = processor.getLibrary();
+        switch (r)
+        {
+            case 1: showSaveAs(); break;
+            case 2: processor.getPresets().remove (current); break;
+            case 3: processor.getPresets().getUserDirectory().revealToUser(); break;
+            case 10: library.setSetting ("ask_unsaved", ! library.getSetting ("ask_unsaved", true)); break;
+            case 11:
+                library.setSetting ("tuner_mute", ! library.getSetting ("tuner_mute", true));
+                processor.tunerMute = library.getSetting ("tuner_mute", true);
+                break;
+            case 12:
+                library.setSetting ("library_open", ! library.getSetting ("library_open", true));
+                if (onLibraryToggled)
+                    onLibraryToggled();
+                break;
+            case 20: showText ("What's new", ampstackChangelog()); break;
+            case 21:
+                showText ("About", juce::String ("AmpStack ") + AMPSTACK_VERSION + " by Diesl Audio\n\n"
+                          "A native Linux guitar rig: NAM captures, pedal, cab IR, dynamics, EQ, doubler, delay,\n"
+                          "reverb, bass sim and a tuner.\n\n"
+                          "Built on JUCE and Neural Amp Modeler core (Steven Atkinson, MIT).\n"
+                          "Presets: " + PresetManager::defaultDirectory().getFullPathName() + "\n"
+                          "Settings: " + Library::defaultSettingsFile().getFullPathName());
+                break;
+            default: break;
+        }
+    });
 }
 
 void HeaderBar::timerCallback()

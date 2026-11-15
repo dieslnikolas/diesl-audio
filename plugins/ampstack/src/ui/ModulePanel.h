@@ -35,14 +35,25 @@ private:
     AmpStackProcessor& processor;
     Module module = Module::amp;
     juce::Colour colour;
-    int builtPitchMode = -1;
+    // Mode selector (pitch mode, bass mode): the page is rebuilt when the mode changes.
+    juce::String modeParamId;
+    int builtMode = -1;
+    void addModeButtons (const char* paramId, const juce::StringArray& labels, const juce::Array<int>& values);
+    int currentMode() const;
 
     std::unique_ptr<PowerButton> power;
     juce::OwnedArray<Knob> knobs;
     std::unique_ptr<FileSlot> fileSlot;
     std::unique_ptr<EqCurve> eqCurve;
-    std::unique_ptr<juce::TextButton> normaliseButton, modeOctaver, modeShift;
+    juce::OwnedArray<juce::TextButton> modeButtons;
+    std::unique_ptr<OnOffButton> normaliseButton;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> normaliseAttachment;
+    // Extra switches above the knobs (delay sync, ping-pong) and the sync division menu.
+    juce::OwnedArray<OnOffButton> switches;
+    juce::OwnedArray<juce::AudioProcessorValueTreeState::ButtonAttachment> switchAttachments;
+    std::unique_ptr<juce::ComboBox> divisionBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> divisionAttachment;
+    OnOffButton* addSwitch (const char* id, const char* label, const char* tooltip);
     juce::Rectangle<int> reductionArea;
     float shownReduction = 0.0f;
 };

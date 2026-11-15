@@ -17,6 +17,11 @@ struct AmpStackProcessor::Params
         pitchOn = get (ids::pitchOn); pitchMode = get (ids::pitchMode);
         octDown = get (ids::octDown); octUp = get (ids::octUp); octDry = get (ids::octDry);
         shiftSemitones = get (ids::shiftSemitones); shiftMix = get (ids::shiftMix);
+        pedalOn = get (ids::pedalOn); pedalInput = get (ids::pedalInput); pedalOutput = get (ids::pedalOutput);
+        dlyOn = get (ids::dlyOn); dlyTime = get (ids::dlyTime); dlySync = get (ids::dlySync); dlyDivision = get (ids::dlyDivision);
+        dlyFeedback = get (ids::dlyFeedback); dlyMix = get (ids::dlyMix); dlyTone = get (ids::dlyTone); dlyPingPong = get (ids::dlyPingPong);
+        revOn = get (ids::revOn); revSize = get (ids::revSize); revPredelay = get (ids::revPredelay); revTone = get (ids::revTone);
+        revMix = get (ids::revMix);
         ampOn = get (ids::ampOn); ampInput = get (ids::ampInput); ampOutput = get (ids::ampOutput); ampNormalise = get (ids::ampNormalise);
         cabOn = get (ids::cabOn); cabLevel = get (ids::cabLevel);
         eqOn = get (ids::eqOn); eqLowCut = get (ids::eqLowCut); eqLow = get (ids::eqLow);
@@ -24,7 +29,7 @@ struct AmpStackProcessor::Params
         eqHigh = get (ids::eqHigh); eqHighCut = get (ids::eqHighCut);
         dblOn = get (ids::dblOn); dblMix = get (ids::dblMix); dblWidth = get (ids::dblWidth);
         dblSpread = get (ids::dblSpread); dblHumanize = get (ids::dblHumanize);
-        bassOn = get (ids::bassOn); bassLevel = get (ids::bassLevel); bassTone = get (ids::bassTone); bassDrive = get (ids::bassDrive);
+        bassOn = get (ids::bassOn); bassMode = get (ids::bassMode); bassLevel = get (ids::bassLevel); bassTone = get (ids::bassTone); bassDrive = get (ids::bassDrive);
         guitarLevel = get (ids::guitarLevel);
     }
 
@@ -32,11 +37,14 @@ struct AmpStackProcessor::Params
     std::atomic<float>* gateOn, *gateThreshold, *gateRelease;
     std::atomic<float>* compOn, *compThreshold, *compRatio, *compAttack, *compRelease, *compMakeup;
     std::atomic<float>* pitchOn, *pitchMode, *octDown, *octUp, *octDry, *shiftSemitones, *shiftMix;
+    std::atomic<float>* pedalOn, *pedalInput, *pedalOutput;
+    std::atomic<float>* dlyOn, *dlyTime, *dlySync, *dlyDivision, *dlyFeedback, *dlyMix, *dlyTone, *dlyPingPong;
+    std::atomic<float>* revOn, *revSize, *revPredelay, *revTone, *revMix;
     std::atomic<float>* ampOn, *ampInput, *ampOutput, *ampNormalise;
     std::atomic<float>* cabOn, *cabLevel;
     std::atomic<float>* eqOn, *eqLowCut, *eqLow, *eqMid1, *eqMid1Freq, *eqMid2, *eqMid2Freq, *eqHigh, *eqHighCut;
     std::atomic<float>* dblOn, *dblMix, *dblWidth, *dblSpread, *dblHumanize;
-    std::atomic<float>* bassOn, *bassLevel, *bassTone, *bassDrive, *guitarLevel;
+    std::atomic<float>* bassOn, *bassMode, *bassLevel, *bassTone, *bassDrive, *guitarLevel;
 };
 
 namespace
@@ -79,6 +87,8 @@ AmpStackProcessor::AmpStackProcessor()
       p (std::make_unique<Params> (apvts))
 {
     presets.ensureFactoryPresets();
+    programNames = presets.getPresetNames();
+    tunerMute = library->getSetting ("tuner_mute", true);
     presetSnapshot = snapshotValues();
     startTimerHz (5);
 }
@@ -105,20 +115,25 @@ void AmpStackProcessor::prepareToPlay (double sr, int samplesPerBlock)
     prepareDsp();
 
     // A model is prepared for one sample rate and block size; rebuild it if those changed.
-    const auto status = getModelStatus();
-    if (rateChanged && status.state == LoadState::loading)
-        loadModel (status.file); // the pending load uses the old rate; supersede it
-    else if (rateChanged && status.state == LoadState::ready)
+    for (int slot = 0; slot < (int) slots.size(); ++slot)
     {
-        ++loadGeneration;
-        std::string error;
-        auto fresh = NamAmp::load (status.file.getFullPathName().toStdString(), sampleRate, maxBlock, error);
+        const auto status = getNamStatus (slot);
+        if (rateChanged && status.state == LoadState::loading)
+            loadNam (slot, status.file); // the pending load uses the old rate; supersede it
+        else if (rateChanged && status.state == LoadState::ready)
         {
-            const juce::SpinLock::ScopedLockType lock (ampLock);
-            std::swap (amp, fresh);
+            auto& s = slots[(size_t) slot];
+            ++s.generation;
+            std::string error;
+            auto fresh = NamAmp::load (status.file.getFullPathName().toStdString(), sampleRate, maxBlock, error);
+            const bool ok = fresh != nullptr;
+            {
+                const juce::SpinLock::ScopedLockType lock (s.lock);
+                std::swap (s.model, fresh);
+            }
+            if (! ok)
+                setNamStatus (slot, { status.file, LoadState::failed, error });
         }
-        if (amp == nullptr)
-            setModelStatus ({ status.file, LoadState::failed, error });
     }
 
     setLatencySamples (computeLatency());
@@ -131,34 +146,41 @@ void AmpStackProcessor::prepareDsp()
     octaver.prepare (sampleRate, 2);
     octaver.setRatio (0, 0.5f);
     octaver.setRatio (1, 2.0f);
+    sub.prepare (sampleRate);
     shifter.prepare (sampleRate, maxBlock);
     eq.prepare (sampleRate);
     doubler.prepare (sampleRate);
     bass.prepare (sampleRate);
     cab.prepare ({ sampleRate, (juce::uint32) maxBlock, 1 });
+    delay.prepare (sampleRate);
+    reverb.prepare (sampleRate);
 
-    for (auto* buf : { &octDownBuf, &octUpBuf, &bassBuf, &rightBuf })
+    for (auto* buf : { &octDownBuf, &octUpBuf, &subBuf, &bassBuf, &rightBuf })
         buf->assign ((size_t) maxBlock, 0.0f);
 
-    for (auto* g : { &inGain, &outGain, &ampIn, &ampOut, &cabGain, &guitarGain, &bassGain })
+    for (auto* g : { &inGain, &outGain, &pedalIn, &pedalOut, &ampIn, &ampOut, &cabGain, &guitarGain, &bassGain })
         g->reset (sampleRate, 0.03);
     inGain.setCurrentAndTargetValue (dbToGain (val (p->inGain)));
     outGain.setCurrentAndTargetValue (dbToGain (val (p->outGain)));
+    pedalIn.setCurrentAndTargetValue (dbToGain (val (p->pedalInput)));
+    pedalOut.setCurrentAndTargetValue (dbToGain (val (p->pedalOutput)));
     ampIn.setCurrentAndTargetValue (dbToGain (val (p->ampInput)));
     ampOut.setCurrentAndTargetValue (dbToGain (val (p->ampOutput)));
     cabGain.setCurrentAndTargetValue (dbToGain (val (p->cabLevel)));
     guitarGain.setCurrentAndTargetValue (dbToGain (val (p->guitarLevel)));
     bassGain.setCurrentAndTargetValue (dbToGain (val (p->bassLevel)));
     wasOn.fill (false);
+    octaverRunning = subRunning = false;
 }
 
 int AmpStackProcessor::computeLatency() const
 {
     int latency = 0;
+    for (auto& s : const_cast<std::array<NamSlot, 2>&> (slots))
     {
-        const juce::SpinLock::ScopedLockType lock (const_cast<juce::SpinLock&> (ampLock));
-        if (amp != nullptr)
-            latency += amp->getLatency();
+        const juce::SpinLock::ScopedLockType lock (s.lock);
+        if (s.model != nullptr)
+            latency += s.model->getLatency();
     }
     return latency;
 }
@@ -167,6 +189,11 @@ void AmpStackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 {
     juce::ScopedNoDenormals noDenormals;
     const juce::AudioProcessLoadMeasurer::ScopedTimer timer (loadMeasurer, buffer.getNumSamples());
+
+    if (auto* head = getPlayHead())
+        if (auto pos = head->getPosition())
+            if (auto hostBpm = pos->getBpm(); hostBpm.hasValue() && *hostBpm > 20.0)
+                bpm = *hostBpm;
 
     const int total = buffer.getNumSamples();
     for (int start = 0; start < total; start += maxBlock)
@@ -224,27 +251,39 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
     else
         comp.reduction.store (0.0f);
 
-    // The octaver feeds both the pitch block and the bass voice; run it once if either needs it.
+    // The poly octaver and the clean sub feed both the pitch block and the bass voice; each runs at
+    // most once per block, and only when something needs it.
     const bool pitchOn = on (p->pitchOn);
-    const bool octaveMode = pitchOn && val (p->pitchMode) < 0.5f;
-    const bool shiftMode = pitchOn && ! octaveMode;
+    const int pitchMode = pitchOn ? juce::roundToInt (val (p->pitchMode)) : -1; // 0 octaver, 1 shift, 2 sub
     const bool bassOn = on (p->bassOn);
-    const bool needOctaver = octaveMode || bassOn;
-    const bool needUp = octaveMode && val (p->octUp) > 0.0f;
+    const bool bassClean = bassOn && val (p->bassMode) < 0.5f;
+    const bool needOctaver = pitchMode == 0 || (bassOn && ! bassClean);
+    const bool needSub = pitchMode == 2 || bassClean;
+    const bool needUp = pitchMode == 0 && val (p->octUp) > 0.0f;
 
     if (needOctaver)
     {
-        if (! wasOn[(size_t) Module::pitch] && ! wasOn[(size_t) Module::bass])
+        if (! octaverRunning)
             octaver.reset();
         float* outs[] = { octDownBuf.data(), needUp ? octUpBuf.data() : nullptr };
         octaver.process (x, outs, n);
     }
+    octaverRunning = needOctaver;
+
+    if (needSub)
+    {
+        if (! subRunning)
+            sub.reset();
+        sub.process (x, subBuf.data(), n);
+    }
+    subRunning = needSub;
 
     if (bassOn)
     {
         if (enabled (Module::bass, true))
             bass.reset();
-        std::copy (octDownBuf.begin(), octDownBuf.begin() + n, bassBuf.begin());
+        const auto& source = bassClean ? subBuf : octDownBuf;
+        std::copy (source.begin(), source.begin() + n, bassBuf.begin());
         bass.process (bassBuf.data(), n, val (p->bassTone), val (p->bassDrive));
     }
     else
@@ -253,13 +292,14 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
     if (pitchOn)
     {
         const bool rising = enabled (Module::pitch, true);
-        if (octaveMode)
+        if (pitchMode == 0 || pitchMode == 2)
         {
+            const auto& downBuf = pitchMode == 2 ? subBuf : octDownBuf;
             const float dry = val (p->octDry), down = val (p->octDown), up = needUp ? val (p->octUp) : 0.0f;
             for (int i = 0; i < n; ++i)
-                x[i] = dry * x[i] + down * octDownBuf[(size_t) i] + (needUp ? up * octUpBuf[(size_t) i] : 0.0f);
+                x[i] = dry * x[i] + down * downBuf[(size_t) i] + (needUp ? up * octUpBuf[(size_t) i] : 0.0f);
         }
-        else if (shiftMode)
+        else
         {
             if (rising)
                 shifter.reset();
@@ -269,15 +309,30 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
     else
         wasOn[(size_t) Module::pitch] = false;
 
+    if (on (p->pedalOn))
+    {
+        auto& slot = slots[pedalSlot];
+        const juce::SpinLock::ScopedTryLockType lock (slot.lock);
+        if (lock.isLocked() && slot.model != nullptr)
+        {
+            pedalIn.setTargetValue (dbToGain (val (p->pedalInput)));
+            applyGain (x, n, pedalIn);
+            slot.model->process (x, n);
+            pedalOut.setTargetValue (dbToGain (val (p->pedalOutput)));
+            applyGain (x, n, pedalOut);
+        }
+    }
+
     if (on (p->ampOn))
     {
-        const juce::SpinLock::ScopedTryLockType lock (ampLock);
-        if (lock.isLocked() && amp != nullptr)
+        auto& slot = slots[ampSlot];
+        const juce::SpinLock::ScopedTryLockType lock (slot.lock);
+        if (lock.isLocked() && slot.model != nullptr)
         {
             ampIn.setTargetValue (dbToGain (val (p->ampInput)));
             applyGain (x, n, ampIn);
-            amp->process (x, n);
-            const float norm = on (p->ampNormalise) ? amp->getNormalisationGain() : 1.0f;
+            slot.model->process (x, n);
+            const float norm = on (p->ampNormalise) ? slot.model->getNormalisationGain() : 1.0f;
             ampOut.setTargetValue (dbToGain (val (p->ampOutput)) * norm);
             applyGain (x, n, ampOut);
         }
@@ -324,6 +379,43 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
         wasOn[(size_t) Module::doubler] = false;
         if (numOut > 1)
             std::copy (x, x + n, right);
+    }
+
+    // Delay and reverb work in stereo; with a mono output they run on a scratch pair and fold down.
+    const bool dlyOn = on (p->dlyOn), revOn = on (p->revOn);
+    if (dlyOn || revOn)
+    {
+        if (numOut < 2)
+            std::copy (left, left + n, right);
+
+        if (dlyOn)
+        {
+            if (enabled (Module::delay, true))
+                delay.reset();
+            const int division = juce::jlimit (0, (int) std::size (delayDivisions) - 1, (int) val (p->dlyDivision));
+            const float timeMs = on (p->dlySync) ? (float) (60000.0 / bpm) * delayDivisions[division] : val (p->dlyTime);
+            delay.process (left, right, n, timeMs, val (p->dlyFeedback), val (p->dlyMix), val (p->dlyTone), on (p->dlyPingPong));
+        }
+        else
+            wasOn[(size_t) Module::delay] = false;
+
+        if (revOn)
+        {
+            if (enabled (Module::reverb, true))
+                reverb.reset();
+            reverb.process (left, right, n, val (p->revSize), val (p->revPredelay), val (p->revTone), val (p->revMix));
+        }
+        else
+            wasOn[(size_t) Module::reverb] = false;
+
+        if (numOut < 2)
+            for (int i = 0; i < n; ++i)
+                left[i] = 0.5f * (left[i] + right[i]);
+    }
+    else
+    {
+        wasOn[(size_t) Module::delay] = false;
+        wasOn[(size_t) Module::reverb] = false;
     }
 
     guitarGain.setTargetValue (dbToGain (val (p->guitarLevel)));
@@ -383,19 +475,19 @@ void AmpStackProcessor::readTunerInput (float* dest, int n) const
 
 // --- Model and IR loading ---------------------------------------------------------------------
 
-void AmpStackProcessor::setModelStatus (const FileStatus& s)
+void AmpStackProcessor::setNamStatus (int slot, const FileStatus& s)
 {
     {
         const juce::ScopedLock sl (statusLock);
-        modelStatus = s;
+        slots[(size_t) slot].status = s;
     }
     fileStatusChanged.sendChangeMessage();
 }
 
-AmpStackProcessor::FileStatus AmpStackProcessor::getModelStatus() const
+AmpStackProcessor::FileStatus AmpStackProcessor::getNamStatus (int slot) const
 {
     const juce::ScopedLock sl (statusLock);
-    return modelStatus;
+    return slots[(size_t) slot].status;
 }
 
 AmpStackProcessor::FileStatus AmpStackProcessor::getImpulseStatus() const
@@ -404,32 +496,45 @@ AmpStackProcessor::FileStatus AmpStackProcessor::getImpulseStatus() const
     return impulseStatus;
 }
 
-void AmpStackProcessor::loadModel (const juce::File& file)
+void AmpStackProcessor::clearNam (int slot)
 {
-    const int generation = ++loadGeneration;
-    setModelStatus ({ file, LoadState::loading, {} });
+    auto& s = slots[(size_t) slot];
+    ++s.generation;
+    std::unique_ptr<NamAmp> old;
+    {
+        const juce::SpinLock::ScopedLockType lock (s.lock);
+        std::swap (s.model, old);
+    }
+    setNamStatus (slot, {});
+}
+
+void AmpStackProcessor::loadNam (int slot, const juce::File& file)
+{
+    const int generation = ++slots[(size_t) slot].generation;
+    setNamStatus (slot, { file, LoadState::loading, {} });
 
     // Before prepareToPlay the host rate is unknown; load for 48 kHz and rebuild in prepareToPlay.
     const double rate = sampleRate > 0.0 ? sampleRate : 48000.0;
     const int block = maxBlock > 0 ? maxBlock : 1024;
 
-    loader.addJob ([this, file, generation, rate, block] {
+    loader.addJob ([this, slot, file, generation, rate, block] {
+        auto& s = slots[(size_t) slot];
         std::string error;
         auto fresh = NamAmp::load (file.getFullPathName().toStdString(), rate, block, error);
-        if (generation != loadGeneration.load())
+        if (generation != s.generation.load())
             return; // a newer request superseded this one
 
         if (fresh == nullptr)
         {
-            setModelStatus ({ file, LoadState::failed, error });
+            setNamStatus (slot, { file, LoadState::failed, error });
             return;
         }
 
         {
-            const juce::SpinLock::ScopedLockType lock (ampLock);
-            std::swap (amp, fresh);
+            const juce::SpinLock::ScopedLockType lock (s.lock);
+            std::swap (s.model, fresh);
         }
-        setModelStatus ({ file, LoadState::ready, {} });
+        setNamStatus (slot, { file, LoadState::ready, {} });
         // fresh now holds the previous model and is freed here, off the audio thread.
     });
 }
@@ -437,7 +542,7 @@ void AmpStackProcessor::loadModel (const juce::File& file)
 bool AmpStackProcessor::waitForModel (int timeoutMs)
 {
     const auto deadline = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
-    while (getModelStatus().state == LoadState::loading)
+    while (getModelStatus().state == LoadState::loading || getPedalStatus().state == LoadState::loading)
     {
         if (juce::Time::getMillisecondCounter() > deadline)
             return false;
@@ -485,6 +590,7 @@ std::unique_ptr<juce::XmlElement> AmpStackProcessor::createStateXml (bool includ
     if (includeFiles)
     {
         xml->setAttribute ("model", getModelStatus().file.getFullPathName());
+        xml->setAttribute ("pedal", getPedalStatus().file.getFullPathName());
         xml->setAttribute ("impulse", getImpulseStatus().file.getFullPathName());
     }
     return xml;
@@ -496,13 +602,45 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
         return;
 
     auto tree = juce::ValueTree::fromXml (xml);
-    for (auto attr : { "model", "impulse", "preset", "module" })
+    for (auto attr : { "model", "pedal", "impulse", "preset", "module" })
         tree.removeProperty (attr, nullptr);
+
+    // Parameters missing from older presets go back to their defaults instead of keeping whatever
+    // the previous preset left behind.
+    for (auto* param : getParameters())
+        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (param))
+            if (! tree.getChildWithProperty ("id", ranged->paramID).isValid())
+            {
+                juce::ValueTree child ("PARAM");
+                child.setProperty ("id", ranged->paramID, nullptr);
+                child.setProperty ("value", ranged->convertFrom0to1 (ranged->getDefaultValue()), nullptr);
+                tree.appendChild (child, nullptr);
+            }
     apvts.replaceState (tree);
+
+    // replaceState skips a parameter whose stored value already maps to the same plain value (a bool
+    // at 0.74 reads as "on"), leaving the odd raw value behind. Push every value through explicitly.
+    for (auto* param : getParameters())
+        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (param))
+            if (auto child = tree.getChildWithProperty ("id", ranged->paramID); child.isValid())
+            {
+                const float normalised = ranged->convertTo0to1 ((float) child.getProperty ("value"));
+                if (normalised != ranged->getValue())
+                    ranged->setValueNotifyingHost (normalised);
+            }
 
     const auto model = xml.getStringAttribute ("model");
     if (model.isNotEmpty() && juce::File (model) != getModelStatus().file)
         loadModel (juce::File (model));
+
+    const auto pedal = xml.getStringAttribute ("pedal");
+    if (pedal.isNotEmpty())
+    {
+        if (juce::File (pedal) != getPedalStatus().file)
+            loadPedal (juce::File (pedal));
+    }
+    else if (! fromPreset && xml.hasAttribute ("pedal"))
+        clearNam (pedalSlot);
 
     const auto impulse = xml.getStringAttribute ("impulse");
     if (impulse.isNotEmpty())
@@ -514,6 +652,12 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
         clearImpulse();
 
     markPresetClean();
+}
+
+void AmpStackProcessor::setCurrentProgram (int index)
+{
+    if (juce::isPositiveAndBelow (index, programNames.size()))
+        presets.load (programNames[index]);
 }
 
 void AmpStackProcessor::markPresetClean() { presetSnapshot = snapshotValues(); }
@@ -542,6 +686,7 @@ std::vector<float> AmpStackProcessor::snapshotValues() const
     for (auto* param : getParameters())
         v.push_back (param->getValue());
     v.push_back ((float) getModelStatus().file.getFullPathName().hashCode());
+    v.push_back ((float) getPedalStatus().file.getFullPathName().hashCode());
     v.push_back ((float) getImpulseStatus().file.getFullPathName().hashCode());
     return v;
 }

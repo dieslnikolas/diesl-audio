@@ -5,30 +5,43 @@ namespace ampstack
 
 namespace
 {
-    juce::File xdg (const char* var, const char* fallback)
-    {
-        const auto v = juce::SystemStats::getEnvironmentVariable (var, {});
-        return v.isNotEmpty() ? juce::File (v) : juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile (fallback);
-    }
-
     constexpr int maxRecent = 20;
+
+    juce::String overrideHome() { return juce::SystemStats::getEnvironmentVariable ("AMPSTACK_HOME", {}); }
 } // namespace
 
-// AMPSTACK_HOME moves settings and presets elsewhere (the tests use it to stay out of the real ones).
+// AMPSTACK_HOME moves settings, presets and the library elsewhere (the tests use it to stay out of the real ones).
 juce::File Library::defaultSettingsFile()
 {
-    const auto home = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_HOME", {});
-    if (home.isNotEmpty())
-        return juce::File (home).getChildFile ("AmpStack.settings");
-    return xdg ("XDG_CONFIG_HOME", ".config").getChildFile ("DieslAudio").getChildFile ("AmpStack.settings");
+    if (overrideHome().isNotEmpty())
+        return juce::File (overrideHome()).getChildFile ("AmpStack.settings");
+
+    // ~/.config on Linux (XDG_CONFIG_HOME respected), ~/Library on macOS, %APPDATA% on Windows.
+   #if JUCE_LINUX || JUCE_BSD
+    const auto xdg = juce::SystemStats::getEnvironmentVariable ("XDG_CONFIG_HOME", {});
+    const auto base = (xdg.isNotEmpty() ? juce::File (xdg) : juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile (".config"))
+                          .getChildFile ("DieslAudio");
+   #elif JUCE_MAC
+    const auto base = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                          .getChildFile ("Application Support").getChildFile ("Diesl Audio");
+   #else
+    const auto base = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Diesl Audio");
+   #endif
+    return base.getChildFile ("AmpStack.settings");
 }
 
+// The user-visible library: Music/AmpStack on every system (~/Music on Linux and macOS,
+// %USERPROFILE%\Music on Windows), with Amps, Pedals, Cabs and Presets inside.
 juce::File Library::dataDirectory()
 {
-    const auto home = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_HOME", {});
-    if (home.isNotEmpty())
-        return juce::File (home);
-    return xdg ("XDG_DATA_HOME", ".local/share").getChildFile ("DieslAudio").getChildFile ("AmpStack");
+    if (overrideHome().isNotEmpty())
+        return juce::File (overrideHome());
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("AmpStack");
+}
+
+juce::File Library::standardFolder (Kind kind)
+{
+    return dataDirectory().getChildFile (kind == Kind::amp ? "Amps" : (kind == Kind::pedal ? "Pedals" : "Cabs"));
 }
 
 Library::Library (juce::File settingsFile)
@@ -40,31 +53,34 @@ Library::Library (juce::File settingsFile)
     props = std::make_unique<juce::PropertiesFile> (settingsFile, options);
     seedDefaults();
     rescan (Kind::amp);
+    rescan (Kind::pedal);
     rescan (Kind::cab);
 }
 
 void Library::seedDefaults()
 {
-    if (props->containsKey (key (Kind::amp, "folders")))
-        return;
+    // The standard folders always exist and are always watched; "Folders..." only adds extra ones.
+    for (auto kind : { Kind::amp, Kind::pedal, Kind::cab })
+        standardFolder (kind).createDirectory();
 
-    const auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
-    const auto music = home.getChildFile ("Music");
-    juce::StringArray ampFolders, cabFolders;
-    for (auto name : { "Amp Models", "NAM", "Tone3000" })
-        if (music.getChildFile (name).isDirectory())
-            ampFolders.add (music.getChildFile (name).getFullPathName());
-    for (auto name : { "IR", "IRs", "Impulse Responses", "Cabs", "Amp Models" })
-        if (music.getChildFile (name).isDirectory())
-            cabFolders.add (music.getChildFile (name).getFullPathName());
-
-    writeList (key (Kind::amp, "folders"), ampFolders);
-    writeList (key (Kind::cab, "folders"), cabFolders);
+    // Settings from before the standard folders listed the guessed ones; keep only real extras.
+    for (auto kind : { Kind::amp, Kind::pedal, Kind::cab })
+    {
+        auto extras = readList (key (kind, "folders"));
+        for (int i = extras.size(); --i >= 0;)
+        {
+            const juce::File f (extras[i]);
+            const auto resolved = f.isSymbolicLink() ? f.getLinkedTarget() : f;
+            if (! f.isDirectory() || resolved == standardFolder (kind) || resolved.isAChildOf (dataDirectory()))
+                extras.remove (i);
+        }
+        writeList (key (kind, "folders"), extras);
+    }
 }
 
 juce::String Library::key (Kind kind, const char* what) const
 {
-    return juce::String (kind == Kind::amp ? "amp_" : "cab_") + what;
+    return juce::String (kind == Kind::amp ? "amp_" : (kind == Kind::pedal ? "pedal_" : "cab_")) + what;
 }
 
 juce::StringArray Library::readList (const juce::String& k) const
@@ -81,11 +97,18 @@ void Library::writeList (const juce::String& k, const juce::StringArray& list)
     props->saveIfNeeded();
 }
 
-juce::StringArray Library::getFolders (Kind kind) const { return readList (key (kind, "folders")); }
+juce::StringArray Library::getFolders (Kind kind) const
+{
+    auto list = readList (key (kind, "folders"));
+    list.insert (0, standardFolder (kind).getFullPathName());
+    return list;
+}
 
 void Library::addFolder (Kind kind, const juce::File& folder)
 {
-    auto list = getFolders (kind);
+    if (folder == standardFolder (kind) || folder.isAChildOf (standardFolder (kind)))
+        return;
+    auto list = readList (key (kind, "folders"));
     list.addIfNotAlreadyThere (folder.getFullPathName());
     writeList (key (kind, "folders"), list);
     rescan (kind);
@@ -93,7 +116,7 @@ void Library::addFolder (Kind kind, const juce::File& folder)
 
 void Library::removeFolder (Kind kind, const juce::String& path)
 {
-    auto list = getFolders (kind);
+    auto list = readList (key (kind, "folders"));
     list.removeString (path);
     writeList (key (kind, "folders"), list);
     rescan (kind);
@@ -101,7 +124,7 @@ void Library::removeFolder (Kind kind, const juce::String& path)
 
 void Library::rescan (Kind kind)
 {
-    auto& items = kind == Kind::amp ? amps : cabs;
+    auto& items = kind == Kind::amp ? amps : (kind == Kind::pedal ? pedals : cabs);
     items.clearQuick();
 
     for (const auto& root : getFolders (kind))

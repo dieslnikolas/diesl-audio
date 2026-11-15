@@ -7,6 +7,8 @@
 #include "dsp/BandShifter.h"
 #include "dsp/PitchDetector.h"
 #include "dsp/PitchShifter.h"
+#include "dsp/SubOctave.h"
+#include "dsp/TimeEffects.h"
 
 #include <chrono>
 
@@ -387,4 +389,135 @@ TEST ("tuner: accurate on every string, no octave errors on plucks")
 
     std::vector<float> silence (4096, 0.0f);
     CHECK (d.detect (silence.data(), 4096, sr) == 0.0);
+}
+
+TEST ("delay: echo lands on time, feedback decays, ping-pong alternates")
+{
+    StereoDelay d;
+    d.prepare (sr);
+    const int len = (int) sr;
+    std::vector<float> l ((size_t) len, 0.0f), r ((size_t) len, 0.0f);
+    l[0] = r[0] = 1.0f;
+    d.process (l.data(), r.data(), len, 250.0f, 0.5f, 1.0f, 16000.0f, false);
+
+    auto peakNear = [&] (const std::vector<float>& v, int centre) {
+        float m = 0.0f;
+        for (int i = centre - 40; i <= centre + 40; ++i)
+            m = std::max (m, std::abs (v[(size_t) i]));
+        return m;
+    };
+    const int t = (int) (0.25 * sr);
+    const float first = peakNear (l, t), second = peakNear (l, 2 * t);
+    INFO ("echo 1 " << db (first) << " dB, echo 2 " << db (second) << " dB");
+    CHECK_GT (first, 0.3f);
+    CHECK_NEAR (db (second) - db (first), db (0.5f), 2.0);
+    CHECK_LT (peakNear (l, t / 2), 0.01f); // nothing between echoes
+
+    StereoDelay pp;
+    pp.prepare (sr);
+    std::vector<float> pl ((size_t) len, 0.0f), pr ((size_t) len, 0.0f);
+    pl[0] = pr[0] = 1.0f;
+    pp.process (pl.data(), pr.data(), len, 250.0f, 0.6f, 1.0f, 16000.0f, true);
+    INFO ("ping-pong: L1 " << db (peakNear (pl, t)) << ", R1 " << db (peakNear (pr, t)) << ", R2 " << db (peakNear (pr, 2 * t)));
+    CHECK_GT (peakNear (pl, t), 10.0f * peakNear (pr, t));
+    CHECK_GT (peakNear (pr, 2 * t), 10.0f * peakNear (pl, 2 * t));
+}
+
+TEST ("reverb: decay follows size, stereo, stable at the largest size")
+{
+    auto decayTime = [] (float size) {
+        Reverb rv;
+        rv.prepare (sr);
+        const int len = (int) (sr * 10);
+        std::vector<float> l ((size_t) len, 0.0f), r ((size_t) len, 0.0f);
+        l[0] = r[0] = 1.0f;
+        for (int i = 0; i < len; i += 512)
+            rv.process (l.data() + i, r.data() + i, std::min (512, len - i), size, 0.0f, 8000.0f, 1.0f);
+        // Time until the 50 ms RMS window falls 30 dB below its early level; doubled for an RT60 estimate.
+        const int w = (int) (sr * 0.05);
+        const float early = rms (l.data() + (int) (sr * 0.05), w);
+        for (int i = (int) (sr * 0.05); i + w < len; i += w)
+            if (rms (l.data() + i, w) < early * 0.0316f)
+                return 2.0 * i / sr;
+        return 99.0;
+    };
+    const double small = decayTime (0.1f), large = decayTime (0.8f);
+    INFO ("RT60 estimate: size 0.1 -> " << small << " s, size 0.8 -> " << large << " s");
+    CHECK_LT (small, 1.5);
+    CHECK_GT (large, 3.0);
+    CHECK_LT (large, 12.0);
+
+    Reverb rv;
+    rv.prepare (sr);
+    auto l = sine (220.0, sr, 96000, 0.5f), r = l;
+    for (int i = 0; i < 96000; i += 256)
+        rv.process (l.data() + i, r.data() + i, 256, 1.0f, 40.0f, 16000.0f, 1.0f);
+    double lr = 0, ll = 0, rr = 0;
+    for (size_t i = 48000; i < l.size(); ++i)
+    {
+        lr += l[i] * r[i]; ll += l[i] * l[i]; rr += r[i] * r[i];
+    }
+    INFO ("L/R correlation " << lr / std::sqrt (ll * rr) << ", peak " << db (*std::max_element (l.begin(), l.end())) << " dB");
+    CHECK (finite (l.data(), 96000) && finite (r.data(), 96000));
+    CHECK_LT (*std::max_element (l.begin(), l.end()), 4.0f);
+    CHECK_LT (lr / std::sqrt (ll * rr), 0.95);
+}
+
+TEST ("delay + reverb: cheap enough")
+{
+    StereoDelay d;
+    Reverb rv;
+    d.prepare (sr);
+    rv.prepare (sr);
+    auto l = sine (220.0, sr, (int) sr * 10, 0.3f), r = l;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (size_t i = 0; i + 128 <= l.size(); i += 128)
+    {
+        d.process (l.data() + i, r.data() + i, 128, 380.0f, 0.4f, 0.3f, 4000.0f, true);
+        rv.process (l.data() + i, r.data() + i, 128, 0.5f, 20.0f, 6000.0f, 0.3f);
+    }
+    const double seconds = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+    INFO (seconds * 10.0 << " % of one core");
+    CHECK_LT (seconds * 10.0, 3.0);
+}
+
+TEST ("sub octave: in tune, level follows the note, tracks note changes, silent in silence")
+{
+    for (double f : { 82.41, 110.0, 146.83, 196.0, 329.63 })
+    {
+        SubOctave s;
+        s.prepare (sr);
+        // Guitar-like: fundamental plus harmonics.
+        std::vector<float> in (48000, 0.0f);
+        for (int h = 1; h <= 6; ++h)
+        {
+            const auto partial = sine (f * h, sr, 48000, 0.25f / (float) h);
+            for (size_t i = 0; i < in.size(); ++i)
+                in[i] += partial[i];
+        }
+        std::vector<float> out (in.size());
+        for (size_t i = 0; i < in.size(); i += 256)
+            s.process (in.data() + i, out.data() + i, (int) std::min<size_t> (256, in.size() - i));
+        const float sub = tone (out, f / 2, sr, 24000);
+        const double cents = 1200.0 * std::log2 (measuredFrequency (out) / (f / 2));
+        INFO (f << " Hz: sub " << db (sub / 0.25f) << " dB rel. fundamental, " << cents << " cents");
+        CHECK_GT (db (sub / 0.25f), -6.0);
+        CHECK_LT (std::abs (cents), 2.0);
+    }
+
+    // Note change: A2 then D3; within 40 ms after the change the sub sits on D2.
+    SubOctave s;
+    s.prepare (sr);
+    auto a = sine (110.0, sr, 24000, 0.3f), d = sine (146.83, sr, 24000, 0.3f);
+    a.insert (a.end(), d.begin(), d.end());
+    std::vector<float> out (a.size());
+    s.process (a.data(), out.data(), (int) a.size());
+    std::vector<float> after (out.begin() + 24000 + (int) (0.04 * sr), out.end());
+    const double cents = 1200.0 * std::log2 (measuredFrequency (after) / 73.415);
+    INFO ("after note change: " << cents << " cents");
+    CHECK_LT (std::abs (cents), 3.0);
+
+    std::vector<float> silence (24000, 0.0f), quiet (24000);
+    s.process (silence.data(), quiet.data(), 24000);
+    CHECK_LT (rms (quiet, 12000), 1.0e-5f);
 }

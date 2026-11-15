@@ -12,6 +12,8 @@
 #include "dsp/NamAmp.h"
 #include "dsp/BandShifter.h"
 #include "dsp/PitchShifter.h"
+#include "dsp/SubOctave.h"
+#include "dsp/TimeEffects.h"
 
 namespace ampstack
 {
@@ -36,10 +38,12 @@ public:
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0.1; }
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
+    // The preset files double as host programs, so a host (Reaper's preset menu, TrackFX_SetPreset)
+    // can pick a preset by name, model included. The list is read once, when the plugin loads.
+    int getNumPrograms() override { return std::max (1, programNames.size()); }
+    int getCurrentProgram() override { return std::max (0, programNames.indexOf (presets.getCurrentName())); }
+    void setCurrentProgram (int index) override;
+    const juce::String getProgramName (int index) override { return programNames[index]; }
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock& destData) override;
@@ -63,18 +67,34 @@ public:
         juce::String message;
     };
 
-    void loadModel (const juce::File& file);
+    // Two NAM slots: the amp and an optional pedal (drive, fuzz, boost capture) in front of it.
+    enum Slot { ampSlot = 0, pedalSlot = 1 };
+    void loadModel (const juce::File& file) { loadNam (ampSlot, file); }
+    void loadPedal (const juce::File& file) { loadNam (pedalSlot, file); }
+    void loadNam (int slot, const juce::File& file);
+    void clearNam (int slot);
     void loadImpulse (const juce::File& file);
     void clearImpulse();
-    FileStatus getModelStatus() const;
+    FileStatus getModelStatus() const { return getNamStatus (ampSlot); }
+    FileStatus getPedalStatus() const { return getNamStatus (pedalSlot); }
+    FileStatus getNamStatus (int slot) const;
     FileStatus getImpulseStatus() const;
+    // The library-facing view: status and loading by kind of file.
+    FileStatus getStatus (Library::Kind kind) const
+    {
+        return kind == Library::Kind::amp ? getModelStatus() : (kind == Library::Kind::pedal ? getPedalStatus() : getImpulseStatus());
+    }
+    void loadFile (Library::Kind kind, const juce::File& file)
+    {
+        kind == Library::Kind::amp ? loadModel (file) : (kind == Library::Kind::pedal ? loadPedal (file) : loadImpulse (file));
+    }
     // Fires (asynchronously, on the message thread) whenever model or IR status changes.
     juce::ChangeBroadcaster fileStatusChanged;
 
     // Takes the current settings as the saved state of the loaded preset.
     void markPresetClean();
 
-    // Blocks until a pending model load has finished; used by tests.
+    // Blocks until pending model loads have finished; used by tests.
     bool waitForModel (int timeoutMs);
 
     // --- Metering ------------------------------------------------------------------------------
@@ -99,7 +119,7 @@ private:
     void processChunk (juce::AudioBuffer<float>& buffer, int start, int n);
     void prepareDsp();
     int computeLatency() const;
-    void setModelStatus (const FileStatus& s);
+    void setNamStatus (int slot, const FileStatus& s);
     std::vector<float> snapshotValues() const;
 
     juce::AudioProcessorValueTreeState apvts;
@@ -115,29 +135,40 @@ private:
     NoiseGate gate;
     Compressor comp;
     BandShifter octaver; // voice 0: octave down, voice 1: octave up
+    SubOctave sub;       // clean monophonic octave down
     PitchShifter shifter;
     Equalizer eq;
     Doubler doubler;
     BassVoice bass;
     juce::dsp::Convolution cab;
+    StereoDelay delay;
+    Reverb reverb;
+    double bpm = 120.0;
 
-    juce::SpinLock ampLock;
-    std::unique_ptr<NamAmp> amp;
-    std::atomic<int> loadGeneration { 0 };
+    struct NamSlot
+    {
+        juce::SpinLock lock;
+        std::unique_ptr<NamAmp> model;
+        std::atomic<int> generation { 0 };
+        FileStatus status; // guarded by statusLock
+    };
+    std::array<NamSlot, 2> slots;
 
     mutable juce::CriticalSection statusLock;
-    FileStatus modelStatus, impulseStatus;
+    FileStatus impulseStatus;
     std::atomic<bool> impulseLoaded { false };
 
     std::vector<float> tunerRing = std::vector<float> (tunerRingSize, 0.0f);
     std::atomic<int> tunerWrite { 0 };
 
-    std::vector<float> octDownBuf, octUpBuf, bassBuf, rightBuf;
+    std::vector<float> octDownBuf, octUpBuf, subBuf, bassBuf, rightBuf;
     std::array<bool, numModules> wasOn {};
-    juce::SmoothedValue<float> inGain, outGain, ampIn, ampOut, cabGain, guitarGain, bassGain;
+    bool octaverRunning = false, subRunning = false;
+    juce::SmoothedValue<float> inGain, outGain, pedalIn, pedalOut, ampIn, ampOut, cabGain, guitarGain, bassGain;
 
     juce::AudioProcessLoadMeasurer loadMeasurer;
     std::vector<float> presetSnapshot;
+    juce::StringArray programNames;
 
     juce::ThreadPool loader { juce::ThreadPoolOptions {}.withThreadName ("AmpStack loader").withNumberOfThreads (1) };
 

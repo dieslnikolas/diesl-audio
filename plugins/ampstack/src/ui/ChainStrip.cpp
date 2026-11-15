@@ -16,11 +16,34 @@ void ChainStrip::setSelected (Module m)
     repaint();
 }
 
+namespace
+{
+    // Visual groups of the chain: what goes into the amp, the amp itself, what comes after it,
+    // and the bass voice that runs alongside.
+    struct Group
+    {
+        const char* label;
+        int first, count;
+    };
+    constexpr Group groups[] { { "PRE", 0, 4 }, { "RIG", 4, 3 }, { "POST", 7, 3 }, { "BASS", 10, 1 } };
+    constexpr float blockGap = 6.0f, groupGap = 20.0f, labelHeight = 16.0f;
+
+    int groupOf (int index)
+    {
+        for (int g = 0; g < (int) std::size (groups); ++g)
+            if (index >= groups[g].first && index < groups[g].first + groups[g].count)
+                return g;
+        return 0;
+    }
+} // namespace
+
 juce::Rectangle<float> ChainStrip::blockBounds (int index) const
 {
-    const float gap = 14.0f;
-    const float w = (getWidth() - 32.0f - gap * (numModules - 1)) / numModules;
-    return { 16.0f + index * (w + gap), 10.0f, w, (float) getHeight() - 20.0f };
+    const int numGroups = (int) std::size (groups);
+    const float w = (getWidth() - 32.0f - groupGap * (numGroups - 1) - blockGap * (numModules - numGroups)) / numModules;
+    const int g = groupOf (index);
+    const float x = 16.0f + index * w + g * groupGap + (index - g) * blockGap;
+    return { x, 8.0f + labelHeight, w, (float) getHeight() - 16.0f - labelHeight };
 }
 
 void ChainStrip::resized()
@@ -28,7 +51,7 @@ void ChainStrip::resized()
     for (int i = 0; i < numModules; ++i)
     {
         const auto b = blockBounds (i);
-        powers[i]->setBounds (juce::Rectangle<int> (22, 22).withPosition ((int) b.getRight() - 28, (int) b.getY() + 8));
+        powers[i]->setBounds (juce::Rectangle<int> (20, 20).withPosition ((int) b.getRight() - 25, (int) b.getY() + 7));
     }
 }
 
@@ -56,6 +79,14 @@ juce::String ChainStrip::subtitleFor (Module m) const
             const auto st = processor.getImpulseStatus();
             return st.file == juce::File() ? juce::String ("No IR") : st.file.getFileNameWithoutExtension();
         }
+        case Module::pedal:
+        {
+            const auto st = processor.getPedalStatus();
+            return st.file == juce::File() ? juce::String ("No capture") : st.file.getFileNameWithoutExtension();
+        }
+        case Module::delay:
+            return value (ids::dlySync) > 0.5f ? delayDivisionNames[(int) value (ids::dlyDivision)] : text (ids::dlyTime);
+        case Module::reverb: return "Mix " + text (ids::revMix);
         case Module::eq: return "Low cut " + text (ids::eqLowCut);
         case Module::doubler: return "Mix " + text (ids::dblMix);
         case Module::bass: return text (ids::bassLevel);
@@ -66,9 +97,24 @@ juce::String ChainStrip::subtitleFor (Module m) const
 void ChainStrip::paint (juce::Graphics& g)
 {
     // Signal line behind the blocks.
-    const float midY = getHeight() * 0.5f;
+    const float midY = blockBounds (0).getCentreY();
     g.setColour (palette::outline);
     g.fillRect (juce::Rectangle<float> (0.0f, midY - 1.0f, (float) getWidth(), 2.0f));
+
+    // Group labels with a thin bracket over their blocks.
+    for (const auto& grp : groups)
+    {
+        const auto first = blockBounds (grp.first), last = blockBounds (grp.first + grp.count - 1);
+        auto area = juce::Rectangle<float> (first.getX(), 2.0f, last.getRight() - first.getX(), labelHeight);
+        g.setColour (palette::textDim);
+        g.setFont (AmpLookAndFeel::font (11.0f, true));
+        const float textW = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), grp.label) + 12.0f;
+        g.drawText (grp.label, area.withSizeKeepingCentre (textW, labelHeight), juce::Justification::centred);
+        g.setColour (palette::outline);
+        const float y = area.getCentreY();
+        g.drawLine (area.getX() + 2.0f, y, area.getCentreX() - textW * 0.5f, y, 1.0f);
+        g.drawLine (area.getCentreX() + textW * 0.5f, y, area.getRight() - 2.0f, y, 1.0f);
+    }
 
     for (int i = 0; i < numModules; ++i)
     {
@@ -91,15 +137,15 @@ void ChainStrip::paint (juce::Graphics& g)
 
         // Colour bar on the left edge: full colour when on, dim when bypassed.
         g.setColour (isOn ? colour : colour.withAlpha (0.18f));
-        g.fillRoundedRectangle (b.withWidth (5.0f).reduced (0.0f, 10.0f).translated (6.0f, 0.0f), 2.5f);
+        g.fillRoundedRectangle (b.withWidth (4.0f).reduced (0.0f, 10.0f).translated (6.0f, 0.0f), 2.0f);
 
-        auto text = b.reduced (18.0f, 8.0f).withTrimmedRight (20.0f);
+        auto text = b.reduced (0.0f, 8.0f).withTrimmedLeft (16.0f).withTrimmedRight (24.0f);
         g.setColour (isOn ? palette::text : palette::textDim);
-        g.setFont (AmpLookAndFeel::font (15.5f, true));
-        g.drawText (info.shortName, text.removeFromTop (text.getHeight() * 0.5f), juce::Justification::bottomLeft);
+        g.setFont (AmpLookAndFeel::font (14.0f, true));
+        g.drawFittedText (info.shortName, text.removeFromTop (text.getHeight() * 0.5f).toNearestInt(), juce::Justification::bottomLeft, 1, 0.9f);
         g.setColour (palette::textDim.withAlpha (isOn ? 1.0f : 0.6f));
-        g.setFont (AmpLookAndFeel::font (12.5f));
-        g.drawFittedText (subtitleFor (info.module), text.toNearestInt().withWidth ((int) b.getWidth() - 26), juce::Justification::topLeft, 1, 0.85f);
+        g.setFont (AmpLookAndFeel::font (12.0f));
+        g.drawFittedText (subtitleFor (info.module), text.toNearestInt().withWidth ((int) b.getWidth() - 22), juce::Justification::topLeft, 1, 0.85f);
     }
 }
 

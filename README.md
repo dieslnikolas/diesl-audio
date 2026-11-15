@@ -18,10 +18,14 @@ Everything here builds and runs natively on Linux, no Wine or yabridge.
 
 A full guitar chain in one native plugin (VST3, LV2, standalone):
 
-**Gate -> Compressor -> Pitch -> Amp -> Cabinet IR -> EQ -> Doubler**, plus a **Bass Sim** mixed under the guitar.
+**Gate -> Compressor -> Pitch -> Pedal -> Amp -> Cabinet IR -> EQ -> Doubler -> Delay -> Reverb**, plus a
+**Bass Sim** mixed under the guitar.
 
 - **Amp**: any [Neural Amp Modeler](https://github.com/sdatkinson/NeuralAmpModelerCore) capture, A1 and A2. Captures
   trained at another sample rate are resampled. Optional loudness normalisation, so switching captures does not jump in volume.
+- **Pedal**: a second NAM slot for captured drive, fuzz or boost pedals in front of the amp.
+- **Delay**: stereo, free time or tempo sync (1/4, dotted 1/8, 1/8, triplet, 1/16), ping-pong, darker repeats.
+- **Reverb**: feedback delay network, room to hall, pre-delay and tone.
 - **Library browser**: watched folders for captures and IRs, search across names and folders, favourites,
   recently used. A click or an arrow key loads the file at once, so you can audition while playing.
   Prev/next arrows on the amp and cab blocks step through the library without opening anything.
@@ -29,7 +33,11 @@ A full guitar chain in one native plugin (VST3, LV2, standalone):
   -12..+12 semitones (drop tunings). Works on chords, stays in tune, only a few ms of delay.
 - **Doubler**: turns a mono take into a wide double-tracked pair (two drifting voices, slightly different tone).
 - **Bass Sim**: an octave-down bass line from whatever you play, with tone, drive and its own level.
-- **Presets**: plain XML files in `~/.local/share/DieslAudio/AmpStack/Presets`; six factory chains on first run.
+- **Library folder** `Music/AmpStack` (same on Linux, macOS and Windows): `Amps/`, `Pedals/`, `Cabs/` are created on first run
+  and always watched; drop files in (subfolders are fine). `Presets/Factory` and `Presets/User` hold the presets.
+  Settings live in `~/.config/DieslAudio` (Linux), `~/Library/Application Support/Diesl Audio` (macOS) or
+  `%APPDATA%\Diesl Audio` (Windows).
+- **Presets**: plain XML files; factory presets are never overwritten, saving one makes a user copy.
   The preset name shows `*` when the current settings differ from the saved preset.
 - **Tuner**: TUNER button or the T key; mutes the output while open (switchable), accurate to under half a cent.
 - **Genre presets** with captures from `~/Music/Amp Models`, including L/R pairs for real double tracking

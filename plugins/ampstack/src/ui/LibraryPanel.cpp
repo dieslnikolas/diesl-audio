@@ -10,13 +10,14 @@ namespace
 
 LibraryPanel::LibraryPanel (AmpStackProcessor& p) : processor (p), library (p.getLibrary())
 {
-    for (auto* b : { &ampsTab, &cabsTab })
+    for (auto* b : { &ampsTab, &pedalsTab, &cabsTab })
     {
         b->setClickingTogglesState (false);
         b->setColour (juce::TextButton::buttonOnColourId, palette::accent);
         addAndMakeVisible (b);
     }
     ampsTab.onClick = [this] { showKind (Library::Kind::amp); };
+    pedalsTab.onClick = [this] { showKind (Library::Kind::pedal); };
     cabsTab.onClick = [this] { showKind (Library::Kind::cab); };
 
     auto setFilter = [this] (Filter f) {
@@ -64,13 +65,14 @@ void LibraryPanel::showKind (Library::Kind k)
 {
     kind = k;
     ampsTab.setToggleState (k == Library::Kind::amp, juce::dontSendNotification);
+    pedalsTab.setToggleState (k == Library::Kind::pedal, juce::dontSendNotification);
     cabsTab.setToggleState (k == Library::Kind::cab, juce::dontSendNotification);
     refilter();
 }
 
 juce::File LibraryPanel::currentFile() const
 {
-    return kind == Library::Kind::amp ? processor.getModelStatus().file : processor.getImpulseStatus().file;
+    return processor.getStatus (kind).file;
 }
 
 void LibraryPanel::refilter()
@@ -135,7 +137,7 @@ void LibraryPanel::load (int row)
     if (file == currentFile())
         return;
     library.markUsed (kind, file);
-    kind == Library::Kind::amp ? processor.loadModel (file) : processor.loadImpulse (file);
+    processor.loadFile (kind, file);
 }
 
 void LibraryPanel::selectedRowsChanged (int lastRowSelected)
@@ -222,11 +224,10 @@ void LibraryPanel::changeListenerCallback (juce::ChangeBroadcaster* source)
 void LibraryPanel::showFolderMenu()
 {
     juce::PopupMenu menu;
-    menu.addSectionHeader (kind == Library::Kind::amp ? "Folders with .nam captures" : "Folders with IR files");
+    menu.addSectionHeader (kind == Library::Kind::cab ? "Folders with IR files" : (kind == Library::Kind::pedal ? "Folders with pedal captures (.nam)" : "Folders with amp captures (.nam)"));
     const auto folders = library.getFolders (kind);
-    if (folders.isEmpty())
-        menu.addItem (-1, "(none yet)", false);
-    for (int i = 0; i < folders.size(); ++i)
+    menu.addItem (3, "Open " + Library::standardFolder (kind).getFullPathName());
+    for (int i = 1; i < folders.size(); ++i)
     {
         juce::PopupMenu sub;
         sub.addItem (1000 + i, "Stop watching this folder");
@@ -234,7 +235,7 @@ void LibraryPanel::showFolderMenu()
         menu.addSubMenu (folders[i], sub);
     }
     menu.addSeparator();
-    menu.addItem (1, "Add folder...");
+    menu.addItem (1, "Watch another folder...");
     menu.addItem (2, "Rescan");
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&foldersButton), [this, folders] (int result) {
@@ -250,6 +251,8 @@ void LibraryPanel::showFolderMenu()
         }
         else if (result == 2)
             library.rescan (kind);
+        else if (result == 3)
+            Library::standardFolder (kind).startAsProcess();
         else if (result >= 2000)
             juce::File (folders[result - 2000]).revealToUser();
         else if (result >= 1000)
@@ -270,9 +273,11 @@ void LibraryPanel::paint (juce::Graphics& g)
     if (visible.isEmpty())
     {
         juce::String message;
-        if (library.getFolders (kind).isEmpty() || library.getItems (kind).isEmpty())
-            message = kind == Library::Kind::amp ? "No captures found yet.\nUse Folders... to add the folder with your .nam files."
-                                                 : "No IR files found yet.\nUse Folders... to add the folder with your cabinet IRs (.wav).";
+        if (library.getItems (kind).isEmpty())
+            message = juce::String (kind == Library::Kind::pedal ? "No pedal captures yet."
+                                    : kind == Library::Kind::amp ? "No amp captures yet." : "No cabinet IRs yet.")
+                      + "\nPut " + (kind == Library::Kind::cab ? ".wav files" : ".nam files") + " (subfolders are fine) into\n"
+                      + Library::standardFolder (kind).getFullPathName() + "\nFolders... opens it.";
         else if (filter == Filter::favourites)
             message = "No favourites here yet.\nClick the star next to a file.";
         else
@@ -300,8 +305,10 @@ void LibraryPanel::resized()
 {
     auto r = getLocalBounds().reduced (14);
     auto tabs = r.removeFromTop (36);
-    ampsTab.setBounds (tabs.removeFromLeft (tabs.getWidth() / 2).withTrimmedRight (4));
-    cabsTab.setBounds (tabs.withTrimmedLeft (4));
+    const int tabW = tabs.getWidth() / 3;
+    ampsTab.setBounds (tabs.removeFromLeft (tabW).withTrimmedRight (3));
+    pedalsTab.setBounds (tabs.removeFromLeft (tabW).withTrimmedRight (3).withTrimmedLeft (3));
+    cabsTab.setBounds (tabs.withTrimmedLeft (3));
     r.removeFromTop (12);
 
     search.setBounds (r.removeFromTop (36));

@@ -29,6 +29,10 @@ namespace ids
     inline constexpr auto shiftSemitones = "shift_semitones";
     inline constexpr auto shiftMix = "shift_mix";
 
+    inline constexpr auto pedalOn = "pedal_on";
+    inline constexpr auto pedalInput = "pedal_input";
+    inline constexpr auto pedalOutput = "pedal_output";
+
     inline constexpr auto ampOn = "amp_on";
     inline constexpr auto ampInput = "amp_input";
     inline constexpr auto ampOutput = "amp_output";
@@ -53,7 +57,23 @@ namespace ids
     inline constexpr auto dblSpread = "dbl_spread";
     inline constexpr auto dblHumanize = "dbl_humanize";
 
+    inline constexpr auto dlyOn = "dly_on";
+    inline constexpr auto dlyTime = "dly_time";
+    inline constexpr auto dlySync = "dly_sync";
+    inline constexpr auto dlyDivision = "dly_division";
+    inline constexpr auto dlyFeedback = "dly_feedback";
+    inline constexpr auto dlyMix = "dly_mix";
+    inline constexpr auto dlyTone = "dly_tone";
+    inline constexpr auto dlyPingPong = "dly_pingpong";
+
+    inline constexpr auto revOn = "rev_on";
+    inline constexpr auto revSize = "rev_size";
+    inline constexpr auto revPredelay = "rev_predelay";
+    inline constexpr auto revTone = "rev_tone";
+    inline constexpr auto revMix = "rev_mix";
+
     inline constexpr auto bassOn = "bass_on";
+    inline constexpr auto bassMode = "bass_mode";
     inline constexpr auto bassLevel = "bass_level";
     inline constexpr auto bassTone = "bass_tone";
     inline constexpr auto bassDrive = "bass_drive";
@@ -61,8 +81,12 @@ namespace ids
 } // namespace ids
 
 // The blocks of the signal chain, in processing order.
-enum class Module { gate, comp, pitch, amp, cab, eq, doubler, bass };
-inline constexpr int numModules = 8;
+enum class Module { gate, comp, pitch, pedal, amp, cab, eq, doubler, delay, reverb, bass };
+inline constexpr int numModules = 11;
+
+// Tempo-synced delay divisions, in quarter notes.
+inline constexpr float delayDivisions[] = { 1.0f, 0.75f, 0.5f, 1.0f / 3.0f, 0.25f };
+inline const juce::StringArray delayDivisionNames { "1/4", "1/8 dotted", "1/8", "1/8 triplet", "1/16" };
 
 struct ModuleInfo
 {

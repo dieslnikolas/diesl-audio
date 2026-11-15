@@ -97,7 +97,7 @@ public:
         prev.onClick = [this] { step (-1); };
         next.onClick = [this] { step (1); };
 
-        browse.setButtonText (kind == Library::Kind::amp ? "Browse amps" : "Browse IRs");
+        browse.setButtonText (kind == Library::Kind::amp ? "Browse amps" : (kind == Library::Kind::pedal ? "Browse pedals" : "Browse IRs"));
         addAndMakeVisible (browse);
         if (kind == Library::Kind::cab)
         {
@@ -117,13 +117,13 @@ public:
         g.setColour (colour.withAlpha (0.5f));
         g.fillRoundedRectangle (r.withWidth (4.0f).reduced (0.0f, 12.0f).translated (8.0f, 0.0f), 2.0f);
 
-        const auto st = kind == Library::Kind::amp ? processor.getModelStatus() : processor.getImpulseStatus();
+        const auto st = processor.getStatus (kind);
         auto text = textArea.toFloat();
         const bool empty = st.file == juce::File();
 
         g.setColour (empty ? palette::textDim : palette::text);
         g.setFont (AmpLookAndFeel::font (20.0f, true));
-        g.drawFittedText (empty ? (kind == Library::Kind::amp ? "No amp model loaded" : "No cabinet IR loaded")
+        g.drawFittedText (empty ? (kind == Library::Kind::amp ? "No amp model loaded" : (kind == Library::Kind::pedal ? "No pedal capture loaded" : "No cabinet IR loaded"))
                                 : st.file.getFileNameWithoutExtension(),
                           text.removeFromTop (text.getHeight() * 0.55f).toNearestInt(), juce::Justification::bottomLeft, 1, 0.8f);
 
@@ -135,7 +135,7 @@ public:
             case AmpStackProcessor::LoadState::failed: detail = "Could not load: " + st.message; g.setColour (palette::danger); break;
             case AmpStackProcessor::LoadState::ready: detail = st.file.getParentDirectory().getFileName(); break;
             case AmpStackProcessor::LoadState::empty:
-                detail = kind == Library::Kind::amp ? "Pick a .nam capture in the library on the right"
+                detail = kind != Library::Kind::cab ? "Pick a .nam capture in the library on the right"
                                                     : "Pick a .wav cabinet IR in the library on the right";
                 break;
         }
@@ -164,12 +164,12 @@ private:
     void step (int delta)
     {
         auto& lib = processor.getLibrary();
-        const auto current = kind == Library::Kind::amp ? processor.getModelStatus().file : processor.getImpulseStatus().file;
+        const auto current = processor.getStatus (kind).file;
         const auto file = lib.step (kind, current, delta);
         if (file == juce::File())
             return;
         lib.markUsed (kind, file);
-        kind == Library::Kind::amp ? processor.loadModel (file) : processor.loadImpulse (file);
+        processor.loadFile (kind, file);
     }
 
     AmpStackProcessor& processor;
@@ -196,6 +196,41 @@ void ModulePanel::setModule (Module m)
     rebuild();
 }
 
+OnOffButton* ModulePanel::addSwitch (const char* id, const char* label, const char* tooltip)
+{
+    auto* b = switches.add (new OnOffButton (label));
+    b->setTooltip (tooltip);
+    switchAttachments.add (new juce::AudioProcessorValueTreeState::ButtonAttachment (processor.getState(), id, *b));
+    addAndMakeVisible (b);
+    return b;
+}
+
+int ModulePanel::currentMode() const
+{
+    auto* param = processor.getState().getParameter (modeParamId);
+    return param == nullptr ? -1 : juce::roundToInt (param->convertFrom0to1 (param->getValue()));
+}
+
+// One button per mode, in the given order; values are the parameter's choice indices. The page is
+// rebuilt (from timerCallback) whenever the mode changes, so the knobs always match it.
+void ModulePanel::addModeButtons (const char* paramId, const juce::StringArray& labels, const juce::Array<int>& values)
+{
+    modeParamId = paramId;
+    builtMode = currentMode();
+    auto* param = processor.getState().getParameter (paramId);
+
+    for (int i = 0; i < labels.size(); ++i)
+    {
+        auto* b = modeButtons.add (new juce::TextButton (labels[i]));
+        b->setClickingTogglesState (false);
+        b->setColour (juce::TextButton::buttonOnColourId, colour);
+        b->setToggleState (values[i] == builtMode, juce::dontSendNotification);
+        const int value = values[i];
+        b->onClick = [param, value] { param->setValueNotifyingHost (param->convertTo0to1 ((float) value)); };
+        addAndMakeVisible (b);
+    }
+}
+
 Knob* ModulePanel::addKnob (const char* id, const char* label)
 {
     auto* k = knobs.add (new Knob (processor.getState(), id, label, colour));
@@ -209,12 +244,15 @@ juce::String ModulePanel::descriptionFor (Module m) const
     {
         case Module::gate: return "Silences hum and pick noise between phrases. Set the threshold just above the noise you hear.";
         case Module::comp: return "Evens out picking dynamics before the amp. Great for clean and funk parts.";
-        case Module::pitch: return "Polyphonic and in tune, with only a few ms of delay. Octaver adds octaves; Shift moves everything (drop tunings).";
+        case Module::pitch: return "Sub: a clean octave down for single notes and riffs. Octaver and Shift are lo-fi, polyphonic effects (for a clean drop tuning pitch the DI item in Reaper).";
         case Module::amp: return "Neural Amp Modeler capture (A1 or A2). Most captures already include the cabinet.";
         case Module::cab: return "Cabinet impulse response. Leave it off when the amp capture already contains a cab.";
+        case Module::pedal: return "A captured drive, fuzz or boost pedal in front of the amp (any .nam pedal capture).";
+        case Module::delay: return "Stereo echo with darker repeats and a little tape wobble. Sync follows the project tempo.";
+        case Module::reverb: return "Room to hall. Size sets the decay, Tone darkens the tail.";
         case Module::eq: return "Final tone shaping after amp and cab.";
         case Module::doubler: return "Turns one take into a wide double-tracked pair. Works best on rhythm parts.";
-        case Module::bass: return "Adds a bass line an octave below whatever you play, mixed under the guitar.";
+        case Module::bass: return "A bass an octave below what you play. Clean follows single notes; Chords is a lo-fi poly octave.";
     }
     return {};
 }
@@ -225,12 +263,16 @@ void ModulePanel::rebuild()
     colour = juce::Colour (info.colour);
 
     knobs.clear();
+    switchAttachments.clear();
+    switches.clear();
+    divisionAttachment.reset();
+    divisionBox.reset();
     fileSlot.reset();
     eqCurve.reset();
     normaliseAttachment.reset();
     normaliseButton.reset();
-    modeOctaver.reset();
-    modeShift.reset();
+    modeButtons.clear();
+    modeParamId = {};
     reductionArea = {};
 
     power = std::make_unique<PowerButton> (processor.getState(), info.enableId, colour);
@@ -253,30 +295,19 @@ void ModulePanel::rebuild()
 
         case Module::pitch:
         {
-            auto* modeParam = processor.getState().getParameter (ids::pitchMode);
-            builtPitchMode = juce::roundToInt (modeParam->convertFrom0to1 (modeParam->getValue()));
-            modeOctaver = std::make_unique<juce::TextButton> ("Octaver");
-            modeShift = std::make_unique<juce::TextButton> ("Shift");
-            for (auto* b : { modeOctaver.get(), modeShift.get() })
-            {
-                b->setClickingTogglesState (false);
-                b->setColour (juce::TextButton::buttonOnColourId, colour);
-                addAndMakeVisible (b);
-            }
-            modeOctaver->setToggleState (builtPitchMode == 0, juce::dontSendNotification);
-            modeShift->setToggleState (builtPitchMode == 1, juce::dontSendNotification);
-            modeOctaver->onClick = [modeParam] { modeParam->setValueNotifyingHost (modeParam->convertTo0to1 (0.0f)); };
-            modeShift->onClick = [modeParam] { modeParam->setValueNotifyingHost (modeParam->convertTo0to1 (1.0f)); };
-            if (builtPitchMode == 0)
-            {
-                addKnob (ids::octDown, "Octave down");
-                addKnob (ids::octUp, "Octave up");
-                addKnob (ids::octDry, "Dry");
-            }
-            else
+            // Sub first: it is the clean one. Octaver and Shift are the lo-fi effects.
+            addModeButtons (ids::pitchMode, { "Sub (clean)", "Octaver", "Shift" }, { 2, 0, 1 });
+            if (builtMode == 1)
             {
                 addKnob (ids::shiftSemitones, "Interval");
                 addKnob (ids::shiftMix, "Mix");
+            }
+            else
+            {
+                addKnob (ids::octDown, builtMode == 2 ? "Sub" : "Octave down");
+                if (builtMode == 0)
+                    addKnob (ids::octUp, "Octave up");
+                addKnob (ids::octDry, "Dry");
             }
             break;
         }
@@ -287,13 +318,44 @@ void ModulePanel::rebuild()
             addAndMakeVisible (*fileSlot);
             addKnob (ids::ampInput, "Input / Gain");
             addKnob (ids::ampOutput, "Output");
-            normaliseButton = std::make_unique<juce::TextButton> ("Normalise level");
-            normaliseButton->setClickingTogglesState (true);
-            normaliseButton->setColour (juce::TextButton::buttonOnColourId, colour);
+            normaliseButton = std::make_unique<OnOffButton> ("Normalise level");
             normaliseButton->setTooltip ("Brings every capture to a similar loudness, so switching models does not jump in volume");
             normaliseAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
                 processor.getState(), ids::ampNormalise, *normaliseButton);
             addAndMakeVisible (*normaliseButton);
+            break;
+
+        case Module::pedal:
+            fileSlot = std::make_unique<FileSlot> (processor, Library::Kind::pedal, colour);
+            fileSlot->browse.onClick = [this] { if (onBrowse) onBrowse (Library::Kind::pedal); };
+            addAndMakeVisible (*fileSlot);
+            addKnob (ids::pedalInput, "Drive / Input");
+            addKnob (ids::pedalOutput, "Level");
+            break;
+
+        case Module::delay:
+            addSwitch (ids::dlySync, "Tempo sync", "Echo spacing follows the project tempo");
+            addSwitch (ids::dlyPingPong, "Ping-pong", "Repeats bounce between left and right");
+            divisionBox = std::make_unique<juce::ComboBox>();
+            divisionBox->addItemList (delayDivisionNames, 1);
+            divisionBox->setColour (juce::ComboBox::backgroundColourId, palette::panelRaised);
+            divisionBox->setColour (juce::ComboBox::outlineColourId, palette::outline);
+            divisionBox->setColour (juce::ComboBox::textColourId, palette::text);
+            divisionBox->setColour (juce::ComboBox::arrowColourId, palette::textDim);
+            divisionAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
+                processor.getState(), ids::dlyDivision, *divisionBox);
+            addAndMakeVisible (*divisionBox);
+            addKnob (ids::dlyTime, "Time");
+            addKnob (ids::dlyFeedback, "Feedback");
+            addKnob (ids::dlyMix, "Mix");
+            addKnob (ids::dlyTone, "Tone");
+            break;
+
+        case Module::reverb:
+            addKnob (ids::revSize, "Size");
+            addKnob (ids::revPredelay, "Pre-delay");
+            addKnob (ids::revTone, "Tone");
+            addKnob (ids::revMix, "Mix");
             break;
 
         case Module::cab:
@@ -324,6 +386,7 @@ void ModulePanel::rebuild()
             break;
 
         case Module::bass:
+            addModeButtons (ids::bassMode, { "Clean (single notes)", "Chords (lo-fi)" }, { 0, 1 });
             addKnob (ids::bassLevel, "Bass level");
             addKnob (ids::bassTone, "Tone");
             addKnob (ids::bassDrive, "Drive");
@@ -391,19 +454,33 @@ void ModulePanel::resized()
         eqCurve->setBounds (r.removeFromTop (170));
         r.removeFromTop (14);
     }
-    if (modeOctaver != nullptr)
+    if (! switches.isEmpty())
     {
         auto row = r.removeFromTop (36);
-        modeOctaver->setBounds (row.removeFromLeft (130));
-        row.removeFromLeft (8);
-        modeShift->setBounds (row.removeFromLeft (130));
+        for (auto* b : switches)
+        {
+            b->setBounds (row.removeFromLeft (180));
+            row.removeFromLeft (8);
+        }
+        if (divisionBox != nullptr)
+            divisionBox->setBounds (row.removeFromLeft (150));
+        r.removeFromTop (16);
+    }
+    if (! modeButtons.isEmpty())
+    {
+        auto row = r.removeFromTop (36);
+        for (auto* b : modeButtons)
+        {
+            b->setBounds (row.removeFromLeft (170));
+            row.removeFromLeft (8);
+        }
         r.removeFromTop (16);
     }
     if (module == Module::gate || module == Module::comp)
         reductionArea = r.removeFromBottom (42).withTrimmedBottom (6);
 
     if (normaliseButton != nullptr)
-        normaliseButton->setBounds (r.removeFromBottom (36).removeFromLeft (190));
+        normaliseButton->setBounds (r.removeFromBottom (38).removeFromLeft (230));
 
     // Knobs: one row, centred, as large as the space allows.
     if (! knobs.isEmpty())
@@ -427,12 +504,18 @@ void ModulePanel::timerCallback()
         repaint (reductionArea.expanded (2));
     }
 
-    if (module == Module::pitch)
+    if (module == Module::delay && ! knobs.isEmpty())
     {
-        auto* modeParam = processor.getState().getParameter (ids::pitchMode);
-        if (juce::roundToInt (modeParam->convertFrom0to1 (modeParam->getValue())) != builtPitchMode)
-            rebuild();
+        // With tempo sync the time knob is replaced by the division menu.
+        const bool sync = processor.getState().getRawParameterValue (ids::dlySync)->load() > 0.5f;
+        knobs[0]->setEnabled (! sync);
+        knobs[0]->setAlpha (sync ? 0.35f : 1.0f);
+        if (divisionBox != nullptr)
+            divisionBox->setEnabled (sync);
     }
+
+    if (modeParamId.isNotEmpty() && currentMode() != builtMode)
+        rebuild();
 }
 
 void ModulePanel::changeListenerCallback (juce::ChangeBroadcaster*)

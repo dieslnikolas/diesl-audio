@@ -67,6 +67,48 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> attachment;
 };
 
+namespace palette
+{
+    inline const juce::Colour on { 0xff35d07f };
+    inline const juce::Colour off { 0xffe5484d };
+} // namespace palette
+
+// Switch that always says what state it is in: green "ON", red "OFF".
+class OnOffButton : public juce::Button
+{
+public:
+    explicit OnOffButton (const juce::String& name) : juce::Button (name) { setClickingTogglesState (true); }
+
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        const bool isOn = getToggleState();
+        const auto colour = isOn ? palette::on : palette::off;
+        auto r = getLocalBounds().toFloat().reduced (1.0f);
+
+        if (isOn)
+        {
+            g.setColour (colour.withAlpha (0.18f));
+            g.fillRoundedRectangle (r.expanded (1.0f), 8.0f);
+        }
+        g.setColour (palette::panelRaised.brighter (over ? 0.08f : 0.0f).darker (down ? 0.1f : 0.0f));
+        g.fillRoundedRectangle (r, 7.0f);
+        g.setColour (colour.withAlpha (isOn ? 0.9f : 0.6f));
+        g.drawRoundedRectangle (r, 7.0f, 1.4f);
+
+        auto content = r.reduced (12.0f, 0.0f);
+        auto pill = content.removeFromRight (46.0f).withSizeKeepingCentre (46.0f, 22.0f);
+        g.setColour (colour.withAlpha (isOn ? 1.0f : 0.85f));
+        g.fillRoundedRectangle (pill, 11.0f);
+        g.setColour (palette::background);
+        g.setFont (AmpLookAndFeel::font (12.5f, true));
+        g.drawText (isOn ? "ON" : "OFF", pill, juce::Justification::centred);
+
+        g.setColour (palette::text);
+        g.setFont (AmpLookAndFeel::font (14.5f, true));
+        g.drawFittedText (getName(), content.toNearestInt(), juce::Justification::centredLeft, 1, 0.85f);
+    }
+};
+
 // Flat button drawing a vector icon.
 class IconButton : public juce::Button
 {

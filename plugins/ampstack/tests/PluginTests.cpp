@@ -81,7 +81,11 @@ TEST ("processor: every module on, odd block sizes, output stays sane")
     CHECK (p.getModelStatus().state == AmpStackProcessor::LoadState::ready);
     p.loadImpulse (writeTestImpulse());
 
-    for (auto id : { ids::gateOn, ids::compOn, ids::pitchOn, ids::ampOn, ids::cabOn, ids::eqOn, ids::dblOn, ids::bassOn })
+    p.loadPedal (exampleModel ("wavenet_a1_standard.nam"));
+    CHECK (p.waitForModel (10000));
+    CHECK (p.getPedalStatus().state == AmpStackProcessor::LoadState::ready);
+    for (auto id : { ids::gateOn, ids::compOn, ids::pitchOn, ids::pedalOn, ids::ampOn, ids::cabOn, ids::eqOn, ids::dblOn,
+                     ids::dlyOn, ids::dlySync, ids::revOn, ids::bassOn })
         set (p, id, 1.0f);
 
     for (int mode : { 0, 1 })
@@ -105,7 +109,8 @@ TEST ("processor: bypassed chain is a clean pass-through")
 {
     AmpStackProcessor p;
     p.prepareToPlay (sr, 256);
-    for (auto id : { ids::gateOn, ids::compOn, ids::pitchOn, ids::ampOn, ids::cabOn, ids::eqOn, ids::dblOn, ids::bassOn })
+    for (auto id : { ids::gateOn, ids::compOn, ids::pitchOn, ids::pedalOn, ids::ampOn, ids::cabOn, ids::eqOn, ids::dblOn,
+                     ids::dlyOn, ids::revOn, ids::bassOn })
         set (p, id, 0.0f);
     auto out = run (p, 256, 9600);
     const auto in = sine (196.0, sr, 9600, 0.2f);
@@ -119,7 +124,8 @@ TEST ("processor: bass sim adds an octave below")
 {
     AmpStackProcessor p;
     p.prepareToPlay (sr, 512);
-    for (auto id : { ids::gateOn, ids::compOn, ids::pitchOn, ids::ampOn, ids::cabOn, ids::eqOn, ids::dblOn })
+    for (auto id : { ids::gateOn, ids::compOn, ids::pitchOn, ids::pedalOn, ids::ampOn, ids::cabOn, ids::eqOn, ids::dblOn,
+                     ids::dlyOn, ids::revOn })
         set (p, id, 0.0f);
     set (p, ids::bassOn, 1.0f);
     set (p, ids::bassLevel, 0.0f);
@@ -161,6 +167,19 @@ TEST ("processor: pitch modes add no reported latency")
     }
 }
 
+TEST ("presets: parameters missing from an older preset fall back to defaults")
+{
+    AmpStackProcessor p;
+    set (p, ids::revOn, 1.0f);
+    set (p, ids::dlyMix, 0.9f);
+    // An old preset knows nothing about delay or reverb.
+    auto xml = juce::XmlDocument::parse ("<AmpStack><PARAM id=\"eq_low\" value=\"3.0\"/></AmpStack>");
+    p.applyStateXml (*xml, true);
+    CHECK_NEAR (get (p, ids::eqLow), 3.0, 0.05);
+    CHECK_NEAR (get (p, ids::revOn), 0.0, 0.01);
+    CHECK_NEAR (get (p, ids::dlyMix), 0.25, 0.01);
+}
+
 TEST ("processor: host state round trip keeps parameters and files")
 {
     juce::MemoryBlock blob;
@@ -173,6 +192,7 @@ TEST ("processor: host state round trip keeps parameters and files")
         set (p, ids::dblOn, 1.0f);
         set (p, ids::shiftSemitones, -5.0f);
         p.loadModel (model);
+        p.loadPedal (exampleModel ("wavenet_a1_standard.nam"));
         p.waitForModel (10000);
         p.loadImpulse (ir);
         p.selectedModule = (int) Module::eq;
@@ -188,6 +208,7 @@ TEST ("processor: host state round trip keeps parameters and files")
     CHECK (q.getModelStatus().file == model);
     CHECK (q.getModelStatus().state == AmpStackProcessor::LoadState::ready);
     CHECK (q.getImpulseStatus().file == ir);
+    CHECK (q.getPedalStatus().file == exampleModel ("wavenet_a1_standard.nam"));
     CHECK (q.selectedModule == (int) Module::eq);
 }
 
@@ -233,7 +254,8 @@ TEST ("presets: every shipped genre preset loads its model and plays")
         if (xml == nullptr)
             continue;
         const juce::File model (xml->getStringAttribute ("model"));
-        if (! model.existsAsFile())
+        const bool usesAmp = xml->getStringAttribute ("model").isNotEmpty();
+        if (usesAmp && ! model.existsAsFile())
         {
             INFO ("skipped (model not on this machine): " << f.getFileName());
             continue;
@@ -242,7 +264,7 @@ TEST ("presets: every shipped genre preset loads its model and plays")
         p.prepareToPlay (sr, 256);
         p.applyStateXml (*xml, true);
         CHECK (p.waitForModel (20000));
-        const bool ready = p.getModelStatus().state == AmpStackProcessor::LoadState::ready;
+        const bool ready = ! usesAmp || p.getModelStatus().state == AmpStackProcessor::LoadState::ready;
         CHECK (ready);
         auto out = run (p, 256, 48000);
         const float level = db (rms (out.getReadPointer (0, 24000), 24000));
@@ -349,4 +371,67 @@ TEST ("benchmark: full chain CPU (optional)")
         INFO ((everything ? "every block on" : "gate + amp + EQ") << ", 128-sample buffers: "
               << used / seconds * 100.0 << " % of one core");
     }
+}
+
+// Loads the built VST3 the way a host does and checks that a capture really plays inside it.
+// This is what catches link-time problems (NAM architectures not registered in the plugin binary).
+TEST ("vst3: the built plugin loads a capture and processes it")
+{
+    const juce::File bundle (AMPSTACK_BUILT_VST3);
+    if (! bundle.exists())
+    {
+        INFO ("skipped, not built: " << bundle.getFullPathName());
+        return;
+    }
+
+    juce::AudioPluginFormatManager formats;
+    formats.addFormat (new juce::VST3PluginFormat());
+    juce::OwnedArray<juce::PluginDescription> found;
+    juce::VST3PluginFormat vst3;
+    vst3.findAllTypesForFile (found, bundle.getFullPathName());
+    CHECK (found.size() == 1);
+    if (found.isEmpty())
+        return;
+
+    juce::String error;
+    auto plugin = formats.createPluginInstance (*found[0], sr, 512, error);
+    CHECK (plugin != nullptr);
+    if (plugin == nullptr)
+    {
+        INFO (error);
+        return;
+    }
+
+    // Host-style state: amp only, A2 capture, everything else off.
+    juce::String xml = "<AmpStack model=\"" + exampleModel ("A2.nam").getFullPathName() + "\" impulse=\"\" pedal=\"\">";
+    for (auto id : { ids::gateOn, ids::eqOn })
+        xml << "<PARAM id=\"" << id << "\" value=\"0.0\"/>";
+    xml << "<PARAM id=\"amp_on\" value=\"1.0\"/></AmpStack>";
+    juce::MemoryBlock blob;
+    juce::AudioProcessor::copyXmlToBinary (*juce::XmlDocument::parse (xml), blob);
+
+    plugin->setStateInformation (blob.getData(), (int) blob.getSize());
+    plugin->prepareToPlay (sr, 512);
+
+    // Without a model the chain is a pass-through; with the capture the output must differ from the input.
+    juce::MidiBuffer midi;
+    double maxDiff = 0.0;
+    for (int block = 0; block < 400 && maxDiff < 0.01; ++block)
+    {
+        juce::AudioBuffer<float> b (2, 512);
+        for (int i = 0; i < 512; ++i)
+        {
+            const float s = 0.2f * (float) std::sin (2.0 * std::numbers::pi * 196.0 * (block * 512 + i) / sr);
+            b.setSample (0, i, s);
+            b.setSample (1, i, s);
+        }
+        juce::AudioBuffer<float> in (b);
+        plugin->processBlock (b, midi);
+        for (int i = 0; i < 512; ++i)
+            maxDiff = std::max (maxDiff, (double) std::abs (b.getSample (0, i) - in.getSample (0, i)));
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+    }
+    INFO ("max difference from dry input: " << maxDiff);
+    CHECK_GT (maxDiff, 0.01);
+    plugin->releaseResources();
 }

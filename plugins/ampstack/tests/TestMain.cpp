@@ -29,7 +29,11 @@ int main (int argc, char** argv)
     const auto home = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ampstack-tests");
     home.deleteRecursively();
     home.createDirectory();
+   #if JUCE_WINDOWS
+    _putenv_s ("AMPSTACK_HOME", home.getFullPathName().toRawUTF8());
+   #else
     setenv ("AMPSTACK_HOME", home.getFullPathName().toRawUTF8(), 1);
+   #endif
 
     juce::ScopedJuceInitialiser_GUI juce;
     const std::string filter = argc > 1 ? argv[1] : "";

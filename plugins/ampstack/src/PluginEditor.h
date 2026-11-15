@@ -19,6 +19,7 @@ public:
 
     void selectModule (Module m);
     void setTunerOpen (bool open);
+    void setLibraryOpen (bool open, bool animate);
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -35,6 +36,9 @@ private:
     ModulePanel modulePanel;
     LibraryPanel libraryPanel;
     TunerPanel tuner;
+    juce::TextButton libraryToggle;
+    bool libraryOpen = true;
+    void layoutPanels (bool animate);
 };
 
 } // namespace ampstack

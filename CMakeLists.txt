@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(DieslAudio VERSION 0.1.0 LANGUAGES C CXX)
+project(DieslAudio VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,8 +10,17 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
-# x86-64-v3 (AVX2 + FMA) covers every machine this runs on and lets Eigen vectorise the NAM models.
-set(DIESL_ARCH_FLAGS "-march=x86-64-v3" CACHE STRING "Architecture flags for DSP code")
+# x86-64-v3 (AVX2 + FMA) lets Eigen vectorise the NAM models; ARM (Apple Silicon) has NEON by default.
+if(MSVC)
+  set(_diesl_arch "/arch:AVX2")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64" AND NOT CMAKE_OSX_ARCHITECTURES MATCHES "arm64")
+  set(_diesl_arch "-march=x86-64-v3")
+else()
+  set(_diesl_arch "")
+endif()
+set(DIESL_ARCH_FLAGS "${_diesl_arch}" CACHE STRING "Architecture flags for DSP code")
+# -O3 / -w for GCC and Clang; MSVC gets /O2 from the Release configuration.
+set(DIESL_OPT_FLAGS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O3>")
 
 option(DIESL_BUILD_TESTS "Build the test runners" ON)
 
@@ -28,13 +37,16 @@ file(GLOB NAM_SOURCES CONFIGURE_DEPENDS
 # OBJECT, not STATIC: the model architectures register themselves from static initialisers,
 # which a static library would let the linker drop.
 add_library(nam_core OBJECT ${NAM_SOURCES})
-target_include_directories(nam_core SYSTEM PUBLIC
+# Headers and defines for code that calls into NAM.
+add_library(nam_headers INTERFACE)
+target_include_directories(nam_headers SYSTEM INTERFACE
   "${DIESL_EXTERNAL}/nam-core"
   "${DIESL_EXTERNAL}/nam-core/NAM"
   "${DIESL_EXTERNAL}/nam-core/Dependencies/eigen"
   "${DIESL_EXTERNAL}/nam-core/Dependencies/nlohmann"
   "${DIESL_EXTERNAL}/nam-core/Dependencies/AudioDSPTools/dsp/ResamplingContainer")
-target_compile_definitions(nam_core PUBLIC NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST)
-target_compile_options(nam_core PRIVATE -O3 ${DIESL_ARCH_FLAGS} -w)
+target_compile_definitions(nam_headers INTERFACE NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST)
+target_link_libraries(nam_core PUBLIC nam_headers)
+target_compile_options(nam_core PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS} $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
 
 add_subdirectory(plugins/ampstack)
