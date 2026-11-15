@@ -1,0 +1,151 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include "LookAndFeel.h"
+
+namespace ampstack
+{
+
+// Rotary knob with its name underneath, bound to a parameter. Double-click resets to default.
+class Knob : public juce::Component
+{
+public:
+    Knob (juce::AudioProcessorValueTreeState& state, const juce::String& paramId, const juce::String& label, juce::Colour colour)
+        : title (label)
+    {
+        slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        slider.setColour (juce::Slider::rotarySliderFillColourId, colour);
+        slider.setMouseDragSensitivity (220);
+        slider.setVelocityBasedMode (false);
+        slider.setScrollWheelEnabled (true);
+        addAndMakeVisible (slider);
+        attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, paramId, slider);
+        if (auto* p = state.getParameter (paramId))
+            slider.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
+        slider.onValueChange = [this] { repaint(); };
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        r.removeFromBottom (34);
+        const int s = std::min (r.getWidth(), r.getHeight());
+        slider.setBounds (r.withSizeKeepingCentre (s, s));
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().removeFromBottom (34);
+        g.setColour (palette::text);
+        g.setFont (AmpLookAndFeel::font (13.5f, true));
+        g.drawText (title.toUpperCase(), r.removeFromTop (17), juce::Justification::centred);
+        g.setColour (palette::textDim);
+        g.setFont (AmpLookAndFeel::font (13.0f));
+        g.drawText (slider.getTextFromValue (slider.getValue()), r, juce::Justification::centred);
+    }
+
+    juce::Slider slider;
+
+private:
+    juce::String title;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+};
+
+class PowerButton : public juce::ToggleButton
+{
+public:
+    PowerButton (juce::AudioProcessorValueTreeState& state, const juce::String& paramId, juce::Colour colour)
+    {
+        setColour (juce::ToggleButton::tickColourId, colour);
+        setTooltip ("Turn this block on or off");
+        attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, paramId, *this);
+    }
+
+private:
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> attachment;
+};
+
+// Flat button drawing a vector icon.
+class IconButton : public juce::Button
+{
+public:
+    IconButton (const juce::String& name, juce::Path p, bool filledIcon = false)
+        : juce::Button (name), path (std::move (p)), filled (filledIcon)
+    {
+        setTooltip (name);
+    }
+
+    void setIcon (juce::Path p, bool filledIcon)
+    {
+        path = std::move (p);
+        filled = filledIcon;
+        repaint();
+    }
+
+    juce::Colour iconColour = palette::text;
+
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        auto r = getLocalBounds().toFloat();
+        if (over || down)
+        {
+            g.setColour (palette::panelRaised.brighter (down ? 0.05f : 0.12f));
+            g.fillRoundedRectangle (r, 6.0f);
+        }
+        auto p = path;
+        const float inset = std::min (r.getWidth(), r.getHeight()) * 0.3f;
+        p.applyTransform (p.getTransformToScaleToFit (r.reduced (inset), true));
+        g.setColour (isEnabled() ? iconColour : palette::outline);
+        if (filled)
+            g.fillPath (p);
+        else
+            g.strokePath (p, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+private:
+    juce::Path path;
+    bool filled = false;
+};
+
+// Peak meter with a slow fall, fed from the processor's atomic peaks.
+class LevelMeter : public juce::Component
+{
+public:
+    void setLevel (float peak)
+    {
+        const float db = juce::Decibels::gainToDecibels (peak, -60.0f);
+        level = std::max (db, level - 1.5f);
+        if (db >= -0.1f)
+            clipHold = 30;
+        else if (clipHold > 0)
+            --clipHold;
+        repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        g.setColour (palette::panelRaised);
+        g.fillRoundedRectangle (r, 2.0f);
+        const float norm = juce::jlimit (0.0f, 1.0f, (level + 60.0f) / 60.0f);
+        auto filled = r.withWidth (r.getWidth() * norm);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3ec9b6), r.getX(), 0.0f, palette::danger, r.getRight(), 0.0f, false));
+        g.saveState();
+        g.reduceClipRegion (filled.toNearestInt());
+        g.fillRoundedRectangle (r, 2.0f);
+        g.restoreState();
+        if (clipHold > 0)
+        {
+            g.setColour (palette::danger);
+            g.fillRect (r.removeFromRight (4.0f));
+        }
+    }
+
+private:
+    float level = -60.0f;
+    int clipHold = 0;
+};
+
+} // namespace ampstack

@@ -1,0 +1,87 @@
+# Diesl Audio
+
+Home of my own audio tools for Linux: plugins, Reaper scripts, guides and screenshots.
+Everything here builds and runs natively on Linux, no Wine or yabridge.
+
+| Path | What |
+|---|---|
+| `plugins/ampstack/` | **AmpStack** - guitar rig plugin (NAM amp, IR cab, gate, comp, EQ, pitch, doubler, bass sim) |
+| `reaper/scripts/` | Reaper scripts (none yet) |
+| `docs/` | Guides and screenshots |
+| `scripts/` | Build and install helpers |
+| `external/` | Third-party code as git submodules (JUCE, Neural Amp Modeler core) |
+
+## AmpStack
+
+![AmpStack](docs/screenshots/ampstack-AMP.png)
+
+A full guitar chain in one native plugin (VST3, LV2, standalone):
+
+**Gate -> Compressor -> Pitch -> Amp -> Cabinet IR -> EQ -> Doubler**, plus a **Bass Sim** mixed under the guitar.
+
+- **Amp**: any [Neural Amp Modeler](https://github.com/sdatkinson/NeuralAmpModelerCore) capture, A1 and A2. Captures
+  trained at another sample rate are resampled. Optional loudness normalisation, so switching captures does not jump in volume.
+- **Library browser**: watched folders for captures and IRs, search across names and folders, favourites,
+  recently used. A click or an arrow key loads the file at once, so you can audition while playing.
+  Prev/next arrows on the amp and cab blocks step through the library without opening anything.
+- **Pitch**: an own polyphonic shifter (see below). *Octaver* adds octaves down/up, *Shift* moves everything by
+  -12..+12 semitones (drop tunings). Works on chords, stays in tune, only a few ms of delay.
+- **Doubler**: turns a mono take into a wide double-tracked pair (two drifting voices, slightly different tone).
+- **Bass Sim**: an octave-down bass line from whatever you play, with tone, drive and its own level.
+- **Presets**: plain XML files in `~/.local/share/DieslAudio/AmpStack/Presets`; six factory chains on first run.
+  The preset name shows `*` when the current settings differ from the saved preset.
+- Resizable UI (drag the corner), Tab cycles through the chain blocks, double-click a knob to reset it.
+
+### CPU
+
+Measured on a Ryzen 7 9800X3D, 48 kHz, 128-sample buffer, with an A2 capture (EVH 5150III):
+
+| Chain | One core |
+|---|---|
+| Gate + amp + EQ | ~2.3 % |
+| Every block on (incl. pitch, doubler, bass sim, IR) | ~5.2 % |
+
+Blocks that are switched off cost nothing.
+
+### How the pitch shifter works
+
+Off-the-shelf phase-vocoder shifters need 100 ms+ blocks to stay in tune; at 20 ms they were 20-140 cents off.
+AmpStack uses its own design instead (`src/dsp/BandShifter.*`):
+
+1. A bank of complex band-pass filters (6 per octave, 50 Hz-6 kHz) splits the input into analytic bands.
+2. Every sample, each band reports its amplitude and instantaneous frequency.
+3. A band louder than both neighbours marks a partial. It is resynthesised as a sine at *k* times its frequency,
+   with the amplitude corrected for where the partial sits on the band's slope.
+4. A band whose louder neighbour runs at the same frequency inherits that neighbour's phasor, so a note that
+   bends from one band into the next continues without a phase jump.
+
+Result (from the test suite): tuning error under 0.5 cent across the guitar range for any interval, level within
+1 dB, chords keep every note, about 8 ms until a new note is at half level. Related work: Thuillier & Välimäki,
+"Real-time polyphonic octave doubling for the guitar" (2016), and phase-locked vocoders.
+
+## Build
+
+Needs CMake, Ninja and a C++20 compiler, plus the usual JUCE Linux packages (ALSA, JACK/PipeWire, X11, freetype).
+
+```sh
+git clone --recurse-submodules --shallow-submodules <repo>
+cd diesl-audio
+scripts/deploy.sh          # build, run the tests, install to ~/.vst3, ~/.lv2 and ~/.local/bin/ampstack
+scripts/deploy.sh --check  # show what is installed
+```
+
+Reaper finds the plugin after a restart (or Preferences > Plug-ins > VST > Re-scan).
+
+## Tests
+
+`build/plugins/ampstack/AmpStackTests_artefacts/Release/AmpStackTests [filter]` runs the suite: DSP blocks
+(levels, tuning, latency, CPU), NAM loading at several sample rates, the full processor with odd block sizes,
+state and preset round trips, the library and the editor. `AMPSTACK_SCREENSHOT=<dir>` also writes a PNG of every
+block's page; `AMPSTACK_BENCH_MODEL=<file.nam>` benchmarks the full chain with a real capture.
+
+The plugin also passes [pluginval](https://github.com/Tracktion/pluginval) at strictness level 8.
+
+## Licensing
+
+Not decided yet. JUCE 8 is available under AGPLv3 (or a commercial licence), so a public release of these
+plugins would be AGPLv3. Neural Amp Modeler core is MIT.

@@ -1,0 +1,59 @@
+// Minimal test runner: each test registers itself, main runs them all and reports failures.
+#include "TestFramework.h"
+
+#include <juce_events/juce_events.h>
+
+#include <cstdlib>
+#include <iostream>
+
+namespace test
+{
+std::vector<Case>& registry()
+{
+    static std::vector<Case> cases;
+    return cases;
+}
+
+int failures = 0;
+
+void fail (const char* file, int line, const std::string& message)
+{
+    ++failures;
+    std::cout << "    FAIL " << file << ":" << line << "  " << message << "\n";
+}
+} // namespace test
+
+int main (int argc, char** argv)
+{
+    // Keep presets and settings out of the user's real ones.
+    const auto home = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ampstack-tests");
+    home.deleteRecursively();
+    home.createDirectory();
+    setenv ("AMPSTACK_HOME", home.getFullPathName().toRawUTF8(), 1);
+
+    juce::ScopedJuceInitialiser_GUI juce;
+    const std::string filter = argc > 1 ? argv[1] : "";
+
+    int run = 0;
+    for (auto& c : test::registry())
+    {
+        if (! filter.empty() && std::string (c.name).find (filter) == std::string::npos)
+            continue;
+        const int before = test::failures;
+        std::cout << "  " << c.name << "\n";
+        try
+        {
+            c.fn();
+        }
+        catch (const std::exception& e)
+        {
+            test::fail (__FILE__, __LINE__, std::string ("exception: ") + e.what());
+        }
+        std::cout << (test::failures == before ? "    ok\n" : "");
+        ++run;
+    }
+
+    home.deleteRecursively();
+    std::cout << "\n" << run << " tests, " << test::failures << " failures\n";
+    return test::failures == 0 ? 0 : 1;
+}

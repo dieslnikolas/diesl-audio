@@ -1,0 +1,355 @@
+#include "TestFramework.h"
+
+#include "dsp/Doubler.h"
+#include "dsp/Dynamics.h"
+#include "dsp/Filters.h"
+#include "dsp/NamAmp.h"
+#include "dsp/BandShifter.h"
+#include "dsp/PitchShifter.h"
+
+#include <chrono>
+
+#include <juce_core/juce_core.h>
+
+using namespace ampstack;
+using namespace test;
+
+namespace
+{
+constexpr double sr = 48000.0;
+
+void processInBlocks (std::vector<float>& v, int block, const std::function<void (float*, int)>& fn)
+{
+    for (int i = 0; i < (int) v.size(); i += block)
+        fn (v.data() + i, std::min (block, (int) v.size() - i));
+}
+
+std::vector<float> shiftBy (const std::vector<float>& in, float ratio)
+{
+    BandShifter o;
+    o.prepare (sr, 1);
+    o.setRatio (0, ratio);
+    std::vector<float> out (in.size());
+    for (int i = 0; i < (int) in.size(); i += 256)
+    {
+        const int n = std::min (256, (int) in.size() - i);
+        float* outs[] = { out.data() + i };
+        o.process (in.data() + i, outs, n);
+    }
+    return out;
+}
+
+std::vector<float> octave (const std::vector<float>& in, bool down) { return shiftBy (in, down ? 0.5f : 2.0f); }
+
+// Frequency from rising zero crossings over the second half; exact for a clean single tone.
+double measuredFrequency (const std::vector<float>& y)
+{
+    int first = -1, last = -1, count = 0;
+    for (size_t i = y.size() / 2 + 1; i < y.size(); ++i)
+        if (y[i - 1] < 0.0f && y[i] >= 0.0f)
+        {
+            if (first < 0)
+                first = (int) i;
+            last = (int) i;
+            ++count;
+        }
+    return count > 1 ? (count - 1) * sr / (last - first) : 0.0;
+}
+} // namespace
+
+TEST ("gate closes on noise and opens on playing")
+{
+    NoiseGate g;
+    g.prepare (sr);
+    g.setParameters (-50.0f, 50.0f);
+
+    auto noise = sine (3000.0, sr, 24000, 0.0005f); // about -66 dBFS
+    processInBlocks (noise, 512, [&] (float* d, int n) { g.process (d, n); });
+    CHECK_LT (rms (noise, 12000), 0.00005f);
+
+    auto note = sine (220.0, sr, 24000, 0.3f);
+    processInBlocks (note, 512, [&] (float* d, int n) { g.process (d, n); });
+    CHECK_NEAR (rms (note, 2400), rms (sine (220.0, sr, 24000, 0.3f), 2400), 0.01);
+}
+
+TEST ("compressor follows threshold and ratio")
+{
+    Compressor c;
+    c.prepare (sr);
+    c.setParameters (-20.0f, 4.0f, 1.0f, 50.0f, 0.0f);
+
+    // A sine at -6 dB peak is 14 dB over the threshold: expect about 14 * 0.75 = 10.5 dB of reduction.
+    auto s = sine (440.0, sr, 48000, 0.5f);
+    const float before = rms (s, 24000);
+    processInBlocks (s, 256, [&] (float* d, int n) { c.process (d, n); });
+    const float reduction = db (before) - db (rms (s, 24000));
+    INFO ("reduction " << reduction << " dB");
+    CHECK_GT (reduction, 7.0);
+    CHECK_LT (reduction, 12.0);
+    CHECK_LT (c.reduction.load(), -7.0f);
+
+    // Below the threshold nothing changes.
+    auto quiet = sine (440.0, sr, 24000, 0.01f);
+    const float quietBefore = rms (quiet, 12000);
+    c.reset();
+    processInBlocks (quiet, 256, [&] (float* d, int n) { c.process (d, n); });
+    CHECK_NEAR (db (rms (quiet, 12000)), db (quietBefore), 0.2);
+}
+
+TEST ("eq shelves and cuts land where they should")
+{
+    Equalizer::Settings s;
+    s.lowCut = 20; s.highCut = 20000; s.low = 6; s.high = -6;
+    CHECK_NEAR (Equalizer::responseDb (s, sr, 40.0), 6.0, 0.8);
+    CHECK_NEAR (Equalizer::responseDb (s, sr, 1000.0), 0.0, 1.0);
+    CHECK_NEAR (Equalizer::responseDb (s, sr, 15000.0), -6.0, 1.0);
+
+    Equalizer::Settings cut;
+    cut.lowCut = 200;
+    CHECK_LT (Equalizer::responseDb (cut, sr, 50.0), -20.0);
+
+    // Running it agrees with the analytic curve.
+    Equalizer eq;
+    eq.prepare (sr);
+    eq.setSettings (s);
+    auto x = sine (40.0, sr, 48000, 0.1f);
+    eq.process (x.data(), (int) x.size());
+    CHECK_NEAR (db (tone (x, 40.0, sr, 24000)), db (0.1f) + 6.0, 1.0);
+}
+
+TEST ("octaver: single note goes one octave down and up")
+{
+    for (double f : { 82.4, 110.0, 196.0, 330.0, 659.0 })
+    {
+        const auto in = sine (f, sr, 48000, 0.3f);
+        const auto down = octave (in, true);
+        const auto up = octave (in, false);
+
+        const float sub = tone (down, f / 2, sr, 9600);
+        const float leak = tone (down, f, sr, 9600);
+        const float upTone = tone (up, f * 2, sr, 9600);
+        INFO (f << " Hz: down " << db (sub / 0.3f) << " dB, leak " << db (leak / 0.3f) << " dB, up " << db (upTone / 0.3f) << " dB");
+        CHECK_NEAR (db (sub / 0.3f), 0.0, 3.0);     // keeps the level
+        CHECK_LT (db (leak / std::max (sub, 1e-9f)), -20.0); // the original pitch is gone
+        CHECK_NEAR (db (upTone / 0.3f), 0.0, 3.0);
+    }
+}
+
+TEST ("octaver: chords stay polyphonic")
+{
+    // A power chord A2 + E3 + A3.
+    auto chord = sine (110.0, sr, 48000, 0.2f);
+    for (double f : { 164.8, 220.0 })
+    {
+        const auto s = sine (f, sr, 48000, 0.2f);
+        for (size_t i = 0; i < chord.size(); ++i)
+            chord[i] += s[i];
+    }
+    const auto down = octave (chord, true);
+    for (double f : { 55.0, 82.4, 110.0 })
+    {
+        const float a = tone (down, f, sr, 9600);
+        INFO (f << " Hz: " << db (a / 0.2f) << " dB");
+        CHECK_GT (db (a / 0.2f), -6.0);
+    }
+}
+
+TEST ("octaver: low latency")
+{
+    // Burst onset: the octave-down output should reach half its level within ~8 ms.
+    auto in = std::vector<float> (9600, 0.0f);
+    const auto s = sine (110.0, sr, 4800, 0.3f);
+    std::copy (s.begin(), s.end(), in.begin() + 2400);
+    const auto down = octave (in, true);
+
+    const float target = 0.5f * 0.3f;
+    int reached = -1;
+    for (int i = 2400; i < 9600 && reached < 0; ++i)
+        if (std::abs (down[(size_t) i]) > target)
+            reached = i - 2400;
+    INFO ("reaches half level after " << reached * 1000.0 / sr << " ms");
+    CHECK (reached >= 0);
+    CHECK_LT (reached * 1000.0 / sr, 12.0);
+}
+
+TEST ("band shifter: ratio 1 passes the signal through flat")
+{
+    for (double f : { 70.0, 100.0, 173.0, 440.0, 1000.0, 2500.0 })
+    {
+        const auto out = shiftBy (sine (f, sr, 24000, 0.3f), 1.0f);
+        const float gain = db (rms (out, 12000) / rms (sine (f, sr, 24000, 0.3f), 12000));
+        INFO (f << " Hz: " << gain << " dB");
+        CHECK_NEAR (gain, 0.0, 1.5);
+    }
+}
+
+TEST ("band shifter: octaver is cheap enough")
+{
+    BandShifter o;
+    o.prepare (sr, 2);
+    o.setRatio (0, 0.5f);
+    o.setRatio (1, 2.0f);
+    auto in = sine (110.0, sr, (int) sr * 10, 0.3f);
+    std::vector<float> down (in.size()), up (in.size());
+    const auto t0 = std::chrono::steady_clock::now();
+    for (size_t i = 0; i + 256 <= in.size(); i += 256)
+    {
+        float* outs[] = { down.data() + i, up.data() + i };
+        o.process (in.data() + i, outs, 256);
+    }
+    const double seconds = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+    INFO (o.numBands() << " bands, 2 voices: " << seconds * 10.0 << " % of one core");
+    CHECK_LT (seconds * 10.0, 5.0);
+}
+
+TEST ("pitch shifter: in tune across the neck, any interval")
+{
+    double worst = 0.0;
+    for (float st : { -7.0f, -5.0f, -2.0f, -1.0f, 3.0f, 7.0f, 12.0f })
+        for (double f : { 82.4, 110.0, 146.8, 196.0, 246.9, 329.6, 440.0, 659.3 })
+        {
+            PitchShifter p;
+            p.prepare (sr, 512);
+            auto x = sine (f, sr, 48000, 0.3f);
+            processInBlocks (x, 512, [&] (float* d, int n) { p.process (d, n, st, 1.0f); });
+            const double target = f * std::pow (2.0, st / 12.0);
+            const double cents = 1200.0 * std::log2 (measuredFrequency (x) / target);
+            const double level = db (rms (x, 24000) / (0.3f / std::sqrt (2.0f)));
+            worst = std::max (worst, std::abs (cents));
+            if (std::abs (cents) > 3.0 || std::abs (level) > 3.0)
+                INFO (st << " st on " << f << " Hz: " << cents << " cents, " << level << " dB");
+            CHECK_LT (std::abs (cents), 3.0);
+            CHECK_NEAR (level, 0.0, 3.0);
+        }
+    INFO ("worst tuning error " << worst << " cents");
+}
+
+TEST ("pitch shifter: drop tuning keeps a chord")
+{
+    // E power chord down a whole tone: E2 B2 E3 -> D2 A2 D3.
+    auto chord = sine (82.41, sr, 48000, 0.2f);
+    for (double f : { 123.47, 164.81 })
+    {
+        const auto s2 = sine (f, sr, 48000, 0.2f);
+        for (size_t i = 0; i < chord.size(); ++i)
+            chord[i] += s2[i];
+    }
+    PitchShifter p;
+    p.prepare (sr, 512);
+    processInBlocks (chord, 512, [&] (float* d, int n) { p.process (d, n, -2.0f, 1.0f); });
+    for (double f : { 73.42, 110.0, 146.83 })
+    {
+        const float a = tone (chord, f, sr, 9600);
+        INFO (f << " Hz: " << db (a / 0.2f) << " dB");
+        CHECK_GT (db (a / 0.2f), -6.0);
+    }
+    for (double f : { 82.41, 123.47, 164.81 })
+        CHECK_LT (db (tone (chord, f, sr, 9600) / 0.2f), -24.0);
+}
+
+TEST ("doubler widens a mono signal")
+{
+    Doubler d;
+    d.prepare (sr);
+    auto in = sine (220.0, sr, 48000, 0.3f);
+    // Some movement in the source, so delayed copies differ from the dry signal.
+    for (size_t i = 0; i < in.size(); ++i)
+        in[i] *= 0.6f + 0.4f * (float) std::sin (i * 0.0007);
+    std::vector<float> l (in.size()), r (in.size());
+    for (size_t i = 0; i < in.size(); i += 256)
+        d.process (in.data() + i, l.data() + i, r.data() + i, (int) std::min<size_t> (256, in.size() - i), 1.0f, 1.0f, 16.0f, 0.5f);
+
+    double lr = 0, ll = 0, rr = 0;
+    for (size_t i = 4800; i < l.size(); ++i)
+    {
+        lr += l[i] * r[i]; ll += l[i] * l[i]; rr += r[i] * r[i];
+    }
+    const double correlation = lr / std::sqrt (ll * rr);
+    INFO ("L/R correlation " << correlation);
+    CHECK_LT (correlation, 0.9);
+    CHECK (finite (l.data(), (int) l.size()) && finite (r.data(), (int) r.size()));
+    CHECK_NEAR (db (rms (l, 4800)), db (rms (in, 4800)), 6.0);
+}
+
+TEST ("bass voice keeps the low end and drops the highs")
+{
+    BassVoice b;
+    b.prepare (sr);
+    auto low = sine (55.0, sr, 48000, 0.3f);
+    auto high = sine (3000.0, sr, 48000, 0.3f);
+    b.process (low.data(), (int) low.size(), 400.0f, 0.3f);
+    b.reset();
+    b.process (high.data(), (int) high.size(), 400.0f, 0.3f);
+    INFO ("55 Hz " << db (rms (low, 24000)) << " dB, 3 kHz " << db (rms (high, 24000)) << " dB");
+    CHECK_GT (db (rms (low, 24000)) - db (rms (high, 24000)), 30.0);
+}
+
+TEST ("NAM: A1 and A2 captures load and play, also resampled")
+{
+    for (const char* name : { "wavenet_a1_standard.nam", "A2.nam" })
+    {
+        for (double rate : { 48000.0, 44100.0, 96000.0 })
+        {
+            std::string error;
+            const auto path = std::string (NAM_EXAMPLE_MODELS) + "/" + name;
+            auto amp = NamAmp::load (path, rate, 512, error);
+            CHECK (amp != nullptr);
+            if (amp == nullptr)
+            {
+                INFO (name << ": " << error);
+                continue;
+            }
+            auto x = sine (220.0, rate, (int) rate, 0.2f);
+            const auto t0 = std::chrono::steady_clock::now();
+            processInBlocks (x, 512, [&] (float* d, int n) { amp->process (d, n); });
+            const double seconds = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+            INFO (name << " @ " << rate << ": latency " << amp->getLatency() << ", level " << db (rms (x, (int) rate / 2))
+                       << " dB, CPU " << seconds * 100.0 << " % of one core");
+            CHECK (finite (x.data(), (int) x.size()));
+            CHECK_GT (rms (x, (int) rate / 2), 1.0e-4f);
+            CHECK_LT (seconds * 100.0, 40.0);
+        }
+    }
+}
+
+TEST ("NAM: broken file is reported, not crashed")
+{
+    std::string error;
+    auto amp = NamAmp::load ("/nonexistent/model.nam", 48000.0, 512, error);
+    CHECK (amp == nullptr);
+    CHECK (! error.empty());
+}
+
+TEST ("band shifter: plucked strings and noise stay bounded")
+{
+    // Karplus-Strong plucks (rich in harmonics, sharp attack) followed by white noise.
+    std::vector<float> in (96000, 0.0f);
+    juce::Random rng (3);
+    for (int note = 0; note < 4; ++note)
+    {
+        const int period = (int) (sr / (82.4 * std::pow (2.0, note * 5 / 12.0)));
+        std::vector<float> line ((size_t) period);
+        for (auto& s : line)
+            s = rng.nextFloat() * 2.0f - 1.0f;
+        for (int i = 0; i < 12000; ++i)
+        {
+            const size_t k = (size_t) (i % period), k1 = (size_t) ((i + 1) % period);
+            line[k] = 0.498f * (line[k] + line[k1]);
+            in[(size_t) (note * 12000 + i)] += 0.5f * line[k];
+        }
+    }
+    for (int i = 48000; i < 96000; ++i)
+        in[(size_t) i] = 0.3f * (rng.nextFloat() * 2.0f - 1.0f);
+
+    for (float ratio : { 0.5f, 0.8909f, 1.4983f, 2.0f })
+    {
+        const auto out = shiftBy (in, ratio);
+        float peak = 0.0f;
+        for (float v : out)
+            peak = std::max (peak, std::abs (v));
+        INFO ("ratio " << ratio << ": peak " << db (peak) << " dB");
+        CHECK (finite (out.data(), (int) out.size()));
+        CHECK_LT (peak, 4.0f);
+        CHECK_GT (rms (out.data(), 48000), 0.005f);
+    }
+}
