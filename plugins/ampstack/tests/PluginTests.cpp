@@ -2,6 +2,7 @@
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
+#include "dsp/Filters.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -242,6 +243,63 @@ TEST ("presets: factory set exists, save, load, dirty flag, delete")
     CHECK (! presets.getPresetNames().contains ("My Test Tone"));
 }
 
+// A realistic guitar DI: plucked strings (Karplus-Strong) playing a power chord, a single-note riff and an
+// open chord, scaled to -20 dB RMS like a recorded take. Sines fool loudness matching: a high-gain amp
+// flattens a sine into something much quieter than a strummed chord through the same amp.
+std::vector<float> guitarDI()
+{
+    std::vector<float> out ((size_t) (sr * 6), 0.0f);
+    juce::Random rng (11);
+    auto pluck = [&] (double freq, double start, double length, float amp) {
+        const int period = juce::jmax (2, (int) std::round (sr / freq));
+        std::vector<float> line ((size_t) period);
+        for (auto& v : line)
+            v = rng.nextFloat() * 2.0f - 1.0f;
+        const int from = (int) (start * sr), n = (int) (length * sr);
+        for (int i = 0; i < n && from + i < (int) out.size(); ++i)
+        {
+            const size_t k = (size_t) (i % period), k1 = (size_t) ((i + 1) % period);
+            line[k] = 0.4985f * (line[k] + line[k1]);
+            out[(size_t) (from + i)] += amp * line[k];
+        }
+    };
+    auto midi = [] (int m) { return 440.0 * std::pow (2.0, (m - 69) / 12.0); };
+    for (double t : { 0.0, 0.5, 1.0, 1.5 })                    // E5 power chord, strummed
+        for (int s = 0; s < 3; ++s)
+            pluck (midi (std::array<int, 3> { 40, 47, 52 }[(size_t) s]), t + s * 0.008, 0.48, 0.5f);
+    double t = 2.0;                                              // single-note riff
+    for (int m : { 45, 48, 50, 52, 50, 48, 45, 43 })
+    {
+        pluck (midi (m), t, 0.25, 0.6f);
+        t += 0.25;
+    }
+    for (int s = 0; s < 6; ++s)                                  // open G chord, let ring
+        pluck (midi (std::array<int, 6> { 43, 47, 50, 55, 59, 67 }[(size_t) s]), 4.0 + s * 0.012, 2.0, 0.35f);
+
+    const float gain = 0.1f / std::max (1.0e-6f, rms (out.data(), (int) out.size())); // -20 dB RMS
+    for (auto& v : out)
+        v *= gain;
+    return out;
+}
+
+// Rough perceived loudness: RMS after a low cut and a presence lift (a cheap K-weighting).
+float loudness (const juce::AudioBuffer<float>& b)
+{
+    double sum = 0.0;
+    for (int c = 0; c < b.getNumChannels(); ++c)
+    {
+        Biquad hp, shelf;
+        hp.set (Biquad::Type::highPass, sr, 80.0, 0.7);
+        shelf.set (Biquad::Type::highShelf, sr, 1500.0, 0.7, 4.0);
+        for (int i = 0; i < b.getNumSamples(); ++i)
+        {
+            const float v = shelf.processSample (hp.processSample (b.getSample (c, i)));
+            sum += (double) v * v;
+        }
+    }
+    return db ((float) std::sqrt (sum / (b.getNumSamples() * b.getNumChannels())));
+}
+
 TEST ("presets: every shipped genre preset loads its model and plays")
 {
     const auto dir = juce::File (AMPSTACK_SOURCE_DIR).getChildFile ("presets");
@@ -266,12 +324,25 @@ TEST ("presets: every shipped genre preset loads its model and plays")
         CHECK (p.waitForModel (20000));
         const bool ready = ! usesAmp || p.getModelStatus().state == AmpStackProcessor::LoadState::ready;
         CHECK (ready);
-        auto out = run (p, 256, 48000);
-        const float level = db (rms (out.getReadPointer (0, 24000), 24000));
-        INFO (f.getFileNameWithoutExtension() << ": " << level << " dB");
+        const auto di = guitarDI();
+        juce::AudioBuffer<float> out (2, (int) di.size());
+        juce::MidiBuffer midi;
+        for (int start = 0; start < out.getNumSamples(); start += 256)
+        {
+            const int n = std::min (256, out.getNumSamples() - start);
+            juce::AudioBuffer<float> block (2, n);
+            for (int c = 0; c < 2; ++c)
+                block.copyFrom (c, 0, di.data() + start, n);
+            p.processBlock (block, midi);
+            for (int c = 0; c < 2; ++c)
+                out.copyFrom (c, start, block, c, 0, n);
+        }
+        const float level = loudness (out);
+        const float peak = db (out.getMagnitude (0, out.getNumSamples()));
+        INFO (f.getFileNameWithoutExtension() << ": " << level << " dB  (peak " << peak << " dB)");
         CHECK (finite (out.getReadPointer (0), out.getNumSamples()));
         CHECK_GT (level, -40.0);
-        CHECK_LT (out.getMagnitude (0, 48000), 4.0f);
+        CHECK_LT (peak, -0.5); // no clipping on a normal take
     }
 }
 

@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AmpStack model="" impulse="">
-  <PARAM id="amp_input" value="0.0"/>
+<AmpStack model="/home/nikolas/Music/AmpStack/Amps/Marshall JCM800 2203 - 4x12 Marshall/JCM800 2203_4x12 Marshall_CRUNCH_SM57.nam" impulse="">
+  <PARAM id="amp_input" value="-2.0"/>
   <PARAM id="amp_normalise" value="1.0"/>
-  <PARAM id="amp_on" value="0.0"/>
+  <PARAM id="amp_on" value="1.0"/>
   <PARAM id="amp_output" value="0.0"/>
   <PARAM id="bass_drive" value="0.3"/>
   <PARAM id="bass_level" value="-6.0"/>
@@ -11,12 +11,12 @@
   <PARAM id="bass_tone" value="400.0"/>
   <PARAM id="cab_level" value="0.0"/>
   <PARAM id="cab_on" value="0.0"/>
-  <PARAM id="comp_attack" value="10.0"/>
+  <PARAM id="comp_attack" value="8.0"/>
   <PARAM id="comp_makeup" value="6.0"/>
-  <PARAM id="comp_on" value="1.0"/>
+  <PARAM id="comp_on" value="0.0"/>
   <PARAM id="comp_ratio" value="4.0"/>
   <PARAM id="comp_release" value="120.0"/>
-  <PARAM id="comp_threshold" value="-22.0"/>
+  <PARAM id="comp_threshold" value="-24.0"/>
   <PARAM id="dbl_humanize" value="0.5"/>
   <PARAM id="dbl_mix" value="0.7"/>
   <PARAM id="dbl_on" value="0.0"/>
@@ -31,23 +31,23 @@
   <PARAM id="dly_time" value="380.0"/>
   <PARAM id="dly_tone" value="4000.0"/>
   <PARAM id="eq_high" value="0.0"/>
-  <PARAM id="eq_highcut" value="8000.0"/>
-  <PARAM id="eq_low" value="2.0"/>
-  <PARAM id="eq_lowcut" value="35.0"/>
-  <PARAM id="eq_mid1" value="-2.0"/>
-  <PARAM id="eq_mid1_freq" value="250.0"/>
-  <PARAM id="eq_mid2" value="1.5"/>
-  <PARAM id="eq_mid2_freq" value="900.0"/>
+  <PARAM id="eq_highcut" value="9000.0"/>
+  <PARAM id="eq_low" value="-0.5"/>
+  <PARAM id="eq_lowcut" value="90.0"/>
+  <PARAM id="eq_mid1" value="2.0"/>
+  <PARAM id="eq_mid1_freq" value="700.0"/>
+  <PARAM id="eq_mid2" value="0.5"/>
+  <PARAM id="eq_mid2_freq" value="1800.0"/>
   <PARAM id="eq_on" value="1.0"/>
   <PARAM id="gate_on" value="1.0"/>
   <PARAM id="gate_release" value="60.0"/>
-  <PARAM id="gate_threshold" value="-68.0"/>
+  <PARAM id="gate_threshold" value="-64.0"/>
   <PARAM id="guitar_level" value="0.0"/>
   <PARAM id="in_gain" value="0.0"/>
   <PARAM id="oct_down" value="0.7"/>
   <PARAM id="oct_dry" value="1.0"/>
   <PARAM id="oct_up" value="0.0"/>
-  <PARAM id="out_gain" value="3.6"/>
+  <PARAM id="out_gain" value="-3.8"/>
   <PARAM id="pedal_input" value="0.0"/>
   <PARAM id="pedal_on" value="0.0"/>
   <PARAM id="pedal_output" value="0.0"/>

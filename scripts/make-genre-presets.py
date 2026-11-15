@@ -107,10 +107,10 @@ PRESETS = {
         eq_lowcut=110, eq_low=-1.5, eq_mid2=2.5, eq_mid2_freq=2600, eq_high=1.5, eq_highcut=11000)),
     # Presets for the Nikous Mix template in rig (Reaper): sends to the FX returns provide the space,
     # so these stay dry; L/R tracks are panned by the template.
-    "Nikous - Rhythm L (blues crunch)": (jcm("CRUNCH"), dict(
+    "Nikous - Rhythm L": (jcm("CRUNCH"), dict(
         gate_threshold=-64, amp_input=-2, eq_lowcut=90, eq_low=-0.5, eq_mid1=2, eq_mid1_freq=700, eq_mid2=0.5,
         eq_mid2_freq=1800, eq_highcut=9000)),
-    "Nikous - Rhythm R (blues crunch)": (jcm("EDGE"), dict(
+    "Nikous - Rhythm R": (jcm("EDGE"), dict(
         gate_threshold=-64, amp_input=2, eq_lowcut=95, eq_mid1=1, eq_mid1_freq=500, eq_mid2=2, eq_mid2_freq=1500,
         eq_highcut=9500)),
     "Nikous - Lead clean": (twin("BRIGHT"), dict(
@@ -124,7 +124,7 @@ PRESETS = {
         amp_on=0, gate_threshold=-75, comp_on=1, comp_threshold=-24, comp_ratio=3, comp_attack=12, comp_release=150,
         comp_makeup=5, eq_lowcut=85, eq_low=-1, eq_mid1=-3, eq_mid1_freq=250, eq_mid2=1.5, eq_mid2_freq=3500,
         eq_high=2.5, eq_highcut=16000, dbl_on=1, dbl_mix=0.35, dbl_width=0.7, dbl_spread=20, dbl_humanize=0.4)),
-    "Nikous - Bass (DI)": (None, dict(
+    "Nikous - Bass": (None, dict(
         amp_on=0, gate_threshold=-68, comp_on=1, comp_threshold=-22, comp_ratio=4, comp_attack=10, comp_release=120,
         comp_makeup=6, eq_lowcut=35, eq_low=2, eq_mid1=-2, eq_mid1_freq=250, eq_mid2=1.5, eq_mid2_freq=900, eq_highcut=8000)),
     "Nikous - Bass from guitar": (None, dict(
@@ -144,10 +144,10 @@ out_dirs = [library / "Presets" / "Factory",
 levels = {}
 if "--levels" in sys.argv:
     for line in open(sys.argv[sys.argv.index("--levels") + 1]):
-        m = re.match(r"\s*(.+): (-?[\d.]+) dB", line)
+        m = re.match(r"\s*(.+): (-?[\d.]+) dB", line.split("  (peak")[0])
         if m:
             levels[m.group(1)] = float(m.group(2))
-target = -14.0
+target = -18.0  # loudness of a -20 dB RMS guitar take after the preset (test: guitarDI)
 
 for name, (model, overrides) in PRESETS.items():
     if name in levels:
