@@ -115,7 +115,8 @@ PRESETS = {
         eq_highcut=9500)),
     "Nikous - Lead clean": (twin("BRIGHT"), dict(
         gate_threshold=-72, comp_on=1, comp_threshold=-30, comp_ratio=5, comp_attack=5, comp_release=150, comp_makeup=8,
-        amp_input=-4, eq_lowcut=90, eq_mid1=-2, eq_mid1_freq=250, eq_mid2=3, eq_mid2_freq=2500, eq_high=3, eq_highcut=12000)),
+        amp_input=-4, eq_lowcut=90, eq_mid1=-2, eq_mid1_freq=250, eq_mid2=3, eq_mid2_freq=2500, eq_high=3, eq_highcut=12000,
+        rev_on=1, rev_size=0.2, rev_predelay=4, rev_tone=9000, rev_mix=0.12)),
     "Nikous - High gain": (evh("Red", ts9=True), dict(
         gate_threshold=-50, gate_release=30, eq_lowcut=100, eq_mid1=-2.5, eq_mid1_freq=400, eq_mid2=-1, eq_mid2_freq=3500,
         eq_highcut=9000, comp_on=1, comp_threshold=-14, comp_ratio=2, comp_attack=20, comp_makeup=1)),

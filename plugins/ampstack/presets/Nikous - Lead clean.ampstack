@@ -47,17 +47,17 @@
   <PARAM id="oct_down" value="0.7"/>
   <PARAM id="oct_dry" value="1.0"/>
   <PARAM id="oct_up" value="0.0"/>
-  <PARAM id="out_gain" value="4.3"/>
+  <PARAM id="out_gain" value="5.2"/>
   <PARAM id="pedal_input" value="0.0"/>
   <PARAM id="pedal_on" value="0.0"/>
   <PARAM id="pedal_output" value="0.0"/>
   <PARAM id="pitch_mode" value="0.0"/>
   <PARAM id="pitch_on" value="0.0"/>
-  <PARAM id="rev_mix" value="0.2"/>
-  <PARAM id="rev_on" value="0.0"/>
-  <PARAM id="rev_predelay" value="15.0"/>
-  <PARAM id="rev_size" value="0.4"/>
-  <PARAM id="rev_tone" value="6000.0"/>
+  <PARAM id="rev_mix" value="0.12"/>
+  <PARAM id="rev_on" value="1.0"/>
+  <PARAM id="rev_predelay" value="4.0"/>
+  <PARAM id="rev_size" value="0.2"/>
+  <PARAM id="rev_tone" value="9000.0"/>
   <PARAM id="shift_mix" value="1.0"/>
   <PARAM id="shift_semitones" value="-2.0"/>
 </AmpStack>
