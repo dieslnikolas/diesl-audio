@@ -10,7 +10,8 @@ set(AMPSTACK_SOURCES
   src/ui/ChainStrip.cpp
   src/ui/ModulePanel.cpp
   src/ui/LibraryPanel.cpp
-  src/ui/HeaderBar.cpp)
+  src/ui/HeaderBar.cpp
+  src/ui/TunerPanel.cpp)
 
 set(AMPSTACK_DEFINITIONS
   JUCE_WEB_BROWSER=0

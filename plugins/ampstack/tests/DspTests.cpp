@@ -5,6 +5,7 @@
 #include "dsp/Filters.h"
 #include "dsp/NamAmp.h"
 #include "dsp/BandShifter.h"
+#include "dsp/PitchDetector.h"
 #include "dsp/PitchShifter.h"
 
 #include <chrono>
@@ -352,4 +353,38 @@ TEST ("band shifter: plucked strings and noise stay bounded")
         CHECK_LT (peak, 4.0f);
         CHECK_GT (rms (out.data(), 48000), 0.005f);
     }
+}
+
+TEST ("tuner: accurate on every string, no octave errors on plucks")
+{
+    PitchDetector d;
+    // Standard tuning plus drop C and a bass low E.
+    for (double f : { 41.2, 65.41, 82.41, 110.0, 146.83, 196.0, 246.94, 329.63, 659.26 })
+    {
+        const auto x = sine (f, sr, 4096, 0.2f);
+        const double cents = 1200.0 * std::log2 (d.detect (x.data(), 4096, sr) / f);
+        if (std::abs (cents) > 0.5)
+            INFO (f << " Hz sine: " << cents << " cents");
+        CHECK_LT (std::abs (cents), 0.5);
+
+        // Plucked string: strong harmonics, the fundamental not the loudest.
+        std::vector<float> pluck (4096);
+        for (int h = 1; h <= 8; ++h)
+        {
+            const auto partial = sine (f * h, sr, 4096, (h == 2 ? 0.3f : 0.15f) / (float) h);
+            for (size_t i = 0; i < pluck.size(); ++i)
+                pluck[i] += partial[i];
+        }
+        const double pluckCents = 1200.0 * std::log2 (d.detect (pluck.data(), 4096, sr) / f);
+        if (std::abs (pluckCents) > 1.0)
+            INFO (f << " Hz pluck: " << pluckCents << " cents");
+        CHECK_LT (std::abs (pluckCents), 1.0);
+    }
+
+    const auto note = PitchDetector::noteFor (82.41 * std::pow (2.0, 7.0 / 1200.0));
+    CHECK (std::string (PitchDetector::noteName (note.midi)) == "E");
+    CHECK_NEAR (note.cents, 7.0, 0.2);
+
+    std::vector<float> silence (4096, 0.0f);
+    CHECK (d.detect (silence.data(), 4096, sr) == 0.0);
 }

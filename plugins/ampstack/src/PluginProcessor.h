@@ -83,6 +83,14 @@ public:
     float getCompReduction() const { return comp.reduction.load(); }
     double getCpuLoad() { return loadMeasurer.getLoadAsProportion(); }
 
+    // --- Tuner ---------------------------------------------------------------------------------
+    // While the tuner is open the input is copied to a ring buffer; with mute on, nothing is processed
+    // and the output is silent.
+    std::atomic<bool> tunerActive { false }, tunerMute { true };
+    static constexpr int tunerRingSize = 8192;
+    // Copies the most recent n input samples (n <= tunerRingSize). Message thread only.
+    void readTunerInput (float* dest, int n) const;
+
     // UI state that is saved with the project but is not automatable.
     int selectedModule = (int) Module::amp;
 
@@ -120,6 +128,9 @@ private:
     mutable juce::CriticalSection statusLock;
     FileStatus modelStatus, impulseStatus;
     std::atomic<bool> impulseLoaded { false };
+
+    std::vector<float> tunerRing = std::vector<float> (tunerRingSize, 0.0f);
+    std::atomic<int> tunerWrite { 0 };
 
     std::vector<float> octDownBuf, octUpBuf, bassBuf, rightBuf;
     std::array<bool, numModules> wasOn {};

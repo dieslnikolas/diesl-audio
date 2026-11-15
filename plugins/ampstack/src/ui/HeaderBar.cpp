@@ -69,7 +69,11 @@ HeaderBar::HeaderBar (AmpStackProcessor& p)
         });
     };
 
-    for (auto* c : std::initializer_list<juce::Component*> { &prevPreset, &nextPreset, &presetButton, &saveButton, &moreButton,
+    tunerButton.setClickingTogglesState (true);
+    tunerButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3ec9b6));
+    tunerButton.setTooltip ("Tuner (T). Mutes the output while open.");
+
+    for (auto* c : std::initializer_list<juce::Component*> { &tunerButton, &prevPreset, &nextPreset, &presetButton, &saveButton, &moreButton,
                                                             &input, &output })
         addAndMakeVisible (c);
 
@@ -170,6 +174,8 @@ void HeaderBar::resized()
     input.setBounds (r.removeFromRight (175));
     r.removeFromRight (10);
     cpuArea = r.removeFromRight (70);
+    r.removeFromRight (10);
+    tunerButton.setBounds (r.removeFromRight (84).withSizeKeepingCentre (84, 38));
     r.removeFromRight (16);
 
     auto presets = r.withSizeKeepingCentre (std::min (r.getWidth(), 470), 38);

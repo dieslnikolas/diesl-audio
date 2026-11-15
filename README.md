@@ -7,6 +7,7 @@ Everything here builds and runs natively on Linux, no Wine or yabridge.
 |---|---|
 | `plugins/ampstack/` | **AmpStack** - guitar rig plugin (NAM amp, IR cab, gate, comp, EQ, pitch, doubler, bass sim) |
 | `reaper/scripts/` | Reaper scripts (none yet) |
+| `plugins/ampstack/presets/` | Genre presets (copies of what the generator installs) |
 | `docs/` | Guides and screenshots |
 | `scripts/` | Build and install helpers |
 | `external/` | Third-party code as git submodules (JUCE, Neural Amp Modeler core) |
@@ -30,6 +31,9 @@ A full guitar chain in one native plugin (VST3, LV2, standalone):
 - **Bass Sim**: an octave-down bass line from whatever you play, with tone, drive and its own level.
 - **Presets**: plain XML files in `~/.local/share/DieslAudio/AmpStack/Presets`; six factory chains on first run.
   The preset name shows `*` when the current settings differ from the saved preset.
+- **Tuner**: TUNER button or the T key; mutes the output while open (switchable), accurate to under half a cent.
+- **Genre presets** with captures from `~/Music/Amp Models`, including L/R pairs for real double tracking
+  (record twice, pan one take left and one right). Regenerate with `scripts/make-genre-presets.py`.
 - Resizable UI (drag the corner), Tab cycles through the chain blocks, double-click a knob to reset it.
 
 ### CPU

@@ -6,6 +6,7 @@
 #include "ui/LibraryPanel.h"
 #include "ui/LookAndFeel.h"
 #include "ui/ModulePanel.h"
+#include "ui/TunerPanel.h"
 
 namespace ampstack
 {
@@ -17,6 +18,7 @@ public:
     ~AmpStackEditor() override;
 
     void selectModule (Module m);
+    void setTunerOpen (bool open);
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -32,6 +34,7 @@ private:
     ChainStrip chain;
     ModulePanel modulePanel;
     LibraryPanel libraryPanel;
+    TunerPanel tuner;
 };
 
 } // namespace ampstack

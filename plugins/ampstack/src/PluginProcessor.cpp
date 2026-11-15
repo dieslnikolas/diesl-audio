@@ -189,6 +189,25 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
     applyGain (x, n, inGain);
     storeMax (inputPeak, peakOf (x, n));
 
+    if (tunerActive.load())
+    {
+        int w = tunerWrite.load (std::memory_order_relaxed);
+        for (int i = 0; i < n; ++i)
+        {
+            tunerRing[(size_t) w] = x[i];
+            w = (w + 1) & (tunerRingSize - 1);
+        }
+        tunerWrite.store (w, std::memory_order_release);
+
+        if (tunerMute.load())
+        {
+            for (int c = 0; c < getTotalNumOutputChannels(); ++c)
+                buffer.clear (c, start, n);
+            outputPeak.store (0.0f);
+            return;
+        }
+    }
+
     if (const bool isOn = on (p->gateOn); enabled (Module::gate, isOn) || isOn)
     {
         gate.setParameters (val (p->gateThreshold), val (p->gateRelease));
@@ -353,6 +372,13 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
     }
 
     storeMax (outputPeak, std::max (peakOf (left, n), numOut > 1 ? peakOf (right, n) : 0.0f));
+}
+
+void AmpStackProcessor::readTunerInput (float* dest, int n) const
+{
+    const int end = tunerWrite.load (std::memory_order_acquire);
+    for (int i = 0; i < n; ++i)
+        dest[i] = tunerRing[(size_t) ((end - n + i) & (tunerRingSize - 1))];
 }
 
 // --- Model and IR loading ---------------------------------------------------------------------

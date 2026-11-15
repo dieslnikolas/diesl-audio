@@ -129,6 +129,25 @@ TEST ("processor: bass sim adds an octave below")
     CHECK_GT (db (sub), -30.0);
 }
 
+TEST ("processor: tuner mutes the output and sees the input")
+{
+    AmpStackProcessor p;
+    p.prepareToPlay (sr, 512);
+    p.tunerActive = true;
+    p.tunerMute = true;
+    auto out = run (p, 512, 9600, 0.2f, 110.0);
+    CHECK (out.getMagnitude (0, 9600) == 0.0f);
+
+    std::vector<float> input (4096);
+    p.readTunerInput (input.data(), 4096);
+    PitchDetector d;
+    CHECK_NEAR (d.detect (input.data(), 4096, sr), 110.0, 0.2);
+
+    p.tunerMute = false;
+    out = run (p, 512, 9600, 0.2f, 110.0);
+    CHECK_GT (out.getMagnitude (0, 9600), 0.01f);
+}
+
 TEST ("processor: pitch modes add no reported latency")
 {
     AmpStackProcessor p;
@@ -202,6 +221,38 @@ TEST ("presets: factory set exists, save, load, dirty flag, delete")
     CHECK (! presets.getPresetNames().contains ("My Test Tone"));
 }
 
+TEST ("presets: every shipped genre preset loads its model and plays")
+{
+    const auto dir = juce::File (AMPSTACK_SOURCE_DIR).getChildFile ("presets");
+    const auto files = dir.findChildFiles (juce::File::findFiles, false, "*.ampstack");
+    INFO (files.size() << " presets in " << dir.getFullPathName());
+    for (const auto& f : files)
+    {
+        auto xml = juce::XmlDocument::parse (f);
+        CHECK (xml != nullptr);
+        if (xml == nullptr)
+            continue;
+        const juce::File model (xml->getStringAttribute ("model"));
+        if (! model.existsAsFile())
+        {
+            INFO ("skipped (model not on this machine): " << f.getFileName());
+            continue;
+        }
+        AmpStackProcessor p;
+        p.prepareToPlay (sr, 256);
+        p.applyStateXml (*xml, true);
+        CHECK (p.waitForModel (20000));
+        const bool ready = p.getModelStatus().state == AmpStackProcessor::LoadState::ready;
+        CHECK (ready);
+        auto out = run (p, 256, 48000);
+        const float level = db (rms (out.getReadPointer (0, 24000), 24000));
+        INFO (f.getFileNameWithoutExtension() << ": " << level << " dB");
+        CHECK (finite (out.getReadPointer (0), out.getNumSamples()));
+        CHECK_GT (level, -40.0);
+        CHECK_LT (out.getMagnitude (0, 48000), 4.0f);
+    }
+}
+
 TEST ("library: scans folders, favourites, recent, stepping")
 {
     const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ampstack-lib");
@@ -263,6 +314,12 @@ TEST ("editor: opens, renders, survives switching every module")
             juce::FileOutputStream stream (file);
             juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), stream);
         }
+        e->setTunerOpen (true);
+        const auto file = juce::File (shotDir).getChildFile ("ampstack-TUNER.png");
+        file.deleteFile();
+        juce::FileOutputStream stream (file);
+        juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), stream);
+        e->setTunerOpen (false);
     }
 }
 

@@ -27,6 +27,8 @@ class HeaderBar : public juce::Component, private juce::Timer, private juce::Cha
 {
 public:
     explicit HeaderBar (AmpStackProcessor& p);
+
+    juce::TextButton tunerButton { "TUNER" };
     ~HeaderBar() override;
 
     void paint (juce::Graphics&) override;
