@@ -50,7 +50,8 @@ private:
 
     AmpStackProcessor& processor;
     IconButton prevPreset { "Previous preset", icons::chevron (false) }, nextPreset { "Next preset", icons::chevron (true) };
-    juce::TextButton presetButton, saveButton { "Save" }, moreButton { "Menu" };
+    juce::TextButton presetButton, saveButton { "Save" };
+    IconButton moreButton { "Menu: presets, settings, links, what's new", icons::hamburger() };
     GainControl input, output;
     juce::String cpuText;
     juce::Rectangle<int> cpuArea;

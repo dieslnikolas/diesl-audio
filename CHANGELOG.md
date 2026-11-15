@@ -2,6 +2,16 @@
 
 ## 2026-11-16
 
+- Presets are level-matched on a realistic guitar take (plucked chords and riffs at -20 dB RMS) instead of a
+  sine: high-gain presets were too loud and close to clipping, cleans too quiet. All presets now land at the
+  same loudness with headroom.
+- New knobs: machined 3D body with a drop shadow, glowing value arc and a glowing LED pointer.
+- Menu is a hamburger icon at the top right, with links (TONE3000 for more captures, library folder, GitHub).
+- Hidden library leaves no gutter: a small round tab on the panel edge brings it back, a chevron in the
+  library's tab row hides it.
+- Hover help everywhere: every knob, mode, chain block and library control explains in plain words what it
+  does and when to touch it.
+- In Reaper the plugin shows as plain "AmpStack" and the Nikous presets lost their bracketed descriptions.
 - AmpStack 0.2.0.
 - Fix: the VST3 / LV2 builds could not load any capture ("no config parser registered for architecture").
   NAM's architectures register from static initialisers that the linker dropped; the NAM objects now go

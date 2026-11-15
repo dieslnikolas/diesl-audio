@@ -1,5 +1,7 @@
 #include "Parameters.h"
 
+#include <map>
+
 namespace ampstack
 {
 
@@ -62,6 +64,58 @@ namespace
         layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { id, 1 }, name, def));
     }
 } // namespace
+
+juce::String parameterHelp (const juce::String& id)
+{
+    static const std::map<juce::String, juce::String> help {
+        { ids::inGain, "How hard your guitar hits the plugin. If the IN meter stays low, turn it up; if it hits red, turn it down." },
+        { ids::outGain, "Overall volume of everything. Use it to match the level of your other tracks." },
+        { ids::gateThreshold, "Below this level the sound is muted, which kills hum and hiss between notes. Raise it until the noise is gone, lower it if note endings get cut." },
+        { ids::gateRelease, "How fast the gate closes after you stop playing. Short is tight for metal, long lets notes ring out." },
+        { ids::compThreshold, "Level where squeezing starts. Lower it for a more even, sustaining sound." },
+        { ids::compRatio, "How hard loud notes are pushed down. 2:1 is gentle, 8:1 and more is a strong squash." },
+        { ids::compAttack, "How fast the compressor grabs a note. Slower lets the pick attack through." },
+        { ids::compRelease, "How fast it lets go again. Faster sounds livelier, slower smoother." },
+        { ids::compMakeup, "Brings the volume back up after compressing." },
+        { ids::octDown, "Level of the added lower octave." },
+        { ids::octUp, "Level of the added higher octave (Octaver mode)." },
+        { ids::octDry, "Level of your original guitar next to the octaves." },
+        { ids::shiftSemitones, "How far everything is moved: -2 is drop D on a standard tuned guitar, +12 an octave up." },
+        { ids::shiftMix, "100 % = only the shifted sound, lower values blend your original back in." },
+        { ids::pedalInput, "Drive into the pedal capture: more gives more distortion." },
+        { ids::pedalOutput, "Volume coming out of the pedal, like the level knob on a real pedal." },
+        { ids::ampInput, "Gain into the amp capture. Up for more crunch and distortion, down for cleaner." },
+        { ids::ampOutput, "Volume of the amp. Adjust after changing the gain." },
+        { ids::cabLevel, "Volume after the cabinet IR." },
+        { ids::eqLowCut, "Removes rumble below this frequency. 80-120 Hz keeps guitars out of the bass's way." },
+        { ids::eqLow, "Bass: more for a fuller sound, less if it is boomy." },
+        { ids::eqMid1, "Low mids: cut for a tighter, less muddy sound, boost for warmth." },
+        { ids::eqMid1Freq, "Which low-mid frequency the Low mid knob works on." },
+        { ids::eqMid2, "High mids: boost to cut through the mix, cut if it sounds honky or harsh." },
+        { ids::eqMid2Freq, "Which high-mid frequency the High mid knob works on." },
+        { ids::eqHigh, "Treble: more for sparkle, less if it is fizzy." },
+        { ids::eqHighCut, "Removes fizz above this frequency. 8-10 kHz is typical for distorted guitars." },
+        { ids::dblMix, "How loud the doubled copies are. 100 % sounds like two guitarists left and right." },
+        { ids::dblWidth, "How far apart the copies are spread left and right." },
+        { ids::dblSpread, "Time gap between the copies. Short is tight, long sounds looser." },
+        { ids::dblHumanize, "How much the copies drift in timing and pitch, like a real second take." },
+        { ids::dlyTime, "Time between echoes (used when Tempo sync is off)." },
+        { ids::dlyDivision, "Echo spacing in notes when Tempo sync is on; 1/8 dotted is the classic rhythmic delay." },
+        { ids::dlyFeedback, "How many echoes you hear: low = one or two, high = a long trail." },
+        { ids::dlyMix, "How loud the echoes are compared to your guitar." },
+        { ids::dlyTone, "Darkens the echoes so they sit behind the guitar instead of fighting it." },
+        { ids::revSize, "Size of the room: small for a tight space, large for a hall." },
+        { ids::revPredelay, "Small gap before the reverb starts, keeps the attack clear." },
+        { ids::revTone, "Brightness of the reverb tail. Lower is darker and softer." },
+        { ids::revMix, "How much reverb you hear." },
+        { ids::bassLevel, "Volume of the added bass." },
+        { ids::bassTone, "Brightness of the bass: low for a round sub, higher for a growly bass." },
+        { ids::bassDrive, "Adds grit to the bass so it is heard on small speakers." },
+        { ids::guitarLevel, "Volume of your guitar under the bass. Turn it all the way down to play bass lines only." },
+    };
+    const auto it = help.find (id);
+    return it != help.end() ? it->second : juce::String();
+}
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 {

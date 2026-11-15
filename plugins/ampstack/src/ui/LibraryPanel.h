@@ -19,6 +19,7 @@ public:
     void showKind (Library::Kind k);
     Library::Kind getKind() const { return kind; }
     void focusList() { list.grabKeyboardFocus(); }
+    std::function<void()> onHide;
 
     void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
@@ -47,6 +48,7 @@ private:
     Filter filter = Filter::all;
 
     juce::TextButton ampsTab { "AMPS" }, pedalsTab { "PEDALS" }, cabsTab { "CABS" };
+    IconButton hideButton { "Hide the library (L)", icons::chevron (true) };
     juce::TextButton allButton { "All" }, favButton { "Favourites" }, recentButton { "Recent" };
     juce::TextEditor search;
     juce::ListBox list { "library", this };

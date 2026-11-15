@@ -407,6 +407,15 @@ TEST ("editor: opens, renders, survives switching every module")
             juce::FileOutputStream stream (file);
             juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), stream);
         }
+        e->selectModule (Module::amp);
+        e->setLibraryOpen (false, false);
+        {
+            const auto hidden = juce::File (shotDir).getChildFile ("ampstack-LIBRARY-HIDDEN.png");
+            hidden.deleteFile();
+            juce::FileOutputStream hs (hidden);
+            juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), hs);
+        }
+        e->setLibraryOpen (true, false);
         e->setTunerOpen (true);
         const auto file = juce::File (shotDir).getChildFile ("ampstack-TUNER.png");
         file.deleteFile();

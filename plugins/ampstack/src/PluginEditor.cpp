@@ -14,8 +14,9 @@ AmpStackEditor::AmpStackEditor (AmpStackProcessor& p)
     addAndMakeVisible (modulePanel);
     addAndMakeVisible (libraryPanel);
     addAndMakeVisible (libraryToggle);
-    libraryToggle.setTooltip ("Show or hide the library (L)");
-    libraryToggle.onClick = [this] { setLibraryOpen (! libraryOpen, true); };
+    libraryToggle.solid = true;
+    libraryToggle.onClick = [this] { setLibraryOpen (true, true); };
+    libraryPanel.onHide = [this] { setLibraryOpen (false, true); };
     header.onLibraryToggled = [this] { setLibraryOpen (processor.getLibrary().getSetting ("library_open", true), true); };
     libraryOpen = processor.getLibrary().getSetting ("library_open", true);
     addChildComponent (tuner);
@@ -120,18 +121,16 @@ void AmpStackEditor::layoutPanels (bool animate)
     r = r.reduced (16, 0).withTrimmedBottom (16);
     r.removeFromTop (8);
 
-    // The library slides in from the right; a slim handle stays visible to pull it back.
-    constexpr int libraryWidth = 380, handleWidth = 22, gap = 10;
-    auto handle = r.removeFromRight (handleWidth);
-    const auto libraryBounds = libraryOpen ? r.removeFromRight (libraryWidth).translated (handleWidth, 0)
+    // The library slides in from the right. Hidden, it leaves no gutter: a small tab on the corner of
+    // the block panel brings it back; open, its own chevron hides it.
+    constexpr int libraryWidth = 380, gap = 16;
+    const auto libraryBounds = libraryOpen ? r.removeFromRight (libraryWidth)
                                            : juce::Rectangle<int> (baseWidth + 20, r.getY(), libraryWidth, r.getHeight());
     if (libraryOpen)
-    {
-        handle = handle.withX (libraryBounds.getX() - handleWidth - gap / 2);
         r.removeFromRight (gap);
-    }
-    libraryToggle.setButtonText (libraryOpen ? ">" : "<");
-    libraryToggle.setBounds (handle.withSizeKeepingCentre (handleWidth, 90));
+    libraryToggle.setVisible (! libraryOpen);
+    libraryToggle.setBounds (juce::Rectangle<int> (30, 30).withCentre ({ r.getRight() - 1, r.getY() + 92 }));
+    libraryToggle.toFront (false);
 
     if (animate)
     {

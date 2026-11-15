@@ -44,58 +44,95 @@ juce::Font AmpLookAndFeel::font (float height, bool bold)
 void AmpLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float start, float end,
                                        juce::Slider& slider)
 {
+    // A machined knob sitting in a lit ring: the value arc glows in the block colour, the body has a
+    // drop shadow, a brushed rim and a soft top light, the pointer is a small glowing LED line.
     const auto colour = slider.findColour (juce::Slider::rotarySliderFillColourId);
-    const auto bounds = juce::Rectangle<int> (x, y, w, h).toFloat().reduced (4.0f);
+    const auto bounds = juce::Rectangle<int> (x, y, w, h).toFloat().reduced (6.0f);
     const float size = std::min (bounds.getWidth(), bounds.getHeight());
     const auto centre = bounds.getCentre();
     const float radius = size * 0.5f;
-    const float track = std::max (3.0f, radius * 0.11f);
+    const float track = std::max (3.0f, radius * 0.09f);
     const float angle = start + pos * (end - start);
     const bool hot = slider.isMouseOverOrDragging();
+    const bool enabled = slider.isEnabled();
 
-    // Value arc; bipolar parameters (range symmetric around 0) grow from the top.
     const auto range = slider.getRange();
     const bool bipolar = range.getStart() < 0.0 && range.getEnd() > 0.0
                          && std::abs (range.getStart() + range.getEnd()) < 1.0e-6 * range.getLength();
     const float from = bipolar ? (start + end) * 0.5f : start;
     const float arcRadius = radius - track * 0.5f;
 
+    // Scale ticks just outside the knob.
+    const float tickInner = arcRadius - track * 1.9f, tickOuter = arcRadius - track * 1.2f;
+    g.setColour (palette::outline.brighter (0.15f));
+    for (int i = 0; i <= 10; ++i)
+    {
+        const float a = start + (end - start) * (float) i / 10.0f;
+        g.drawLine ({ centre.getPointOnCircumference (tickInner, a), centre.getPointOnCircumference (tickOuter, a) },
+                    i == 0 || i == 10 || i == 5 ? 1.6f : 1.0f);
+    }
+
     juce::Path bg;
     bg.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f, start, end, true);
-    g.setColour (palette::background);
+    g.setColour (palette::background.darker (0.3f));
     g.strokePath (bg, juce::PathStrokeType (track, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    if (slider.isEnabled())
+    if (enabled && std::abs (angle - from) > 0.001f)
     {
         juce::Path value;
         value.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f, std::min (from, angle), std::max (from, angle), true);
-        g.setColour (colour.withAlpha (hot ? 1.0f : 0.9f));
-        g.strokePath (value, juce::PathStrokeType (track, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        juce::Path stroked;
+        juce::PathStrokeType (track, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (stroked, value);
+        juce::DropShadow (colour.withAlpha (hot ? 0.75f : 0.5f), (int) (track * (hot ? 4.0f : 3.0f)), {}).drawForPath (g, stroked);
+        g.setGradientFill (juce::ColourGradient (colour.brighter (0.35f), centre.x, centre.y - radius,
+                                                 colour.darker (0.15f), centre.x, centre.y + radius, false));
+        g.fillPath (stroked);
     }
 
-    // Knob body with a soft top light.
-    const float bodyRadius = radius - track * 2.2f;
+    // Body: shadow, rim, face.
+    const float bodyRadius = tickInner - track * 0.9f;
     const auto body = juce::Rectangle<float> (bodyRadius * 2.0f, bodyRadius * 2.0f).withCentre (centre);
-    g.setGradientFill (juce::ColourGradient (palette::panelRaised.brighter (0.25f), centre.x, body.getY(),
-                                             palette::panelRaised.darker (0.35f), centre.x, body.getBottom(), false));
+    {
+        juce::Path shadow;
+        shadow.addEllipse (body.translated (0.0f, bodyRadius * 0.12f));
+        juce::DropShadow (juce::Colours::black.withAlpha (0.65f), (int) (bodyRadius * 0.35f), {}).drawForPath (g, shadow);
+    }
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff5a606b), centre.x, body.getY(),
+                                             juce::Colour (0xff15171b), centre.x, body.getBottom(), false));
     g.fillEllipse (body);
-    g.setColour (juce::Colours::black.withAlpha (0.45f));
+
+    const auto face = body.reduced (bodyRadius * 0.13f);
+    juce::ColourGradient faceFill (juce::Colour (0xff3b404a), face.getX() + face.getWidth() * 0.3f, face.getY() + face.getHeight() * 0.25f,
+                                   juce::Colour (0xff1c1f25), face.getRight(), face.getBottom(), true);
+    g.setGradientFill (faceFill);
+    g.fillEllipse (face);
+
+    // Fine concentric machining rings and a soft specular highlight.
+    g.setColour (juce::Colours::white.withAlpha (0.035f));
+    for (float k = 0.25f; k < 1.0f; k += 0.18f)
+        g.drawEllipse (face.reduced (face.getWidth() * 0.5f * (1.0f - k)), 1.0f);
+    const auto spec = face.withSizeKeepingCentre (face.getWidth() * 0.62f, face.getHeight() * 0.36f)
+                          .translated (0.0f, -face.getHeight() * 0.22f);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (hot ? 0.16f : 0.11f), spec.getCentreX(), spec.getY(),
+                                             juce::Colours::transparentWhite, spec.getCentreX(), spec.getBottom(), false));
+    g.fillEllipse (spec);
+    g.setColour (juce::Colours::black.withAlpha (0.5f));
     g.drawEllipse (body, 1.0f);
 
-    // Pointer.
-    const auto tip = centre.getPointOnCircumference (bodyRadius * 0.82f, angle);
-    const auto base = centre.getPointOnCircumference (bodyRadius * 0.35f, angle);
-    g.setColour (slider.isEnabled() ? palette::text : palette::textDim);
-    g.drawLine ({ base, tip }, std::max (2.0f, radius * 0.07f));
-
-    // Value text while touched.
-    if (hot)
-    {
-        g.setColour (palette::text);
-        g.setFont (font (std::max (11.0f, radius * 0.3f), true));
-        const auto text = slider.getTextFromValue (slider.getValue());
-        g.drawFittedText (text, body.toNearestInt().reduced (2).withTrimmedTop ((int) (bodyRadius * 1.1f)), juce::Justification::centredTop, 1);
-    }
+    // Pointer: a short LED line near the edge, glowing in the block colour.
+    const auto tip = centre.getPointOnCircumference (bodyRadius * 0.78f, angle);
+    const auto base = centre.getPointOnCircumference (bodyRadius * 0.42f, angle);
+    juce::Path pointer;
+    pointer.startNewSubPath (base);
+    pointer.lineTo (tip);
+    juce::Path pointerStroke;
+    juce::PathStrokeType (std::max (2.4f, radius * 0.075f), juce::PathStrokeType::curved, juce::PathStrokeType::rounded)
+        .createStrokedPath (pointerStroke, pointer);
+    const auto led = enabled ? colour.brighter (0.5f) : palette::textDim;
+    if (enabled)
+        juce::DropShadow (colour.withAlpha (0.9f), (int) (radius * 0.18f), {}).drawForPath (g, pointerStroke);
+    g.setColour (led);
+    g.fillPath (pointerStroke);
 }
 
 void AmpLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float,
@@ -216,6 +253,17 @@ namespace icons
         p.addEllipse (-1.0f, -1.0f, 1.4f, 1.4f);
         p.startNewSubPath (0.2f, 0.2f);
         p.lineTo (1.0f, 1.0f);
+        return p;
+    }
+
+    juce::Path hamburger()
+    {
+        juce::Path p;
+        for (float y : { -0.7f, 0.0f, 0.7f })
+        {
+            p.startNewSubPath (-1.0f, y);
+            p.lineTo (1.0f, y);
+        }
         return p;
     }
 

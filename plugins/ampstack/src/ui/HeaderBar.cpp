@@ -220,6 +220,12 @@ void HeaderBar::showMainMenu()
     menu.addSubMenu ("Presets", presetsMenu);
     menu.addSubMenu ("Settings", settings);
     menu.addSeparator();
+    juce::PopupMenu links;
+    links.addItem (30, "Get more amp and pedal captures (TONE3000)");
+    links.addItem (31, "Open the AmpStack library folder");
+    links.addItem (32, "AmpStack on GitHub");
+    menu.addSubMenu ("Get sounds and links", links);
+    menu.addSeparator();
     menu.addItem (20, "What's new");
     menu.addItem (21, juce::String ("About AmpStack ") + AMPSTACK_VERSION);
     menu.addItem (22, "Check for updates (coming soon)", false);
@@ -241,6 +247,9 @@ void HeaderBar::showMainMenu()
                 if (onLibraryToggled)
                     onLibraryToggled();
                 break;
+            case 30: juce::URL ("https://www.tone3000.com").launchInDefaultBrowser(); break;
+            case 31: Library::dataDirectory().startAsProcess(); break;
+            case 32: juce::URL ("https://github.com/dieslnikolas/diesl-audio").launchInDefaultBrowser(); break;
             case 20: showText ("What's new", ampstackChangelog()); break;
             case 21:
                 showText ("About", juce::String ("AmpStack ") + AMPSTACK_VERSION + " by Diesl Audio\n\n"
@@ -301,9 +310,11 @@ void HeaderBar::resized()
     auto r = getLocalBounds().reduced (20, 10);
     r.removeFromLeft (200);
 
-    output.setBounds (r.removeFromRight (175));
-    r.removeFromRight (18);
-    input.setBounds (r.removeFromRight (175));
+    moreButton.setBounds (r.removeFromRight (40).withSizeKeepingCentre (40, 40));
+    r.removeFromRight (14);
+    output.setBounds (r.removeFromRight (165));
+    r.removeFromRight (14);
+    input.setBounds (r.removeFromRight (165));
     r.removeFromRight (10);
     cpuArea = r.removeFromRight (70);
     r.removeFromRight (10);
@@ -313,8 +324,6 @@ void HeaderBar::resized()
     auto presets = r.withSizeKeepingCentre (std::min (r.getWidth(), 470), 38);
     prevPreset.setBounds (presets.removeFromLeft (38));
     presets.removeFromLeft (4);
-    moreButton.setBounds (presets.removeFromRight (40));
-    presets.removeFromRight (6);
     saveButton.setBounds (presets.removeFromRight (64));
     presets.removeFromRight (6);
     nextPreset.setBounds (presets.removeFromRight (38));

@@ -14,6 +14,8 @@ public:
     ~ModulePanel() override;
 
     void setModule (Module m);
+    // One-line description of a block, shown on its page and as the chain block's hover help.
+    static juce::String descriptionFor (Module m);
     Module getModule() const { return module; }
 
     // Asks the editor to show the library tab for amps or cabs.
@@ -30,7 +32,6 @@ private:
     void timerCallback() override;
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     Knob* addKnob (const char* id, const char* label);
-    juce::String descriptionFor (Module m) const;
 
     AmpStackProcessor& processor;
     Module module = Module::amp;

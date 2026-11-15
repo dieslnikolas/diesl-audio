@@ -48,6 +48,17 @@ LibraryPanel::LibraryPanel (AmpStackProcessor& p) : processor (p), library (p.ge
     addAndMakeVisible (list);
 
     foldersButton.onClick = [this] { showFolderMenu(); };
+    hideButton.onClick = [this] { if (onHide) onHide(); };
+    ampsTab.setTooltip ("Amp captures (.nam): the main sound of your guitar");
+    pedalsTab.setTooltip ("Pedal captures (.nam): drive, fuzz or boost in front of the amp");
+    cabsTab.setTooltip ("Speaker cabinet IRs (.wav), only needed for amp captures without a cabinet");
+    allButton.setTooltip ("Everything in your library");
+    favButton.setTooltip ("Only the files you starred");
+    recentButton.setTooltip ("What you used last");
+    search.setTooltip ("Type part of a name or folder, e.g. \"marshall crunch\"");
+    foldersButton.setTooltip ("Open the library folder, watch more folders or rescan");
+    list.setTooltip ("Click a file to load it. Up/Down arrows try the next one while you play. The star marks a favourite.");
+    addAndMakeVisible (hideButton);
     addAndMakeVisible (foldersButton);
 
     library.addChangeListener (this);
@@ -162,7 +173,9 @@ void LibraryPanel::listBoxItemClicked (int row, const juce::MouseEvent& e)
 
 juce::String LibraryPanel::getTooltipForRow (int row)
 {
-    return juce::isPositiveAndBelow (row, visible.size()) ? visible.getReference (row).file.getFullPathName() : juce::String();
+    return juce::isPositiveAndBelow (row, visible.size())
+               ? "Click to load (arrows: next / previous), star = favourite\n" + visible.getReference (row).file.getFullPathName()
+               : juce::String();
 }
 
 void LibraryPanel::paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected)
@@ -305,6 +318,8 @@ void LibraryPanel::resized()
 {
     auto r = getLocalBounds().reduced (14);
     auto tabs = r.removeFromTop (36);
+    hideButton.setBounds (tabs.removeFromRight (30).withSizeKeepingCentre (30, 30));
+    tabs.removeFromRight (6);
     const int tabW = tabs.getWidth() / 3;
     ampsTab.setBounds (tabs.removeFromLeft (tabW).withTrimmedRight (3));
     pedalsTab.setBounds (tabs.removeFromLeft (tabW).withTrimmedRight (3).withTrimmedLeft (3));

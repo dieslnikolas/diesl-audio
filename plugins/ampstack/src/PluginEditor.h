@@ -36,7 +36,8 @@ private:
     ModulePanel modulePanel;
     LibraryPanel libraryPanel;
     TunerPanel tuner;
-    juce::TextButton libraryToggle;
+    // Only shown while the library is hidden: a small tab on the panel corner that brings it back.
+    IconButton libraryToggle { "Show the library: amps, pedals, cabs (L)", icons::chevron (false) };
     bool libraryOpen = true;
     void layoutPanels (bool animate);
 };

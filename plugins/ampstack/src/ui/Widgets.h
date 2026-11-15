@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "LookAndFeel.h"
+#include "../Parameters.h"
 
 namespace ampstack
 {
@@ -25,7 +26,10 @@ public:
         if (auto* p = state.getParameter (paramId))
             slider.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
         slider.onValueChange = [this] { repaint(); };
+        setHelp (parameterHelp (paramId));
     }
+
+    void setHelp (const juce::String& text) { slider.setTooltip (text.isEmpty() ? title : title + ": " + text); }
 
     void resized() override
     {
@@ -127,11 +131,23 @@ public:
     }
 
     juce::Colour iconColour = palette::text;
+    bool solid = false; // round raised background, for buttons that float over other content
 
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {
         auto r = getLocalBounds().toFloat();
-        if (over || down)
+        if (solid)
+        {
+            const auto circle = r.reduced (1.0f);
+            juce::Path p;
+            p.addEllipse (circle);
+            juce::DropShadow (juce::Colours::black.withAlpha (0.6f), 8, { 0, 2 }).drawForPath (g, p);
+            g.setColour (palette::panelRaised.brighter (over ? 0.15f : 0.05f));
+            g.fillEllipse (circle);
+            g.setColour (palette::accent.withAlpha (over ? 0.9f : 0.5f));
+            g.drawEllipse (circle, 1.2f);
+        }
+        else if (over || down)
         {
             g.setColour (palette::panelRaised.brighter (down ? 0.05f : 0.12f));
             g.fillRoundedRectangle (r, 6.0f);

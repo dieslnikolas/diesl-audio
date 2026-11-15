@@ -47,6 +47,7 @@ namespace icons
     juce::Path chevron (bool right);
     juce::Path search();
     juce::Path folder();
+    juce::Path hamburger();
 } // namespace icons
 
 } // namespace ampstack

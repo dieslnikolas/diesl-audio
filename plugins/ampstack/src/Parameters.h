@@ -102,4 +102,7 @@ const ModuleInfo& infoFor (Module m);
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
+// One or two plain sentences per parameter for the hover help: what it does and when to touch it.
+juce::String parameterHelp (const juce::String& paramId);
+
 } // namespace ampstack

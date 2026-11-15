@@ -7,7 +7,7 @@ namespace ampstack
 {
 
 // The signal chain as a row of blocks. Click a block to edit it, click its LED to switch it.
-class ChainStrip : public juce::Component, private juce::Timer
+class ChainStrip : public juce::Component, public juce::TooltipClient, private juce::Timer
 {
 public:
     explicit ChainStrip (AmpStackProcessor& p);
@@ -20,6 +20,7 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
+    juce::String getTooltip() override;
 
 private:
     void timerCallback() override;

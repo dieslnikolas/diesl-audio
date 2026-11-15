@@ -1,5 +1,7 @@
 #include "ModulePanel.h"
 
+#include <map>
+
 namespace ampstack
 {
 
@@ -97,6 +99,7 @@ public:
         prev.onClick = [this] { step (-1); };
         next.onClick = [this] { step (1); };
 
+        browse.setTooltip ("Opens the library on the right; click a file there to load it");
         browse.setButtonText (kind == Library::Kind::amp ? "Browse amps" : (kind == Library::Kind::pedal ? "Browse pedals" : "Browse IRs"));
         addAndMakeVisible (browse);
         if (kind == Library::Kind::cab)
@@ -227,6 +230,15 @@ void ModulePanel::addModeButtons (const char* paramId, const juce::StringArray& 
         b->setToggleState (values[i] == builtMode, juce::dontSendNotification);
         const int value = values[i];
         b->onClick = [param, value] { param->setValueNotifyingHost (param->convertTo0to1 ((float) value)); };
+        static const std::map<juce::String, juce::String> modeHelp {
+            { "Sub (clean)", "A clean, round octave below what you play. Best for single notes and riffs." },
+            { "Octaver", "Adds octaves below and above, also on chords. A gritty, synth-like effect." },
+            { "Shift", "Moves your whole guitar up or down, e.g. -2 for drop D without retuning." },
+            { "Clean (single notes)", "A clean bass line from single notes and riffs." },
+            { "Chords (lo-fi)", "Follows chords too, with a rougher, lo-fi sound." },
+        };
+        if (auto it = modeHelp.find (labels[i]); it != modeHelp.end())
+            b->setTooltip (it->second);
         addAndMakeVisible (b);
     }
 }
@@ -238,7 +250,7 @@ Knob* ModulePanel::addKnob (const char* id, const char* label)
     return k;
 }
 
-juce::String ModulePanel::descriptionFor (Module m) const
+juce::String ModulePanel::descriptionFor (Module m)
 {
     switch (m)
     {

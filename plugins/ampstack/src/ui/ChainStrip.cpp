@@ -1,5 +1,7 @@
 #include "ChainStrip.h"
 
+#include "ModulePanel.h"
+
 namespace ampstack
 {
 
@@ -179,6 +181,15 @@ void ChainStrip::mouseExit (const juce::MouseEvent&)
 {
     hovered = -1;
     repaint();
+}
+
+juce::String ChainStrip::getTooltip()
+{
+    if (hovered < 0)
+        return {};
+    const auto& info = moduleInfos()[(size_t) hovered];
+    return juce::String (info.name) + ": " + ModulePanel::descriptionFor (info.module)
+           + "\nClick to edit it, the round button switches it on or off.";
 }
 
 void ChainStrip::timerCallback() { repaint(); }
