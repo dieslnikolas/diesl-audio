@@ -9,6 +9,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <chrono>
+#include <map>
 
 using namespace ampstack;
 using namespace test;
@@ -637,6 +638,65 @@ TEST ("library: scans folders, favourites, recent, stepping")
     root.deleteRecursively();
 }
 
+TEST ("block presets: AmpStack and the Diesl plugin share them; loading changes only that block")
+{
+    const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ampstack-block-presets-test");
+    root.deleteRecursively();
+    AmpStackProcessor p;
+
+    // Every block with presets: shipped values exist, belong to the block and are not clamped by the range.
+    int blocksWithPresets = 0;
+    for (int m = 0; m < numModules; ++m)
+        if (auto spec = blockPresetSpec ((Module) m))
+        {
+            ++blocksWithPresets;
+            INFO (spec->folder);
+            CHECK (spec->enableId == infoFor ((Module) m).enableId);
+            diesl::BlockPresets presets (p.getState(), *spec, root);
+            CHECK ((int) presets.getFactoryNames().size() == (int) spec->factory.size());
+            for (const auto& preset : spec->factory)
+            {
+                for (const auto& [id, value] : preset.values)
+                {
+                    auto* param = p.getState().getParameter (id);
+                    CHECK (param != nullptr && presets.getParameterIds().contains (id));
+                    if (param != nullptr)
+                        CHECK_NEAR (param->convertFrom0to1 (param->convertTo0to1 (value)), value, 0.051);
+                }
+                CHECK (presets.load (preset.name) && presets.findMatch (preset.name) == juce::String (preset.name));
+            }
+        }
+    CHECK (blocksWithPresets == 6); // gate, comp, EQ, doubler, delay, reverb
+
+    // Loading a delay preset leaves every other parameter of the chain alone.
+    auto delay = diesl::BlockPresets (p.getState(), *blockPresetSpec (Module::delay), root);
+    set (p, ids::eqLow, 3.0f);
+    set (p, ids::revMix, 0.33f);
+    std::map<juce::String, float> before;
+    for (auto* param : p.getParameters())
+        if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (param))
+            before[r->paramID] = r->getValue();
+    CHECK (delay.load ("Slapback"));
+    for (auto* param : p.getParameters())
+        if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (param); r != nullptr && ! r->paramID.startsWith ("dly_"))
+            CHECK (r->getValue() == before[r->paramID]);
+    CHECK (get (p, ids::dlyOn) > 0.5f && get (p, ids::dlySync) < 0.5f);
+    CHECK_NEAR (get (p, ids::dlyTime), 110.0, 0.5);
+
+    // An EQ saved in AmpStack loads in Diesl EQ with the same values, and back.
+    set (p, ids::eqMid1, -3.0f);
+    set (p, ids::eqMid1Freq, 700.0f);
+    diesl::BlockPresets ampEq (p.getState(), *blockPresetSpec (Module::eq), root);
+    CHECK (ampEq.save ("From AmpStack"));
+    diesl::ModuleProcessor q (std::make_unique<diesl::EqModule>());
+    diesl::BlockPresets pluginEq (q.getState(), diesl::BlockPresetSpec::forModule (q.getModule()), root);
+    CHECK (pluginEq.getUserNames().contains ("From AmpStack"));
+    CHECK (pluginEq.load ("From AmpStack"));
+    for (const auto& id : ampEq.getParameterIds())
+        CHECK_NEAR (q.getState().getRawParameterValue (id)->load(), get (p, id.toRawUTF8()), 1.0e-3);
+    root.deleteRecursively();
+}
+
 TEST ("editor: opens, renders, survives switching every module")
 {
     AmpStackProcessor p;
@@ -652,6 +712,16 @@ TEST ("editor: opens, renders, survives switching every module")
             e->selectModule ((Module) m);
             auto image = e->createComponentSnapshot (e->getLocalBounds());
             CHECK (image.isValid());
+            // Blocks with their own presets show the preset strip on their page.
+            std::function<bool (juce::Component&)> hasBar = [&] (juce::Component& c) {
+                if (auto* bar = dynamic_cast<diesl::BlockPresetBar*> (&c))
+                    return bar->isVisible() && bar->getWidth() > 200;
+                for (auto* child : c.getChildren())
+                    if (hasBar (*child))
+                        return true;
+                return false;
+            };
+            CHECK (hasBar (*e) == blockPresetSpec ((Module) m).has_value());
         }
     }
 

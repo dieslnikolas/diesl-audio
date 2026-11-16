@@ -26,6 +26,47 @@ const std::array<BlockInfo, numModules>& moduleInfos()
 
 const BlockInfo& infoFor (Module m) { return moduleInfos()[(size_t) m]; }
 
+std::optional<diesl::BlockPresetSpec> blockPresetSpec (Module m)
+{
+    // Delay, reverb and doubler are not shared modules yet; their presets live here until they are.
+    switch (m)
+    {
+        case Module::gate: return diesl::BlockPresetSpec::forModule (GateModule());
+        case Module::comp: return diesl::BlockPresetSpec::forModule (CompModule());
+        case Module::eq: return diesl::BlockPresetSpec::forModule (EqModule());
+
+        case Module::delay:
+            // Division index: 0 1/4, 1 1/8 dotted, 2 1/8, 3 1/8 triplet, 4 1/16, 5 1/4 dotted.
+            return diesl::BlockPresetSpec { "Delay", "dly_", ids::dlyOn, {
+                { "Slapback", { { ids::dlySync, 0 }, { ids::dlyTime, 110 }, { ids::dlyFeedback, 0.1f }, { ids::dlyMix, 0.25f }, { ids::dlyTone, 3500 } } },
+                { "Dotted eighth", { { ids::dlySync, 1 }, { ids::dlyDivision, 1 }, { ids::dlyFeedback, 0.35f }, { ids::dlyMix, 0.25f }, { ids::dlyTone, 4500 } } },
+                { "Quarter ping-pong", { { ids::dlySync, 1 }, { ids::dlyDivision, 0 }, { ids::dlyFeedback, 0.4f }, { ids::dlyMix, 0.25f },
+                                         { ids::dlyPingPong, 1 } } },
+                { "Ambient trail", { { ids::dlySync, 1 }, { ids::dlyDivision, 5 }, { ids::dlyFeedback, 0.6f }, { ids::dlyMix, 0.3f },
+                                     { ids::dlyTone, 2500 }, { ids::dlyPingPong, 1 } } },
+            } };
+
+        case Module::reverb:
+            return diesl::BlockPresetSpec { "Reverb", "rev_", ids::revOn, {
+                { "Small room", { { ids::revSize, 0.2f }, { ids::revDecay, 0.6f }, { ids::revPredelay, 5 }, { ids::revTone, 7000 }, { ids::revMix, 0.18f } } },
+                { "Plate", { { ids::revSize, 0.45f }, { ids::revDecay, 1.8f }, { ids::revPredelay, 20 }, { ids::revTone, 9000 },
+                             { ids::revLowCut, 250 }, { ids::revHighCut, 12000 }, { ids::revMix, 0.22f } } },
+                { "Hall", { { ids::revSize, 0.8f }, { ids::revDecay, 3.0f }, { ids::revPredelay, 30 }, { ids::revTone, 5500 }, { ids::revMix, 0.25f } } },
+                { "Ambient wash", { { ids::revSize, 1.0f }, { ids::revDecay, 7.0f }, { ids::revPredelay, 60 }, { ids::revTone, 4000 },
+                                    { ids::revLowCut, 300 }, { ids::revHighCut, 7000 }, { ids::revMix, 0.4f } } },
+            } };
+
+        case Module::doubler:
+            return diesl::BlockPresetSpec { "Doubler", "dbl_", ids::dblOn, {
+                { "Tight double", { { ids::dblMix, 0.8f }, { ids::dblWidth, 1.0f }, { ids::dblSpread, 10 }, { ids::dblHumanize, 0.25f } } },
+                { "Loose double", { { ids::dblMix, 0.7f }, { ids::dblWidth, 1.0f }, { ids::dblSpread, 25 }, { ids::dblHumanize, 0.8f } } },
+                { "Subtle widen", { { ids::dblMix, 0.4f }, { ids::dblWidth, 0.6f }, { ids::dblSpread, 14 }, { ids::dblHumanize, 0.4f } } },
+            } };
+
+        default: return std::nullopt;
+    }
+}
+
 namespace
 {
     using namespace diesl::params;

@@ -41,6 +41,9 @@ A full guitar chain in one native plugin (VST3, LV2, standalone):
   `%APPDATA%\Diesl Audio` (Windows).
 - **Presets**: plain XML files; factory presets are never overwritten, saving one makes a user copy.
   The preset name shows `*` when the current settings differ from the saved preset.
+- **Block presets**: Gate, Comp, EQ, Doubler, Delay and Reverb have their own presets in the page header
+  ("Scoop", "Country squash", "Slapback", "Plate", ...). Loading one changes only that block. They are files in
+  `Presets/<Block>/Factory` and `Presets/<Block>/User`, shared with the Diesl Gate / Comp / EQ plugins.
 - **Tuner**: TUNER button or the T key; mutes the output while open (switchable), accurate to under half a cent.
 - **Genre presets** with captures from `~/Music/Amp Models`, including L/R pairs for real double tracking
   (record twice, pan one take left and one right). Regenerate with `scripts/make-genre-presets.py`.

@@ -1,0 +1,90 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include <map>
+#include <vector>
+
+namespace diesl
+{
+
+class EffectModule;
+
+// A shipped block preset: the values it sets (plain values, as the knobs show them). Parameters of the block
+// that are not listed go to their defaults.
+struct FactoryBlockPreset
+{
+    const char* name;
+    std::vector<std::pair<const char*, float>> values;
+};
+
+// What a block's presets cover: the folder under Presets, the parameters (every id with the prefix except the
+// on/off switch) and the shipped presets.
+struct BlockPresetSpec
+{
+    juce::String folder;   // "EQ" -> Presets/EQ/Factory, Presets/EQ/User
+    juce::String idPrefix; // "eq_"
+    juce::String enableId; // "eq_on": not stored; loading a preset switches the block on
+    std::vector<FactoryBlockPreset> factory;
+
+    // Folder from the plugin name ("Diesl EQ" -> "EQ"), prefix from the on/off id, presets from the module.
+    static BlockPresetSpec forModule (const EffectModule&);
+};
+
+// Presets for one block of the chain, as plain XML files next to the chain presets:
+//
+//   Presets/<Block>/Factory  shipped presets; written when missing, never overwritten or deleted
+//   Presets/<Block>/User     your own; saving under a factory name is refused
+//
+// AmpStack's block pages and the standalone Diesl plugins read and write the same files, so a preset saved in
+// one shows up in the other. Loading one only changes that block's parameters, nothing else in the chain.
+// Message thread only (file access, parameter changes with host notification).
+class BlockPresets
+{
+public:
+    static constexpr const char* extension = ".blockpreset";
+
+    BlockPresets (juce::AudioProcessorValueTreeState& state, BlockPresetSpec spec, juce::File presetsRoot = defaultRoot());
+
+    static juce::File defaultRoot(); // <library>/Presets
+
+    const BlockPresetSpec& getSpec() const { return spec; }
+    juce::StringArray getFactoryNames() const { return factoryNames; }
+    juce::StringArray getUserNames() const { return userNames; }
+    juce::StringArray getAllNames() const; // factory first, then user: the menu and prev / next order
+    bool isFactory (const juce::String& name) const { return factoryNames.contains (name) && ! userNames.contains (name); }
+    juce::File getUserDirectory() const { return userDir; }
+    juce::File getFactoryDirectory() const { return factoryDir; }
+    juce::StringArray getParameterIds() const { return paramIds; }
+
+    // Sets the block's parameters from the preset (and switches the block on). False if it does not exist.
+    bool load (const juce::String& name);
+    // Saves the block's current values as a user preset. Refuses empty and factory names.
+    bool save (const juce::String& name);
+    bool remove (const juce::String& name); // user presets only
+    // A free user-preset name based on the given one ("Scoop" -> "Scoop (my)", "Scoop (my 2)").
+    juce::String suggestUserName (const juce::String& base) const;
+    // The neighbour of a preset in getAllNames(), wrapping around; the first or last one for an unknown name.
+    juce::String neighbour (const juce::String& name, int delta) const;
+
+    // Name of a preset whose values equal the block's current ones (the given name first, if it matches),
+    // empty when the block has been changed away from every preset.
+    juce::String findMatch (const juce::String& preferred = {}) const;
+
+    // Writes missing factory presets and re-reads both folders.
+    void refresh();
+
+private:
+    using Values = std::map<juce::String, float>; // id -> plain value
+    juce::File fileIn (const juce::File& dir, const juce::String& name) const;
+    bool matches (const Values&) const;
+    static Values read (const juce::File&);
+
+    juce::AudioProcessorValueTreeState& state;
+    BlockPresetSpec spec;
+    juce::File factoryDir, userDir;
+    juce::StringArray paramIds, factoryNames, userNames;
+    std::map<juce::String, Values> cache; // user entries replace factory ones of the same name
+};
+
+} // namespace diesl

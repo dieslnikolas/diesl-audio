@@ -2,6 +2,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "shared/presets/BlockPresets.h"
+
 namespace diesl
 {
 
@@ -47,6 +49,9 @@ public:
 
     // The module's page: graphs and knobs, without the title and on/off switch (the host draws those).
     virtual std::unique_ptr<juce::Component> createPage (juce::AudioProcessorValueTreeState& state) = 0;
+
+    // Shipped presets of this block (see BlockPresets); the same in AmpStack and the standalone plugin.
+    virtual std::vector<FactoryBlockPreset> getFactoryPresets() const { return {}; }
 
     bool isOn() const { return enable != nullptr && enable->load() > 0.5f; }
 

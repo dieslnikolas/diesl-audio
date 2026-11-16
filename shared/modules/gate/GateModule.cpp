@@ -67,4 +67,13 @@ std::unique_ptr<juce::Component> GateModule::createPage (juce::AudioProcessorVal
     return page;
 }
 
+std::vector<FactoryBlockPreset> GateModule::getFactoryPresets() const
+{
+    return {
+        { "Light (cleans)", { { ids::threshold, -70.0f }, { ids::attack, 2.0f }, { ids::release, 150.0f } } },
+        { "Tight (metal)", { { ids::threshold, -50.0f }, { ids::attack, 0.3f }, { ids::release, 25.0f } } },
+        { "Swell", { { ids::threshold, -60.0f }, { ids::attack, 40.0f }, { ids::release, 120.0f } } },
+    };
+}
+
 } // namespace diesl

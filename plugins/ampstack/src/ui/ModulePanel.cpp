@@ -358,6 +358,7 @@ ModulePanel::ModulePanel (AmpStackProcessor& p) : processor (p)
 ModulePanel::~ModulePanel()
 {
     modulePage.reset();
+    presetBar.reset();
     processor.fileStatusChanged.removeChangeListener (this);
 }
 
@@ -458,6 +459,12 @@ void ModulePanel::rebuild()
 
     power = std::make_unique<PowerButton> (processor.getState(), info.enableId, colour);
     addAndMakeVisible (*power);
+    presetBar.reset();
+    if (auto spec = blockPresetSpec (module))
+    {
+        presetBar = std::make_unique<BlockPresetBar> (processor.getState(), std::move (*spec), colour);
+        addAndMakeVisible (*presetBar);
+    }
 
     switch (module)
     {
@@ -595,6 +602,8 @@ void ModulePanel::resized()
     auto header = r.removeFromTop (56);
     if (power != nullptr)
         power->setBounds (header.removeFromRight (40).withSizeKeepingCentre (36, 36));
+    if (presetBar != nullptr)
+        presetBar->setBounds (header.withTrimmedRight (10).removeFromTop (30).removeFromRight (BlockPresetBar::preferredWidth));
     r.removeFromTop (16);
 
     if (modulePage != nullptr)

@@ -2,6 +2,14 @@
 
 ## 2026-11-16
 
+- Presets per block: Gate, Comp, EQ, Doubler, Delay and Reverb have a preset strip in their page header
+  (previous / next, menu, save). Loading one changes only that block, the rest of the chain stays. The name shows
+  which preset the block matches, with `*` after an edit. Factory starting points: EQ (Flat, Tighten low end,
+  Cut mud 300 Hz, Presence for the mix, Scoop, Dark and warm, Tame high-gain fizz, Telephone), Comp (Gentle
+  leveling, Country squash, Sustain for leads, Funk clean), Gate (Light, Tight, Swell), Delay (Slapback, Dotted
+  eighth, Quarter ping-pong, Ambient trail), Reverb (Small room, Plate, Hall, Ambient wash), Doubler (Tight,
+  Loose, Subtle widen). Files live in `Presets/<Block>/Factory` and `User`; Diesl Gate / Comp / EQ show the same
+  strip and read the same files, so a preset saved in one appears in the other.
 - Gate, compressor and EQ are now modules shared by AmpStack and three new plugins of their own:
   **Diesl Gate**, **Diesl Comp** and **Diesl EQ** (VST3, LV2, standalone). Same knobs, graphs and help as
   the blocks in AmpStack, with a small header (on/off, in / out meters). Stereo-linked gate and compressor,

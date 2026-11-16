@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../PluginProcessor.h"
+#include "shared/presets/BlockPresetBar.h"
 #include "shared/ui/Widgets.h"
 
 namespace ampstack
@@ -17,6 +18,7 @@ public:
     // One-line description of a block, shown on its page and as the chain block's hover help.
     static juce::String descriptionFor (Module m);
     Module getModule() const { return module; }
+    BlockPresetBar* getPresetBar() { return presetBar.get(); }
 
     // Asks the editor to show the library tab for amps or cabs.
     std::function<void (Library::Kind)> onBrowse;
@@ -46,6 +48,7 @@ private:
     int currentMode() const;
 
     std::unique_ptr<PowerButton> power;
+    std::unique_ptr<BlockPresetBar> presetBar; // blocks with their own presets (blockPresetSpec)
     juce::OwnedArray<Knob> knobs;
     std::unique_ptr<FileSlot> fileSlot;
     // The page of a block that is a shared module (gate, comp, EQ): graphs and knobs come from the module.

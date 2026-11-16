@@ -2,7 +2,10 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <optional>
+
 #include "dsp/Shared.h"
+#include "shared/presets/BlockPresets.h"
 #include "shared/modules/comp/CompModule.h"
 #include "shared/modules/eq/EqModule.h"
 #include "shared/modules/gate/GateModule.h"
@@ -114,6 +117,9 @@ const std::array<BlockInfo, numModules>& moduleInfos();
 const BlockInfo& infoFor (Module m);
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+// Which blocks have their own presets (BlockPresets), with their shipped ones; empty for the others.
+std::optional<diesl::BlockPresetSpec> blockPresetSpec (Module m);
 
 // One or two plain sentences per parameter for the hover help: what it does and when to touch it.
 // Covers the shared modules too.

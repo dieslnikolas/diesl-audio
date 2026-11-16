@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shared/core/EffectModule.h"
+#include "shared/presets/BlockPresetBar.h"
 #include "shared/ui/LookAndFeel.h"
 #include "shared/ui/Widgets.h"
 
@@ -74,6 +75,7 @@ private:
     PowerButton power;
     LevelMeter inMeter, outMeter;
     std::unique_ptr<juce::Component> page;
+    BlockPresetBar presetBar;
     juce::Rectangle<int> panelArea, meterLabels;
 };
 

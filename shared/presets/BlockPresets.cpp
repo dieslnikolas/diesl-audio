@@ -1,0 +1,199 @@
+#include "BlockPresets.h"
+
+#include "shared/core/EffectModule.h"
+#include "shared/core/LibraryFolder.h"
+
+namespace diesl
+{
+
+namespace
+{
+    constexpr auto rootTag = "BlockPreset";
+} // namespace
+
+BlockPresetSpec BlockPresetSpec::forModule (const EffectModule& m)
+{
+    const auto& info = m.getInfo();
+    const juce::String enableId (info.enableId);
+    return { juce::String (info.pluginName).fromFirstOccurrenceOf ("Diesl ", false, false),
+             enableId.upToFirstOccurrenceOf ("_", true, false), enableId, m.getFactoryPresets() };
+}
+
+juce::File BlockPresets::defaultRoot() { return libraryFolder().getChildFile ("Presets"); }
+
+BlockPresets::BlockPresets (juce::AudioProcessorValueTreeState& s, BlockPresetSpec sp, juce::File root)
+    : state (s), spec (std::move (sp)),
+      factoryDir (root.getChildFile (spec.folder).getChildFile ("Factory")),
+      userDir (root.getChildFile (spec.folder).getChildFile ("User"))
+{
+    for (auto* p : state.processor.getParameters())
+        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
+            if (ranged->paramID.startsWith (spec.idPrefix) && ranged->paramID != spec.enableId)
+                paramIds.add (ranged->paramID);
+    jassert (! paramIds.isEmpty());
+    refresh();
+}
+
+juce::File BlockPresets::fileIn (const juce::File& dir, const juce::String& name) const
+{
+    return dir.getChildFile (juce::File::createLegalFileName (name.trim()) + extension);
+}
+
+BlockPresets::Values BlockPresets::read (const juce::File& file)
+{
+    Values values;
+    if (auto xml = juce::XmlDocument::parse (file); xml != nullptr && xml->hasTagName (rootTag))
+        for (auto* child : xml->getChildWithTagNameIterator ("PARAM"))
+            values[child->getStringAttribute ("id")] = (float) child->getDoubleAttribute ("value");
+    return values;
+}
+
+void BlockPresets::refresh()
+{
+    factoryDir.createDirectory();
+    userDir.createDirectory();
+
+    for (const auto& preset : spec.factory)
+    {
+        const auto file = fileIn (factoryDir, preset.name);
+        if (file.existsAsFile())
+            continue;
+        juce::XmlElement xml (rootTag);
+        xml.setAttribute ("block", spec.folder);
+        for (const auto& id : paramIds)
+        {
+            auto* p = state.getParameter (id);
+            float value = p->convertFrom0to1 (p->getDefaultValue());
+            for (const auto& [setId, v] : preset.values)
+                if (id == setId)
+                    value = v;
+            auto* child = xml.createNewChildElement ("PARAM");
+            child->setAttribute ("id", id);
+            child->setAttribute ("value", value);
+        }
+        xml.writeTo (file);
+    }
+
+    cache.clear();
+    auto scan = [this] (const juce::File& dir, juce::StringArray& names) {
+        names.clear();
+        for (const auto& f : dir.findChildFiles (juce::File::findFiles, false, juce::String ("*") + extension))
+        {
+            names.add (f.getFileNameWithoutExtension());
+            cache[f.getFileNameWithoutExtension()] = read (f);
+        }
+        names.sortNatural();
+    };
+    scan (factoryDir, factoryNames);
+    scan (userDir, userNames);
+}
+
+juce::StringArray BlockPresets::getAllNames() const
+{
+    auto names = factoryNames;
+    for (const auto& n : userNames)
+        names.addIfNotAlreadyThere (n);
+    return names;
+}
+
+bool BlockPresets::load (const juce::String& name)
+{
+    const auto it = cache.find (name);
+    if (it == cache.end())
+        return false;
+
+    auto set = [this] (const juce::String& id, float plain) {
+        auto* p = state.getParameter (id);
+        const float normalised = p->convertTo0to1 (plain);
+        if (normalised == p->getValue())
+            return;
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (normalised);
+        p->endChangeGesture();
+    };
+    for (const auto& id : paramIds)
+    {
+        auto* p = state.getParameter (id);
+        const auto v = it->second.find (id);
+        set (id, v != it->second.end() ? v->second : p->convertFrom0to1 (p->getDefaultValue()));
+    }
+    if (state.getParameter (spec.enableId) != nullptr)
+        set (spec.enableId, 1.0f);
+    return true;
+}
+
+bool BlockPresets::save (const juce::String& name)
+{
+    const auto clean = name.trim();
+    if (clean.isEmpty() || factoryNames.contains (clean) || juce::File::createLegalFileName (clean).isEmpty())
+        return false;
+
+    juce::XmlElement xml (rootTag);
+    xml.setAttribute ("block", spec.folder);
+    for (const auto& id : paramIds)
+    {
+        auto* child = xml.createNewChildElement ("PARAM");
+        child->setAttribute ("id", id);
+        child->setAttribute ("value", state.getRawParameterValue (id)->load());
+    }
+    userDir.createDirectory();
+    if (! xml.writeTo (fileIn (userDir, clean)))
+        return false;
+    refresh();
+    return true;
+}
+
+bool BlockPresets::remove (const juce::String& name)
+{
+    if (! userNames.contains (name) || ! fileIn (userDir, name).deleteFile())
+        return false;
+    refresh();
+    return true;
+}
+
+juce::String BlockPresets::suggestUserName (const juce::String& base) const
+{
+    const auto root = base.trim().isEmpty() ? juce::String ("My preset") : base.trim();
+    for (int n = 1;; ++n)
+    {
+        const auto candidate = root + (n == 1 ? " (my)" : " (my " + juce::String (n) + ")");
+        if (! factoryNames.contains (candidate) && ! userNames.contains (candidate))
+            return candidate;
+    }
+}
+
+juce::String BlockPresets::neighbour (const juce::String& name, int delta) const
+{
+    const auto names = getAllNames();
+    if (names.isEmpty())
+        return {};
+    const int index = names.indexOf (name);
+    if (index < 0)
+        return delta > 0 ? names[0] : names[names.size() - 1];
+    return names[(index + delta % names.size() + names.size()) % names.size()];
+}
+
+bool BlockPresets::matches (const Values& values) const
+{
+    for (const auto& id : paramIds)
+    {
+        auto* p = state.getParameter (id);
+        const auto it = values.find (id);
+        const float stored = p->convertTo0to1 (it != values.end() ? it->second : p->convertFrom0to1 (p->getDefaultValue()));
+        if (std::abs (stored - p->getValue()) > 1.0e-4f)
+            return false;
+    }
+    return true;
+}
+
+juce::String BlockPresets::findMatch (const juce::String& preferred) const
+{
+    if (const auto it = cache.find (preferred); it != cache.end() && matches (it->second))
+        return preferred;
+    for (const auto& name : getAllNames())
+        if (matches (cache.at (name)))
+            return name;
+    return {};
+}
+
+} // namespace diesl
