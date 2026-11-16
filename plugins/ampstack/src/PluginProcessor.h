@@ -11,6 +11,7 @@
 #include "dsp/NamAmp.h"
 #include "dsp/BandShifter.h"
 #include "dsp/PitchShifter.h"
+#include "dsp/SpaceReverb.h"
 #include "dsp/SubOctave.h"
 #include "dsp/TimeEffects.h"
 
@@ -148,6 +149,18 @@ public:
     // The loaded IR's length, rate and response (filled on the loader thread shortly after loadImpulse).
     ImpulseInfo getImpulseInfo() const;
 
+    // --- Reverb spaces (Real space mode) --------------------------------------------------------------
+    // A space is an IR in the Spaces folder (SoundKit.h). Reading and shaping it to Size / Decay / Tone run on the
+    // loader thread, the convolution swaps it in with a short crossfade. Presets store it as a library reference
+    // ("@Spaces/<folder>|<file>") whenever it lies in the Spaces folder.
+    void loadSpace (const juce::File& file);
+    void clearSpace();
+    FileStatus getSpaceStatus() const;
+    // The space as it plays now: envelope for the picture, length and decay times (empty before one is loaded).
+    SpaceReverb::Shaped getSpaceShape() const;
+    // Blocks until the space is read and shaped and the convolution runs it; used by tests.
+    bool waitForSpace (int timeoutMs);
+
     // --- Metering ------------------------------------------------------------------------------
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
     // Peak going into the amp capture (after Input), for the Amp page's level meter.
@@ -217,6 +230,8 @@ private:
     juce::dsp::Convolution cab;
     StereoDelay delay;
     Reverb reverb;
+    SpaceReverb space;
+    int lastReverbMode = -1;
     Limiter limiter;
     double bpm = 120.0;
 
@@ -268,6 +283,26 @@ private:
     juce::CriticalSection refLock;
     juce::String modelRef, pedalRef, impulseRef;
     std::atomic<bool> impulseLoaded { false };
+
+    // Reverb space: the file as read (loader and message threads), what the convolution plays, and the settings
+    // it was shaped for (a change is picked up by the timer and shaped again).
+    struct SpaceSettings
+    {
+        float size = -1.0f, decay = -1.0f, tone = -1.0f;
+        double rate = 0.0;
+        bool operator== (const SpaceSettings&) const = default;
+    };
+    SpaceSettings currentSpaceSettings() const;
+    void shapeSpace (int generation);
+    mutable juce::CriticalSection spaceLock;
+    std::shared_ptr<const SpaceIr> spaceIr;
+    SpaceReverb::Shaped spaceShape;  // without its buffer, which went to the convolution
+    SpaceSettings shapedFor;
+    FileStatus spaceStatus;          // guarded by statusLock
+    juce::String spaceRef;           // guarded by refLock
+    std::atomic<bool> spaceLoaded { false };
+    std::atomic<int> spaceJobs { 0 }, spaceGeneration { 0 };
+    std::atomic<juce::uint32> spaceSwapAt { 0 }; // when the last shaped IR went to the convolution
 
     std::vector<float> tunerRing = std::vector<float> (tunerRingSize, 0.0f);
     std::atomic<int> tunerWrite { 0 };

@@ -7,6 +7,7 @@ set(AMPSTACK_SOURCES
   src/dsp/NamAmp.cpp
   src/dsp/BandShifter.cpp
   src/dsp/PitchShifter.cpp
+  src/dsp/SpaceReverb.cpp
   src/ui/ChainStrip.cpp
   src/ui/ModulePanel.cpp
   src/ui/LibraryPanel.cpp

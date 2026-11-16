@@ -58,6 +58,7 @@ private:
     bool dropProblem = false;
 
     int rowAt (int y) const;
+    int rowHeight() const;
     int nextMissing() const;
 };
 

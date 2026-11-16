@@ -27,7 +27,9 @@ A full guitar chain in one native plugin (VST3, LV2, standalone):
   trained at another sample rate are resampled. Optional loudness normalisation, so switching captures does not jump in volume.
 - **Pedal**: a second NAM slot for captured drive, fuzz or boost pedals in front of the amp.
 - **Delay**: stereo, free time or tempo sync (1/4, dotted 1/8, 1/8, triplet, 1/16), ping-pong, darker repeats.
-- **Reverb**: feedback delay network, room to hall, pre-delay and tone.
+- **Reverb**: feedback delay network, room to hall, pre-delay and tone. Or **Real space**: convolution with a measured
+  room, chamber, hall or cathedral from the [OpenAIR](https://www.york.ac.uk/physics-engineering-technology/research/communication-technologies/projects/open-acoustic-impulse-response-library/) library (CC BY 4.0, four curated
+  spaces in the Sound kit, or any stereo IR in `Music/AmpStack/Spaces`); Size stretches the space, Decay shortens it.
 - **Library browser**: watched folders for captures and IRs, search across names and folders, favourites,
   recently used. A click or an arrow key loads the file at once, so you can audition while playing.
   Prev/next arrows on the amp and cab blocks step through the library without opening anything.

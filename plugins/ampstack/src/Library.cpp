@@ -108,7 +108,7 @@ juce::File Library::resolve (const juce::String& reference, bool strict)
     const auto folder = reference.substring (1).upToFirstOccurrenceOf ("|", false, false);
     const auto keyword = reference.fromFirstOccurrenceOf ("|", false, false).trim().toLowerCase();
     const auto dir = dataDirectory().getChildFile (folder);
-    const auto pattern = folder.startsWith ("Cabs") ? extensionsFor (Kind::cab) : extensionsFor (Kind::amp);
+    const auto pattern = folder.startsWith ("Cabs") || folder.startsWith ("Spaces") ? extensionsFor (Kind::cab) : extensionsFor (Kind::amp);
 
     juce::Array<juce::File> all, matches;
     for (const auto& entry : juce::RangedDirectoryIterator (dir, true, pattern, juce::File::findFiles))

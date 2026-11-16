@@ -9,7 +9,13 @@ namespace ampstack
 
 namespace
 {
-    constexpr int rowHeight = 48, top = 128;
+    constexpr int top = 128;
+}
+
+// Rows shrink a little when the window holds more of them (the OpenAIR spaces came after the amps and cabs).
+int KitPanel::rowHeight() const
+{
+    return juce::jlimit (36, 48, (getHeight() - top - 96) / std::max (1, rows.size()));
 }
 
 KitPanel::KitPanel (AmpStackProcessor& p) : processor (p)
@@ -18,7 +24,14 @@ KitPanel::KitPanel (AmpStackProcessor& p) : processor (p)
     {
         auto* row = rows.add (new Row());
         row->item = &item;
-        row->download.setTooltip ("Opens the free download on tone3000.com. Sign in (free), press Download, then put the files into the folder.");
+        if (item.credit != nullptr)
+        {
+            row->download.setButtonText ("Download .wav");
+            row->download.setTooltip ("Downloads the stereo IR of this space from the OpenAIR library (University of York). "
+                                      "Free under CC BY 4.0, no sign-in: drag the .wav onto this row.");
+        }
+        else
+            row->download.setTooltip ("Opens the free download on tone3000.com. Sign in (free), press Download, then put the files into the folder.");
         row->download.onClick = [url = juce::String (item.url)] { juce::URL (url).launchInDefaultBrowser(); };
         row->folder.setTooltip ("Opens the folder where these files belong. A downloaded .zip can go in as it is.");
         row->folder.onClick = [folder = juce::String (item.folder)] {
@@ -55,7 +68,7 @@ KitPanel::KitPanel (AmpStackProcessor& p) : processor (p)
 bool KitPanel::isComplete() const
 {
     for (const auto& item : soundKit())
-        if (kitFiles (item).isEmpty())
+        if (! item.optional && kitFiles (item).isEmpty())
             return false;
     return true;
 }
@@ -155,14 +168,14 @@ void KitPanel::check (Row& row)
 
 int KitPanel::rowAt (int y) const
 {
-    const int i = (y - top) / rowHeight;
+    const int i = (y - top) / rowHeight();
     return y >= top && i < rows.size() ? i : -1;
 }
 
 int KitPanel::nextMissing() const
 {
     for (int i = 0; i < rows.size(); ++i)
-        if (rows[i]->state == Row::State::missing)
+        if (rows[i]->state == Row::State::missing && ! rows[i]->item->optional)
             return i;
     return -1;
 }
@@ -269,15 +282,20 @@ void KitPanel::paint (juce::Graphics& g)
     g.setFont (DieslLookAndFeel::font (24.0f, true));
     g.drawText ("Sound kit", area.removeFromTop (32), juce::Justification::centredLeft);
 
-    int ready = 0;
+    int ready = 0, required = 0;
     for (auto* row : rows)
-        ready += row->state == Row::State::ok ? 1 : 0;
+        if (! row->item->optional)
+        {
+            ++required;
+            ready += row->state == Row::State::ok ? 1 : 0;
+        }
     g.setFont (DieslLookAndFeel::font (14.5f));
     g.setColour (palette::textDim);
     const int next = nextMissing();
-    const juce::String steps = ready == rows.size()
-        ? "All set. Every factory preset has its amp and cabinet - pick one and play."
-        : "The factory presets use these free amps and cabinets (" + juce::String (ready) + " of " + juce::String (rows.size())
+    const juce::String steps = ready == required
+        ? "All set. Every factory preset has its amp and cabinet - pick one and play.\n"
+          "Optional: the spaces at the bottom are real rooms for the Reverb's Real space mode (OpenAIR, CC BY 4.0)."
+        : "The factory presets use these free amps and cabinets (" + juce::String (ready) + " of " + juce::String (required)
               + " in place)" + (next >= 0 ? ". Next: " + juce::String (rows[next]->item->title) : juce::String()) + ".\n"
               "1. Download page: sign in on TONE3000 (free) and press Download.   2. Drag the zip or files onto the row "
               "(or Open folder and put them in).   3. The mark turns green by itself.";
@@ -292,14 +310,14 @@ void KitPanel::paint (juce::Graphics& g)
     {
         g.setFont (DieslLookAndFeel::font (13.0f));
         g.setColour (dropProblem ? palette::off : palette::on);
-        g.drawFittedText (dropMessage, juce::Rectangle<int> (40, top + rows.size() * rowHeight + 4, getWidth() - 80, 36),
+        g.drawFittedText (dropMessage, juce::Rectangle<int> (40, top + rows.size() * rowHeight() + 4, getWidth() - 80, 36),
                           juce::Justification::topLeft, 2);
     }
 
     for (int i = 0; i < rows.size(); ++i)
     {
         const auto* row = rows[i];
-        auto line = juce::Rectangle<int> (40, top + i * rowHeight, getWidth() - 80, rowHeight - 6);
+        auto line = juce::Rectangle<int> (40, top + i * rowHeight(), getWidth() - 80, rowHeight() - 6);
         g.setColour (palette::panel);
         g.fillRoundedRectangle (line.toFloat(), 8.0f);
         // The row a drag would drop into, or else the next item to get.
@@ -310,7 +328,7 @@ void KitPanel::paint (juce::Graphics& g)
         }
 
         const bool ok = row->state == Row::State::ok || row->state == Row::State::unchecked;
-        auto mark = line.removeFromLeft (44).toFloat().withSizeKeepingCentre (22.0f, 22.0f);
+        auto mark = line.removeFromLeft (44).toFloat().withSizeKeepingCentre (20.0f, 20.0f);
         juce::Path tick;
         if (ok)
         {
@@ -326,7 +344,8 @@ void KitPanel::paint (juce::Graphics& g)
             tick.lineTo (mark.getX() + 5.0f, mark.getBottom() - 5.0f);
         }
         const auto colour = row->state == Row::State::ok ? palette::on
-                            : (row->state == Row::State::unchecked ? palette::accent : palette::off);
+                            : (row->state == Row::State::unchecked || (row->item->optional && row->state == Row::State::missing)
+                                   ? palette::accent : palette::off);
         g.setColour (colour.withAlpha (0.18f));
         g.fillEllipse (mark.expanded (4.0f));
         g.setColour (colour);
@@ -335,12 +354,22 @@ void KitPanel::paint (juce::Graphics& g)
         line.removeFromRight (420);
         auto textArea = line.reduced (4, 4);
         g.setColour (palette::text);
-        g.setFont (DieslLookAndFeel::font (15.0f, true));
-        g.drawFittedText (row->item->title, textArea.removeFromTop (textArea.getHeight() / 2), juce::Justification::bottomLeft, 1);
+        const auto titleFont = DieslLookAndFeel::font (15.0f, true);
+        g.setFont (titleFont);
+        auto titleArea = textArea.removeFromTop (textArea.getHeight() / 2);
+        g.drawFittedText (row->item->title, titleArea, juce::Justification::bottomLeft, 1);
+        if (row->item->credit != nullptr)
+        {
+            // CC BY: the authors go with the space wherever it is offered.
+            titleArea.removeFromLeft (juce::roundToInt (juce::GlyphArrangement::getStringWidth (titleFont, row->item->title)) + 12);
+            g.setColour (palette::textDim);
+            g.setFont (DieslLookAndFeel::font (12.0f));
+            g.drawFittedText (row->item->credit, titleArea, juce::Justification::bottomLeft, 1, 0.8f);
+        }
         g.setColour (palette::textDim);
         g.setFont (DieslLookAndFeel::font (12.5f));
         const auto detail = row->state == Row::State::missing
-                                ? juce::String (row->item->usedFor) + "   |   put it into " + row->item->folder
+                                ? juce::String (row->item->optional ? "optional, " : "") + row->item->usedFor + "   |   put it into " + row->item->folder
                                 : row->result.isNotEmpty() ? row->result
                                                            : juce::String (row->files) + " files in " + row->item->folder;
         g.setColour (row->state == Row::State::problem ? palette::off : palette::textDim);
@@ -352,8 +381,8 @@ void KitPanel::resized()
 {
     for (int i = 0; i < rows.size(); ++i)
     {
-        auto line = juce::Rectangle<int> (40, top + i * rowHeight, getWidth() - 80, rowHeight - 6);
-        auto buttons = line.removeFromRight (420).reduced (6, 8);
+        auto line = juce::Rectangle<int> (40, top + i * rowHeight(), getWidth() - 80, rowHeight() - 6);
+        auto buttons = line.removeFromRight (420).reduced (6, rowHeight() > 40 ? 8 : 5);
         rows[i]->check.setBounds (buttons.removeFromRight (110));
         buttons.removeFromRight (8);
         rows[i]->folder.setBounds (buttons.removeFromRight (130));
