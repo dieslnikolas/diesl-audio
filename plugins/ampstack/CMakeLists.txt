@@ -14,10 +14,14 @@ set(AMPSTACK_SOURCES
   src/ui/KitPanel.cpp
   ${DIESL_SHARED_SOURCES})
 
-# The changelog is compiled in for the "What's new" window.
-file(READ "${CMAKE_SOURCE_DIR}/CHANGELOG.md" AMPSTACK_CHANGELOG)
+# The changelog is compiled in for the "What's new" window. Written as a byte array, because MSVC caps a
+# string literal at about 16 KB.
+file(READ "${CMAKE_SOURCE_DIR}/CHANGELOG.md" AMPSTACK_CHANGELOG HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," AMPSTACK_CHANGELOG "${AMPSTACK_CHANGELOG}")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/ChangelogData.h"
-  "#pragma once\ninline const char* ampstackChangelog() { return R\"CHANGELOG(${AMPSTACK_CHANGELOG})CHANGELOG\"; }\n")
+  "#pragma once\ninline const char* ampstackChangelog()\n{\n"
+  "    static const unsigned char data[] = { ${AMPSTACK_CHANGELOG} 0 };\n"
+  "    return reinterpret_cast<const char*> (data);\n}\n")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/CHANGELOG.md")
 
 set(AMPSTACK_DEFINITIONS AMPSTACK_VERSION="${PROJECT_VERSION}" ${DIESL_COMMON_DEFINITIONS})
@@ -31,7 +35,7 @@ juce_add_plugin(AmpStack
   BUNDLE_ID "cz.dieslnikolas.ampstack"
   PLUGIN_MANUFACTURER_CODE Dsla
   PLUGIN_CODE Amps
-  FORMATS VST3 LV2 Standalone
+  FORMATS ${DIESL_PLUGIN_FORMATS}
   LV2URI "https://music.dieslnikolas.cz/plugins/ampstack"
   IS_SYNTH FALSE
   NEEDS_MIDI_INPUT FALSE
@@ -44,7 +48,7 @@ juce_add_plugin(AmpStack
 target_sources(AmpStack PRIVATE ${AMPSTACK_SOURCES})
 target_include_directories(AmpStack PRIVATE src "${CMAKE_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(AmpStack PUBLIC ${AMPSTACK_DEFINITIONS} JUCE_MODAL_LOOPS_PERMITTED=0)
-target_compile_options(AmpStack PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS})
+target_compile_options(AmpStack PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS} ${DIESL_MSVC_FLAGS})
 target_link_libraries(AmpStack
   PRIVATE ${AMPSTACK_JUCE_MODULES} nam_headers
   PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
@@ -52,7 +56,7 @@ target_link_libraries(AmpStack
 # NAM's model architectures register themselves from static initialisers. JUCE puts the plugin code into
 # a static library, from which the linker would drop those objects, so the NAM objects go straight into
 # every format binary.
-foreach(format VST3 LV2 Standalone)
+foreach(format IN LISTS DIESL_PLUGIN_FORMATS)
   target_sources(AmpStack_${format} PRIVATE $<TARGET_OBJECTS:nam_core>)
 endforeach()
 
@@ -69,7 +73,7 @@ if(DIESL_BUILD_TESTS)
     AMPSTACK_BUILT_VST3="${CMAKE_CURRENT_BINARY_DIR}/AmpStack_artefacts/$<CONFIG>/VST3/AmpStack.vst3"
     DIESL_MODULES_BUILD_DIR="${CMAKE_BINARY_DIR}/plugins/modules"
     DIESL_BUILD_CONFIG="$<CONFIG>")
-  target_compile_options(AmpStackTests PRIVATE ${DIESL_ARCH_FLAGS})
+  target_compile_options(AmpStackTests PRIVATE ${DIESL_ARCH_FLAGS} ${DIESL_MSVC_FLAGS})
   target_sources(AmpStackTests PRIVATE $<TARGET_OBJECTS:nam_core>)
   add_dependencies(AmpStackTests AmpStack_VST3 DieslGate_VST3 DieslComp_VST3 DieslEQ_VST3)
   target_link_libraries(AmpStackTests

@@ -2,6 +2,11 @@
 
 ## 2026-11-16
 
+- Builds for Windows and macOS: a GitHub Actions workflow builds all four plugins on Linux, Windows (MSVC) and
+  macOS (universal arm64 + x86_64) as VST3, LV2, standalone and AU (macOS), runs the tests and pluginval, and
+  uploads a zip per OS. Run it by hand or push a `v*` tag (that also drafts a release); see README > Builds.
+- The CMake build is portable now: AU only on macOS, MSVC gets `/utf-8 /bigobj`, macOS targets 11.0, and the
+  changelog for "What's new" is compiled in as bytes (MSVC refuses string literals over 16 KB).
 - Latency in the header (LAT x ms, third line under CPU / RAM); hovering it lists what it is made of: a
   resampled capture, Pitch Shift's settle time, the host buffer. Low latency mode (menu > Settings, global, not in
   presets) runs captures at the host rate without the resampler: 0 ms from AmpStack, the tone shifts a little

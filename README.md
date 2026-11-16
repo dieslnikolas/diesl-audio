@@ -121,6 +121,23 @@ with checks that the Diesl plugins' parameters are exactly AmpStack's and that t
 
 All four plugins pass [pluginval](https://github.com/Tracktion/pluginval) at strictness level 8.
 
+## Builds
+
+`.github/workflows/build.yml` builds every plugin on Linux, Windows (MSVC) and macOS (universal arm64 + x86_64):
+VST3, LV2 and standalone everywhere, AU on macOS. Each run also runs the test suite and pluginval (VST3,
+strictness 8). It does not run on every push (private repo, macOS minutes count ten times):
+
+- **By hand**: Actions > Build > Run workflow, or `gh workflow run build.yml --ref <branch>`.
+- **On a tag**: `git tag v0.3.0 && git push origin v0.3.0` also creates a draft GitHub release with the zips.
+
+Each run uploads one zip per OS (`DieslAudio-<ref>-Linux.zip`, `-Windows.zip`, `-macOS.zip`) with `VST3/`,
+`LV2/`, `AU/` (macOS) and `Standalone/` inside: the run's page under Artifacts, or `gh run download <run-id>`.
+The macOS builds are not signed or notarised yet, so macOS asks before opening them
+(`xattr -dr com.apple.quarantine <bundle>` clears that).
+
+A local macOS universal build: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+"-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"`.
+
 ## Licensing
 
 Not decided yet. JUCE 8 is available under AGPLv3 (or a commercial licence), so a public release of these
