@@ -2,6 +2,17 @@
 
 ## 2026-11-16
 
+- Sound kit: the factory presets are now amp-head captures (no cabinet inside) plus separate cabinet IRs, all
+  free on TONE3000: Fender Twin '75, Vox AC30S1 pack, Marshall JCM800 2203, EVH 5150 III pack; Fender Bassman
+  2x12, Marshall 4x12 Greenback and Mesa 4x12 V30 cabinets. Menu > Sound kit lists them with a tick per item,
+  opens the download page and the folder they belong in, unpacks zips and turns green by itself; it opens at
+  start while something is missing.
+- Presets point at library files by reference ("@Amps/Vox AC30|historic chime") instead of absolute paths,
+  so they work on any machine; projects keep the reference, so a kit downloaded later is picked up.
+- A test checks that every factory preset points into the sound kit, and where the kit is downloaded, that
+  each reference hits a concrete file (a specific IR, not a fallback).
+- New factory presets Acoustic - Natural, Bass - DI and Bass - From Guitar; the Nikous user presets are gone.
+- Delay defaults to tempo sync, 1/4 dotted (new division). A new instance shows "- no preset -" in the host.
 - Gate and Compressor pages show a live graph like a studio compressor: the last seconds of input, output
   and gain reduction scrolling by with the threshold, plus the transfer curve with a dot where you are now.
 - Gate has an Attack knob (fast keeps the pick, slow swells in).

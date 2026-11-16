@@ -89,8 +89,9 @@ enum class Module { gate, comp, pitch, pedal, amp, cab, eq, doubler, delay, reve
 inline constexpr int numModules = 11;
 
 // Tempo-synced delay divisions, in quarter notes.
-inline constexpr float delayDivisions[] = { 1.0f, 0.75f, 0.5f, 1.0f / 3.0f, 0.25f };
-inline const juce::StringArray delayDivisionNames { "1/4", "1/8 dotted", "1/8", "1/8 triplet", "1/16" };
+// New entries go at the end: presets store the index.
+inline constexpr float delayDivisions[] = { 1.0f, 0.75f, 0.5f, 1.0f / 3.0f, 0.25f, 1.5f };
+inline const juce::StringArray delayDivisionNames { "1/4", "1/8 dotted", "1/8", "1/8 triplet", "1/16", "1/4 dotted" };
 
 struct ModuleInfo
 {

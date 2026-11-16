@@ -4,7 +4,7 @@ namespace ampstack
 {
 
 AmpStackEditor::AmpStackEditor (AmpStackProcessor& p)
-    : juce::AudioProcessorEditor (p), processor (p), header (p), chain (p), modulePanel (p), libraryPanel (p), tuner (p)
+    : juce::AudioProcessorEditor (p), processor (p), header (p), chain (p), modulePanel (p), libraryPanel (p), tuner (p), kit (p)
 {
     setLookAndFeel (&lookAndFeel);
     juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
@@ -20,6 +20,9 @@ AmpStackEditor::AmpStackEditor (AmpStackProcessor& p)
     header.onLibraryToggled = [this] { setLibraryOpen (processor.getLibrary().getSetting ("library_open", true), true); };
     libraryOpen = processor.getLibrary().getSetting ("library_open", true);
     addChildComponent (tuner);
+    addChildComponent (kit);
+    kit.onClose = [this] { kit.setOpen (false); };
+    header.onOpenKit = [this] { kit.setOpen (true); };
     header.tunerButton.onClick = [this] { setTunerOpen (header.tunerButton.getToggleState()); };
     tuner.onClose = [this] { setTunerOpen (false); };
 
@@ -38,6 +41,10 @@ AmpStackEditor::AmpStackEditor (AmpStackProcessor& p)
     setWantsKeyboardFocus (true);
 
     selectModule ((Module) processor.selectedModule);
+
+    // First run (or anything still missing): show where to get the amps and cabinets.
+    if (! kit.isComplete() && processor.getLibrary().getSetting ("kit_at_start", true))
+        kit.setOpen (true);
 }
 
 void AmpStackEditor::setLibraryOpen (bool open, bool animate)
@@ -107,7 +114,7 @@ void AmpStackEditor::resized()
     // Lay out at the base size and scale, so the design stays pixel-identical at any window size.
     const float scale = (float) getWidth() / baseWidth;
     const auto t = juce::AffineTransform::scale (scale);
-    for (auto* c : std::initializer_list<juce::Component*> { &header, &chain, &modulePanel, &libraryPanel, &tuner, &libraryToggle })
+    for (auto* c : std::initializer_list<juce::Component*> { &header, &chain, &modulePanel, &libraryPanel, &tuner, &kit, &libraryToggle })
         c->setTransform (t);
     layoutPanels (false);
 }
@@ -117,6 +124,7 @@ void AmpStackEditor::layoutPanels (bool animate)
     auto r = juce::Rectangle<int> (baseWidth, baseHeight);
     header.setBounds (r.removeFromTop (72));
     tuner.setBounds (r.reduced (16, 8).withTrimmedBottom (8));
+    kit.setBounds (r.reduced (16, 8).withTrimmedBottom (8));
     chain.setBounds (r.removeFromTop (110));
     r = r.reduced (16, 0).withTrimmedBottom (16);
     r.removeFromTop (8);

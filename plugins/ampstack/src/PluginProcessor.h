@@ -84,8 +84,13 @@ public:
     {
         return kind == Library::Kind::amp ? getModelStatus() : (kind == Library::Kind::pedal ? getPedalStatus() : getImpulseStatus());
     }
+    // A file picked by hand replaces whatever reference the preset had for that slot.
     void loadFile (Library::Kind kind, const juce::File& file)
     {
+        {
+            const juce::ScopedLock sl (refLock);
+            (kind == Library::Kind::amp ? modelRef : (kind == Library::Kind::pedal ? pedalRef : impulseRef)) = {};
+        }
         kind == Library::Kind::amp ? loadModel (file) : (kind == Library::Kind::pedal ? loadPedal (file) : loadImpulse (file));
     }
     // Fires (asynchronously, on the message thread) whenever model or IR status changes.
@@ -161,6 +166,9 @@ private:
 
     mutable juce::CriticalSection statusLock;
     FileStatus impulseStatus;
+    // Library references ("@Amps/...|keyword") the current files came from, empty for files picked by hand.
+    juce::CriticalSection refLock;
+    juce::String modelRef, pedalRef, impulseRef;
     std::atomic<bool> impulseLoaded { false };
 
     std::vector<float> tunerRing = std::vector<float> (tunerRingSize, 0.0f);
@@ -174,6 +182,7 @@ private:
     juce::AudioProcessLoadMeasurer loadMeasurer;
     std::vector<float> presetSnapshot;
     juce::StringArray programNames;
+    static constexpr const char* noPresetName = "- no preset -";
 
     juce::ThreadPool loader { juce::ThreadPoolOptions {}.withThreadName ("AmpStack loader").withNumberOfThreads (1) };
 

@@ -97,6 +97,53 @@ void Library::writeList (const juce::String& k, const juce::StringArray& list)
     props->saveIfNeeded();
 }
 
+juce::File Library::resolve (const juce::String& reference, bool strict)
+{
+    if (! isReference (reference))
+        return reference.isEmpty() ? juce::File() : juce::File (reference);
+
+    const auto folder = reference.substring (1).upToFirstOccurrenceOf ("|", false, false);
+    const auto keyword = reference.fromFirstOccurrenceOf ("|", false, false).trim().toLowerCase();
+    const auto dir = dataDirectory().getChildFile (folder);
+    const auto pattern = folder.startsWith ("Cabs") ? extensionsFor (Kind::cab) : extensionsFor (Kind::amp);
+
+    juce::Array<juce::File> all, matches;
+    for (const auto& entry : juce::RangedDirectoryIterator (dir, true, pattern, juce::File::findFiles))
+    {
+        all.add (entry.getFile());
+        if (keyword.isEmpty() || entry.getFile().getFileNameWithoutExtension().toLowerCase().contains (keyword))
+            matches.add (entry.getFile());
+    }
+    if (matches.isEmpty() && ! strict)
+        matches = all;
+    if (matches.isEmpty())
+        return {};
+
+    std::sort (matches.begin(), matches.end(), [] (const juce::File& a, const juce::File& b) {
+        auto score = [] (const juce::File& f) {
+            const auto n = f.getFileName().toLowerCase();
+            return (n.contains ("full") ? 0 : 1) + (n.contains ("lite") ? 2 : 0);
+        };
+        const int sa = score (a), sb = score (b);
+        return sa != sb ? sa < sb : a.getFullPathName().compareNatural (b.getFullPathName()) < 0;
+    });
+    return matches.getFirst();
+}
+
+void Library::unpackZips (const juce::File& folder)
+{
+    for (const auto& entry : juce::RangedDirectoryIterator (folder, true, "*.zip", juce::File::findFiles))
+    {
+        const auto zip = entry.getFile();
+        const auto target = zip.getSiblingFile (zip.getFileNameWithoutExtension());
+        if (target.exists())
+            continue;
+        juce::ZipFile archive (zip);
+        if (archive.getNumEntries() > 0)
+            archive.uncompressTo (target, false);
+    }
+}
+
 juce::StringArray Library::getFolders (Kind kind) const
 {
     auto list = readList (key (kind, "folders"));
@@ -130,6 +177,7 @@ void Library::rescan (Kind kind)
     for (const auto& root : getFolders (kind))
     {
         const juce::File rootDir (root);
+        unpackZips (rootDir);
         for (const auto& entry : juce::RangedDirectoryIterator (rootDir, true, extensionsFor (kind), juce::File::findFiles))
         {
             const auto& f = entry.getFile();

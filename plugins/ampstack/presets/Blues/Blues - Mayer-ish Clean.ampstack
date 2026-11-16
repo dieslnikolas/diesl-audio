@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AmpStack model="/home/nikolas/Music/AmpStack/Amps/Fender '65 Twin Reverb Reissue - 2x12 Combo/Fender 65' Twin Reverb_2x12_CLEAN_SM57.nam" impulse="">
+<AmpStack model="@Amps/Fender Twin Reverb|" impulse="@Cabs/Fender Bassman 2x12|sm57 - cap edge">
   <PARAM id="amp_input" value="2.0"/>
   <PARAM id="amp_normalise" value="1.0"/>
   <PARAM id="amp_on" value="1.0"/>
@@ -10,7 +10,7 @@
   <PARAM id="bass_on" value="0.0"/>
   <PARAM id="bass_tone" value="400.0"/>
   <PARAM id="cab_level" value="0.0"/>
-  <PARAM id="cab_on" value="0.0"/>
+  <PARAM id="cab_on" value="1.0"/>
   <PARAM id="comp_attack" value="12.0"/>
   <PARAM id="comp_makeup" value="5.0"/>
   <PARAM id="comp_on" value="1.0"/>
@@ -22,7 +22,7 @@
   <PARAM id="dbl_on" value="0.0"/>
   <PARAM id="dbl_spread" value="16.0"/>
   <PARAM id="dbl_width" value="1.0"/>
-  <PARAM id="dly_division" value="1.0"/>
+  <PARAM id="dly_division" value="5.0"/>
   <PARAM id="dly_feedback" value="0.1"/>
   <PARAM id="dly_mix" value="0.18"/>
   <PARAM id="dly_on" value="1.0"/>
@@ -50,7 +50,7 @@
   <PARAM id="oct_down" value="0.7"/>
   <PARAM id="oct_dry" value="1.0"/>
   <PARAM id="oct_up" value="0.0"/>
-  <PARAM id="out_gain" value="-2.4"/>
+  <PARAM id="out_gain" value="0.0"/>
   <PARAM id="pedal_input" value="0.0"/>
   <PARAM id="pedal_on" value="0.0"/>
   <PARAM id="pedal_output" value="0.0"/>

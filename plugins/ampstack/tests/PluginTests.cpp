@@ -2,6 +2,7 @@
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
+#include "SoundKit.h"
 #include "dsp/Filters.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -314,11 +315,12 @@ TEST ("presets: every shipped genre preset loads its model and plays")
         CHECK (xml != nullptr);
         if (xml == nullptr)
             continue;
-        const juce::File model (xml->getStringAttribute ("model"));
+        const auto model = Library::resolve (xml->getStringAttribute ("model"));
         const bool usesAmp = xml->getStringAttribute ("model").isNotEmpty();
-        if (usesAmp && ! model.existsAsFile())
+        const bool usesCab = xml->getStringAttribute ("impulse").isNotEmpty();
+        if ((usesAmp && ! model.existsAsFile()) || (usesCab && ! Library::resolve (xml->getStringAttribute ("impulse")).existsAsFile()))
         {
-            INFO ("skipped (model not on this machine): " << f.getFileName());
+            INFO ("skipped (sound kit not downloaded here): " << f.getFileName());
             continue;
         }
         AmpStackProcessor p;
@@ -347,6 +349,68 @@ TEST ("presets: every shipped genre preset loads its model and plays")
         CHECK_GT (level, -40.0);
         CHECK_LT (peak, -0.5); // no clipping on a normal take
     }
+}
+
+TEST ("presets: every factory preset points into the sound kit, at a concrete file once it is downloaded")
+{
+    juce::StringArray kitFolders;
+    for (const auto& item : soundKit())
+        kitFolders.add (item.folder);
+
+    const auto dir = juce::File (AMPSTACK_SOURCE_DIR).getChildFile ("presets");
+    int checked = 0, resolved = 0;
+    for (const auto& f : dir.findChildFiles (juce::File::findFiles, true, "*.ampstack"))
+    {
+        auto xml = juce::XmlDocument::parse (f);
+        CHECK (xml != nullptr);
+        if (xml == nullptr)
+            continue;
+        for (auto attr : { "model", "pedal", "impulse" })
+        {
+            const auto ref = xml->getStringAttribute (attr);
+            if (ref.isEmpty())
+                continue;
+            ++checked;
+            // No absolute paths in shipped presets: they must work on any machine.
+            const bool isRef = Library::isReference (ref);
+            if (! isRef)
+                INFO (f.getFileName() << ": " << attr << " is not a library reference: " << ref);
+            CHECK (isRef);
+            const auto folder = ref.substring (1).upToFirstOccurrenceOf ("|", false, false);
+            const bool known = kitFolders.contains (folder);
+            if (! known)
+                INFO (f.getFileName() << ": " << folder << " is not a sound kit folder");
+            CHECK (known);
+
+            // Where the kit is downloaded, the keyword must hit a real file (no silent fallback).
+            const auto kitDir = Library::dataDirectory().getChildFile (folder);
+            if (juce::File (kitDir).findChildFiles (juce::File::findFiles, true, "*.nam;*.wav").isEmpty())
+                continue;
+            const auto file = Library::resolve (ref, true);
+            if (! file.existsAsFile())
+                INFO (f.getFileName() << ": " << ref << " matches no file in " << kitDir.getFullPathName());
+            CHECK (file.existsAsFile());
+            resolved += file.existsAsFile() ? 1 : 0;
+        }
+    }
+    INFO (checked << " references checked, " << resolved << " resolved to downloaded files");
+    CHECK_GT (checked, 30);
+}
+
+TEST ("state: a missing sound-kit file is reported and its reference survives saving")
+{
+    AmpStackProcessor p;
+    p.prepareToPlay (sr, 256);
+    auto xml = juce::XmlDocument::parse ("<AmpStack model=\"@Amps/Not Downloaded|red\" impulse=\"@Cabs/Nothing|sm57\"/>");
+    p.applyStateXml (*xml, true);
+    CHECK (p.getModelStatus().state == AmpStackProcessor::LoadState::failed);
+    const bool mentionsKit = p.getModelStatus().message.contains ("Sound kit");
+    CHECK (mentionsKit);
+    CHECK (p.getImpulseStatus().state == AmpStackProcessor::LoadState::failed);
+
+    auto saved = p.createStateXml (true);
+    CHECK (saved->getStringAttribute ("model") == "@Amps/Not Downloaded|red");
+    CHECK (saved->getStringAttribute ("impulse") == "@Cabs/Nothing|sm57");
 }
 
 TEST ("library: scans folders, favourites, recent, stepping")

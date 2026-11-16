@@ -55,6 +55,18 @@ public:
         sendChangeMessage();
     }
 
+    // Presets point at library files by reference, not by absolute path, so they work on every machine:
+    //   "@Amps/Marshall JCM800|no cab"  = the file under that library folder whose name contains the keyword
+    // (case-insensitive; with several matches an "A2-Full" / "full" variant wins). Absolute paths still work.
+    // Returns an empty File when nothing matches.
+    // strict = false: when no name matches the keyword, take the folder's first file rather than nothing,
+    // so a preset still plays after a pack renamed its files.
+    static juce::File resolve (const juce::String& reference, bool strict = false);
+    static bool isReference (const juce::String& s) { return s.startsWith ("@"); }
+
+    // Unpacks .zip downloads found in the library folders (next to the zip, once).
+    static void unpackZips (const juce::File& folder);
+
     static juce::String extensionsFor (Kind kind) { return kind == Kind::cab ? "*.wav;*.aif;*.aiff;*.flac" : "*.nam"; }
 
 private:

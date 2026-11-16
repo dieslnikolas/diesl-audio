@@ -6,6 +6,7 @@
 #include "ui/LibraryPanel.h"
 #include "ui/LookAndFeel.h"
 #include "ui/ModulePanel.h"
+#include "ui/KitPanel.h"
 #include "ui/TunerPanel.h"
 
 namespace ampstack
@@ -36,6 +37,7 @@ private:
     ModulePanel modulePanel;
     LibraryPanel libraryPanel;
     TunerPanel tuner;
+    KitPanel kit;
     // Only shown while the library is hidden: a small tab on the panel corner that brings it back.
     IconButton libraryToggle { "Show the library: amps, pedals, cabs (L)", icons::chevron (false) };
     bool libraryOpen = true;

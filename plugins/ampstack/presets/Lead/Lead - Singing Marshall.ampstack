@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AmpStack model="/home/nikolas/Music/AmpStack/Amps/Marshall JCM800 2203 - 4x12 Marshall/JCM800 2203_4x12 Marshall_LEAD_SM57.nam" impulse="">
-  <PARAM id="amp_input" value="0.0"/>
+<AmpStack model="@Amps/Marshall JCM800|" impulse="@Cabs/Marshall 4x12 Greenback|sm57 1.75in">
+  <PARAM id="amp_input" value="2.0"/>
   <PARAM id="amp_normalise" value="1.0"/>
   <PARAM id="amp_on" value="1.0"/>
   <PARAM id="amp_output" value="0.0"/>
@@ -10,7 +10,7 @@
   <PARAM id="bass_on" value="0.0"/>
   <PARAM id="bass_tone" value="400.0"/>
   <PARAM id="cab_level" value="0.0"/>
-  <PARAM id="cab_on" value="0.0"/>
+  <PARAM id="cab_on" value="1.0"/>
   <PARAM id="comp_attack" value="20.0"/>
   <PARAM id="comp_makeup" value="3.0"/>
   <PARAM id="comp_on" value="1.0"/>
@@ -50,7 +50,7 @@
   <PARAM id="oct_down" value="0.7"/>
   <PARAM id="oct_dry" value="1.0"/>
   <PARAM id="oct_up" value="0.0"/>
-  <PARAM id="out_gain" value="-2.1"/>
+  <PARAM id="out_gain" value="0.0"/>
   <PARAM id="pedal_input" value="0.0"/>
   <PARAM id="pedal_on" value="0.0"/>
   <PARAM id="pedal_output" value="0.0"/>

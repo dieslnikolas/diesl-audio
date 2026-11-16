@@ -279,6 +279,8 @@ void HeaderBar::showMainMenu()
     menu.addSubMenu ("Presets", presetsMenu);
     menu.addSubMenu ("Settings", settings);
     menu.addSeparator();
+    menu.addItem (40, "Sound kit: get the amps and cabinets for the presets...");
+    menu.addSeparator();
     juce::PopupMenu links;
     links.addItem (30, "Get more amp and pedal captures (TONE3000)");
     links.addItem (31, "Open the AmpStack library folder");
@@ -306,6 +308,7 @@ void HeaderBar::showMainMenu()
                 if (onLibraryToggled)
                     onLibraryToggled();
                 break;
+            case 40: if (onOpenKit) onOpenKit(); break;
             case 30: juce::URL ("https://www.tone3000.com").launchInDefaultBrowser(); break;
             case 31: Library::dataDirectory().startAsProcess(); break;
             case 32: juce::URL ("https://github.com/dieslnikolas/diesl-audio").launchInDefaultBrowser(); break;

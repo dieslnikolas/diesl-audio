@@ -13,7 +13,7 @@ DEFAULTS = {
     "comp_on": 0, "comp_threshold": -24, "comp_ratio": 4, "comp_attack": 8, "comp_release": 120, "comp_makeup": 6,
     "pitch_on": 0, "pitch_mode": 0, "oct_down": 0.7, "oct_up": 0, "oct_dry": 1, "shift_semitones": -2, "shift_mix": 1,
     "pedal_on": 0, "pedal_input": 0, "pedal_output": 0,
-    "dly_on": 0, "dly_time": 380, "dly_sync": 0, "dly_division": 1, "dly_feedback": 0.3, "dly_mix": 0.25,
+    "dly_on": 0, "dly_time": 380, "dly_sync": 1, "dly_division": 5, "dly_feedback": 0.3, "dly_mix": 0.25,
     "dly_tone": 4000, "dly_pingpong": 0,
     "rev_on": 0, "rev_size": 0.4, "rev_decay": 1.5, "rev_predelay": 15, "rev_tone": 6000, "rev_mix": 0.2,
     "amp_on": 1, "amp_input": 0, "amp_output": 0, "amp_normalise": 1,
@@ -24,10 +24,29 @@ DEFAULTS = {
     "bass_on": 0, "bass_level": -6, "bass_tone": 400, "bass_drive": 0.3, "guitar_level": 0,
 }
 
-lib = pathlib.Path(os.environ.get("AMPSTACK_HOME", pathlib.Path.home() / "Music" / "AmpStack")) / "Amps"
-def jcm(ch): return lib / "Marshall JCM800 2203 - 4x12 Marshall" / f"JCM800 2203_4x12 Marshall_{ch}_SM57.nam"
-def evh(ch, ts9=False): return lib / "EVH 5150III 6L6 50W + Mesa Rectifier 4x12 V30" / f"EVH 5150III 6L6 50W {ch}{' + TS9' if ts9 else ''} + Mesa Rectifier 4x12 V30.nam"
-def twin(ch): return lib / "Fender '65 Twin Reverb Reissue - 2x12 Combo" / f"Fender 65' Twin Reverb_2x12_{ch}_SM57.nam"
+# The factory presets are built on the free sound kit (see src/SoundKit.h): amp-head captures without a
+# cabinet plus cabinet IRs, both referenced inside the library as "@<folder>|<keyword in the file name>".
+# The old channel names map onto the kit: the JCM800 capture is one high-gain setting, so the lower
+# "channels" are that capture with less input gain; the cleaner British sounds come from the AC30 pack.
+TWIN, AC30, JCM, EVH = "@Amps/Fender Twin Reverb|", "@Amps/Vox AC30|", "@Amps/Marshall JCM800|", "@Amps/EVH 5150 III|"
+BASSMAN = "@Cabs/Fender Bassman 2x12|sm57 - cap edge"
+GREENBACK = "@Cabs/Marshall 4x12 Greenback|sm57 1.75in"
+V30 = "@Cabs/Mesa 4x12 V30|v30 sm57 1"
+
+def jcm(ch):
+    if ch == "CLEAN":
+        return (AC30 + "historic chime", GREENBACK, {})
+    if ch == "EDGE":
+        return (AC30 + "edge of breakup", GREENBACK, {})
+    gain = {"CRUNCH": -6, "HOT": -2, "LEAD": 2, "HI GAIN": 4}[ch]
+    return (JCM, GREENBACK, {"amp_input": gain})
+
+def evh(ch, ts9=False):
+    flavour = "mid forward" if ts9 else "balanced"
+    return (EVH + f"{ch.lower()} {flavour}", V30, {})
+
+def twin(ch):
+    return (TWIN, BASSMAN, {"amp_input": 2} if ch == "WARM" else {})
 
 room = dict(rev_on=1, rev_size=0.3, rev_decay=0.8, rev_predelay=10, rev_tone=5000, rev_mix=0.15)
 hall = dict(rev_on=1, rev_size=0.7, rev_decay=2.4, rev_predelay=30, rev_tone=6000, rev_mix=0.25)
@@ -105,29 +124,15 @@ PRESETS = {
     "Pair - Indie Jangle R": (jcm("CLEAN"), dict(
         gate_threshold=-68, amp_input=5, comp_on=1, comp_threshold=-28, comp_ratio=3, comp_attack=5, comp_makeup=5,
         eq_lowcut=110, eq_low=-1.5, eq_mid2=2.5, eq_mid2_freq=2600, eq_high=1.5, eq_highcut=11000)),
-    # Presets for the Nikous Mix template in rig (Reaper): sends to the FX returns provide the space,
-    # so these stay dry; L/R tracks are panned by the template.
-    "Nikous - Rhythm L": (jcm("CRUNCH"), dict(
-        gate_threshold=-64, amp_input=-2, eq_lowcut=90, eq_low=-0.5, eq_mid1=2, eq_mid1_freq=700, eq_mid2=0.5,
-        eq_mid2_freq=1800, eq_highcut=9000)),
-    "Nikous - Rhythm R": (jcm("EDGE"), dict(
-        gate_threshold=-64, amp_input=2, eq_lowcut=95, eq_mid1=1, eq_mid1_freq=500, eq_mid2=2, eq_mid2_freq=1500,
-        eq_highcut=9500)),
-    "Nikous - Lead clean": (twin("BRIGHT"), dict(
-        gate_threshold=-72, comp_on=1, comp_threshold=-30, comp_ratio=5, comp_attack=5, comp_release=150, comp_makeup=8,
-        amp_input=-4, eq_lowcut=90, eq_mid1=-2, eq_mid1_freq=250, eq_mid2=3, eq_mid2_freq=2500, eq_high=3, eq_highcut=12000,
-        rev_on=1, rev_size=0.2, rev_decay=0.6, rev_predelay=4, rev_tone=9000, rev_mix=0.12)),
-    "Nikous - High gain": (evh("Red", ts9=True), dict(
-        gate_threshold=-50, gate_release=30, eq_lowcut=100, eq_mid1=-2.5, eq_mid1_freq=400, eq_mid2=-1, eq_mid2_freq=3500,
-        eq_highcut=9000, comp_on=1, comp_threshold=-14, comp_ratio=2, comp_attack=20, comp_makeup=1)),
-    "Nikous - Acoustic": (None, dict(
+    # Acoustic and bass: no amp, dynamics and EQ only (the template's FX sends add the space).
+    "Acoustic - Natural": (None, dict(
         amp_on=0, gate_threshold=-75, comp_on=1, comp_threshold=-24, comp_ratio=3, comp_attack=12, comp_release=150,
         comp_makeup=5, eq_lowcut=85, eq_low=-1, eq_mid1=-3, eq_mid1_freq=250, eq_mid2=1.5, eq_mid2_freq=3500,
         eq_high=2.5, eq_highcut=16000, dbl_on=1, dbl_mix=0.35, dbl_width=0.7, dbl_spread=20, dbl_humanize=0.4)),
-    "Nikous - Bass": (None, dict(
+    "Bass - DI": (None, dict(
         amp_on=0, gate_threshold=-68, comp_on=1, comp_threshold=-22, comp_ratio=4, comp_attack=10, comp_release=120,
         comp_makeup=6, eq_lowcut=35, eq_low=2, eq_mid1=-2, eq_mid1_freq=250, eq_mid2=1.5, eq_mid2_freq=900, eq_highcut=8000)),
-    "Nikous - Bass from guitar": (None, dict(
+    "Bass - From Guitar": (None, dict(
         amp_on=0, gate_threshold=-62, gate_release=40, bass_on=1, bass_level=0, bass_tone=500, bass_drive=0.35,
         guitar_level=-60, comp_on=1, comp_threshold=-20, comp_ratio=3, comp_attack=10, comp_makeup=3,
         eq_lowcut=30, eq_highcut=8000)),
@@ -137,23 +142,21 @@ PRESETS = {
 }
 
 # The AmpStack library: Music/AmpStack on every system. Factory presets go into one folder per genre
-# ("Pop Punk/Pop Punk - Blink-ish"); pairs and general chains into Special. The Nikous presets are the
-# user's own: they go into User/Nikous and never into the repo.
+# ("Pop Punk/Pop Punk - Blink-ish"); pairs and general chains into Special.
 library = pathlib.Path(os.environ.get("AMPSTACK_HOME", pathlib.Path.home() / "Music" / "AmpStack"))
 factory_dirs = [library / "Presets" / "Factory", pathlib.Path(__file__).resolve().parent.parent / "plugins/ampstack/presets"]
-own_dir = library / "Presets" / "User" / "Nikous"
 
 def targets(name):
     group = name.split(" - ")[0]
-    if group == "Nikous":
-        return [own_dir]
     folder = "Special" if group in ("Pair", "General") else group
     return [d / folder for d in factory_dirs]
 
 # Start clean: everything this script wrote before (any layout), but not the plugin's General presets.
 generated_names = set(PRESETS) | {"Style - Gojira-ish Tight Metal", "Style - Mayer-ish Clean", "Style - Blink-ish Pop Punk",
-                                  "Nikous - Rhythm L (blues crunch)", "Nikous - Rhythm R (blues crunch)", "Nikous - Bass (DI)"}
-for d in factory_dirs + [own_dir]:
+                                  "Nikous - Rhythm L (blues crunch)", "Nikous - Rhythm R (blues crunch)", "Nikous - Bass (DI)",
+                                  "Nikous - Rhythm L", "Nikous - Rhythm R", "Nikous - Lead clean", "Nikous - High gain",
+                                  "Nikous - Acoustic", "Nikous - Bass", "Nikous - Bass from guitar"}
+for d in factory_dirs:
     if d.exists():
         for f in d.rglob("*.ampstack"):
             if f.stem in generated_names:
@@ -173,17 +176,23 @@ target = -18.0  # loudness of a -20 dB RMS guitar take after the preset (test: g
 for name, (model, overrides) in PRESETS.items():
     if name in levels:
         overrides = {**overrides, "out_gain": round(max(-12.0, min(12.0, target - levels[name])), 1)}
-    if model is not None and not model.exists():
-        raise SystemExit(f"missing model for {name}: {model}")
+    impulse = ""
+    if isinstance(model, tuple):
+        model, impulse, rig = model
+        # the preset's own amp_input adds to the channel's gain offset
+        rig = dict(rig)
+        if "amp_input" in overrides and "amp_input" in rig:
+            rig["amp_input"] += overrides["amp_input"]
+        overrides = {**overrides, **rig, "cab_on": 1}
     values = {**DEFAULTS, **overrides}
     unknown = set(overrides) - set(DEFAULTS)
     if unknown:
         raise SystemExit(f"{name}: unknown parameters {unknown}")
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', "",
-             f'<AmpStack model={quoteattr(str(model) if model else "")} impulse="">']
+             f'<AmpStack model={quoteattr(model or "")} impulse={quoteattr(impulse)}>']
     lines += [f'  <PARAM id="{k}" value="{float(v)}"/>' for k, v in sorted(values.items())]
     lines.append("</AmpStack>\n")
     for d in targets(name):
         d.mkdir(parents=True, exist_ok=True)
         (d / f"{name}.ampstack").write_text("\n".join(lines))
-    print("wrote", name, "->", model.name if model else "(no amp)")
+    print("wrote", name, "->", model or "(no amp)", impulse)

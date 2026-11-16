@@ -93,7 +93,9 @@ AmpStackProcessor::AmpStackProcessor()
       p (std::make_unique<Params> (apvts))
 {
     presets.ensureFactoryPresets();
+    // Program 0 is "no preset", so a fresh instance does not look as if the first preset were loaded.
     programNames = presets.getPresetNames();
+    programNames.insert (0, noPresetName);
     tunerMute = library->getSetting ("tuner_mute", true);
     presetSnapshot = snapshotValues();
     startTimerHz (5);
@@ -605,9 +607,15 @@ std::unique_ptr<juce::XmlElement> AmpStackProcessor::createStateXml (bool includ
     auto xml = state.createXml();
     if (includeFiles)
     {
-        xml->setAttribute ("model", getModelStatus().file.getFullPathName());
-        xml->setAttribute ("pedal", getPedalStatus().file.getFullPathName());
-        xml->setAttribute ("impulse", getImpulseStatus().file.getFullPathName());
+        // A file that came from a library reference is saved as that reference: the project then works on
+        // other machines, and a sound-kit download that arrives later is picked up.
+        auto fileOrRef = [] (const juce::File& f, const juce::String& ref) {
+            return ref.isNotEmpty() && (f == juce::File() || Library::resolve (ref) == f) ? ref : f.getFullPathName();
+        };
+        const juce::ScopedLock sl (refLock);
+        xml->setAttribute ("model", fileOrRef (getModelStatus().file, modelRef));
+        xml->setAttribute ("pedal", fileOrRef (getPedalStatus().file, pedalRef));
+        xml->setAttribute ("impulse", fileOrRef (getImpulseStatus().file, impulseRef));
     }
     return xml;
 }
@@ -645,15 +653,44 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
                     ranged->setValueNotifyingHost (normalised);
             }
 
+    // Files come as absolute paths (host state, own presets) or as library references ("@Amps/...|keyword",
+    // factory presets). A reference whose download is not in the library yet leaves a clear message.
+    auto missing = [] (const juce::String& ref) {
+        return "Not in your library yet: " + ref.substring (1).upToFirstOccurrenceOf ("|", false, false)
+               + ". Menu > Sound kit shows where to get it.";
+    };
+
+    {
+        const juce::ScopedLock sl (refLock);
+        modelRef = Library::isReference (xml.getStringAttribute ("model")) ? xml.getStringAttribute ("model") : juce::String();
+        pedalRef = Library::isReference (xml.getStringAttribute ("pedal")) ? xml.getStringAttribute ("pedal") : juce::String();
+        impulseRef = Library::isReference (xml.getStringAttribute ("impulse")) ? xml.getStringAttribute ("impulse") : juce::String();
+    }
+
     const auto model = xml.getStringAttribute ("model");
-    if (model.isNotEmpty() && juce::File (model) != getModelStatus().file)
-        loadModel (juce::File (model));
+    if (model.isNotEmpty())
+    {
+        const auto file = Library::resolve (model);
+        if (file == juce::File())
+        {
+            clearNam (ampSlot);
+            setNamStatus (ampSlot, { {}, LoadState::failed, missing (model) });
+        }
+        else if (file != getModelStatus().file)
+            loadModel (file);
+    }
 
     const auto pedal = xml.getStringAttribute ("pedal");
     if (pedal.isNotEmpty())
     {
-        if (juce::File (pedal) != getPedalStatus().file)
-            loadPedal (juce::File (pedal));
+        const auto file = Library::resolve (pedal);
+        if (file == juce::File())
+        {
+            clearNam (pedalSlot);
+            setNamStatus (pedalSlot, { {}, LoadState::failed, missing (pedal) });
+        }
+        else if (file != getPedalStatus().file)
+            loadPedal (file);
     }
     else if (! fromPreset && xml.hasAttribute ("pedal"))
         clearNam (pedalSlot);
@@ -661,9 +698,21 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
     const auto impulse = xml.getStringAttribute ("impulse");
     if (impulse.isNotEmpty())
     {
-        if (juce::File (impulse) != getImpulseStatus().file)
-            loadImpulse (juce::File (impulse));
+        const auto file = Library::resolve (impulse);
+        if (file == juce::File())
+        {
+            {
+                const juce::ScopedLock sl (statusLock);
+                impulseStatus = { {}, LoadState::failed, missing (impulse) };
+                impulseLoaded = false;
+            }
+            fileStatusChanged.sendChangeMessage();
+        }
+        else if (file != getImpulseStatus().file)
+            loadImpulse (file);
     }
+    else if (fromPreset && xml.hasAttribute ("impulse") && xml.getBoolAttribute ("clearImpulse", false))
+        clearImpulse();
     else if (! fromPreset && xml.hasAttribute ("impulse"))
         clearImpulse();
 
@@ -672,7 +721,7 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
 
 void AmpStackProcessor::setCurrentProgram (int index)
 {
-    if (juce::isPositiveAndBelow (index, programNames.size()))
+    if (index > 0 && index < programNames.size())
         presets.load (programNames[index]);
 }
 

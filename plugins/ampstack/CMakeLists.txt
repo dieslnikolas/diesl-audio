@@ -11,7 +11,8 @@ set(AMPSTACK_SOURCES
   src/ui/ModulePanel.cpp
   src/ui/LibraryPanel.cpp
   src/ui/HeaderBar.cpp
-  src/ui/TunerPanel.cpp)
+  src/ui/TunerPanel.cpp
+  src/ui/KitPanel.cpp)
 
 # The changelog is compiled in for the "What's new" window.
 file(READ "${CMAKE_SOURCE_DIR}/CHANGELOG.md" AMPSTACK_CHANGELOG)

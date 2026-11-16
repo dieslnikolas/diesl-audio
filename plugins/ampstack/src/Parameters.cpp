@@ -181,9 +181,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 
     addBool (layout, ids::dlyOn, "Delay On", false);
     addFloat (layout, ids::dlyTime, "Delay Time", skewed (20.0f, 2000.0f, 350.0f), 380.0f, formatMs);
-    addBool (layout, ids::dlySync, "Delay Sync", false);
+    addBool (layout, ids::dlySync, "Delay Sync", true);
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::dlyDivision, 1 }, "Delay Division",
-                                                              delayDivisionNames, 1));
+                                                              delayDivisionNames, 5));
     addFloat (layout, ids::dlyFeedback, "Delay Feedback", Range (0.0f, 0.95f), 0.3f, formatPercent);
     addFloat (layout, ids::dlyMix, "Delay Mix", Range (0.0f, 1.0f), 0.25f, formatPercent);
     addFloat (layout, ids::dlyTone, "Delay Tone", skewed (800.0f, 16000.0f, 3500.0f), 4000.0f, formatHz);
