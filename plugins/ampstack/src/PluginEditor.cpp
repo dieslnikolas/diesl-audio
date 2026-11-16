@@ -23,6 +23,7 @@ AmpStackEditor::AmpStackEditor (AmpStackProcessor& p)
     addChildComponent (kit);
     kit.onClose = [this] { kit.setOpen (false); };
     header.onOpenKit = [this] { kit.setOpen (true); };
+    modulePanel.onOpenKit = [this] { kit.setOpen (true); };
     header.tunerButton.onClick = [this] { setTunerOpen (header.tunerButton.getToggleState()); };
     tuner.onClose = [this] { setTunerOpen (false); };
 

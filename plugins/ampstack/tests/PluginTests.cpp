@@ -1325,9 +1325,9 @@ namespace
 {
 // A space in the test library: stereo decaying noise (RT60 1.2 s) after 30 ms of silence, at 96 kHz like most
 // OpenAIR files.
-juce::File writeTestSpace()
+juce::File writeTestSpace (const char* folder = "Test Hall", const char* name = "test_hall_ortf.wav")
 {
-    const auto file = spacesFolder().getChildFile ("Test Hall").getChildFile ("test_hall_ortf.wav");
+    const auto file = spacesFolder().getChildFile (folder).getChildFile (name);
     file.getParentDirectory().createDirectory();
     const double rate = 96000.0;
     juce::AudioBuffer<float> ir (2, (int) (rate * 2.5));
@@ -1394,26 +1394,30 @@ void settleSpace (AmpStackProcessor& p)
 
 TEST ("reverb: an old preset (no mode) plays the algorithmic reverb, unchanged")
 {
-    AmpStackProcessor a;
-    a.prepareToPlay (sr, 256);
-    reverbOnly (a);
-    set (a, ids::revMix, 0.4f);
-    CHECK (get (a, ids::revMode) == 0.0f);
-    auto xml = a.createStateXml (false);
+    AmpStackProcessor src;
+    reverbOnly (src);
+    set (src, ids::revMix, 0.4f);
+    CHECK (get (src, ids::revMode) == 0.0f);
+    const auto withMode = src.createStateXml (false);
     // An older preset knows nothing about the mode.
-    if (auto* child = xml->getChildByAttribute ("id", ids::revMode))
-        xml->removeChildElement (child, true);
-    AmpStackProcessor b;
-    b.prepareToPlay (sr, 256);
+    auto old = src.createStateXml (false);
+    if (auto* child = old->getChildByAttribute ("id", ids::revMode))
+        old->removeChildElement (child, true);
+
+    AmpStackProcessor a, b;
+    a.applyStateXml (*withMode, true);
     set (b, ids::revMode, 1.0f);
-    b.applyStateXml (*xml, true);
+    b.applyStateXml (*old, true);
     CHECK (get (b, ids::revMode) == 0.0f);
+    a.prepareToPlay (sr, 256);
+    b.prepareToPlay (sr, 256);
 
     const auto outA = run (a, 256, 48000), outB = run (b, 256, 48000);
     float maxDiff = 0.0f;
     for (int c = 0; c < 2; ++c)
         for (int i = 0; i < 48000; ++i)
             maxDiff = std::max (maxDiff, std::abs (outA.getSample (c, i) - outB.getSample (c, i)));
+    INFO ("max difference " << maxDiff);
     CHECK (maxDiff == 0.0f);
     CHECK_GT (outA.getRMSLevel (0, 24000, 24000), 0.01f);
 }
@@ -1546,4 +1550,44 @@ TEST ("sound kit: the OpenAIR spaces are optional rows with credits")
     CHECK (spaces == 4);
     const auto* item = kitItemForFile (juce::File ("/tmp/minster1_000_ortf_48k.wav"));
     CHECK (item != nullptr && juce::String (item->id) == "minster");
+}
+
+TEST ("reverb: Real space page shows the space, its credit and the empty state")
+{
+    AmpStackProcessor p;
+    p.prepareToPlay (sr, 256);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    auto* e = dynamic_cast<AmpStackEditor*> (editor.get());
+    CHECK (e != nullptr);
+    if (e == nullptr)
+        return;
+    const auto shotDir = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_SCREENSHOT", {});
+    auto shot = [&] (const char* name) {
+        pumpMessages (100);
+        if (shotDir.isEmpty())
+            return;
+        const auto file = juce::File (shotDir).getChildFile (name);
+        file.deleteFile();
+        juce::FileOutputStream stream (file);
+        juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), stream);
+    };
+
+    spacesFolder().deleteRecursively();
+    e->setKitOpen (false);
+    set (p, ids::revOn, 1.0f);
+    set (p, ids::revMode, 1.0f);
+    e->selectModule (Module::reverb);
+    shot ("ampstack-REVERB-EMPTY.png");
+
+    // A kit space (synthetic content in its folder): the page names it with its credit and draws its envelope.
+    const auto file = writeTestSpace ("York Minster", "minster1_000_ortf_48k.wav");
+    p.loadSpace (file);
+    CHECK (p.waitForSpace (10000));
+    set (p, ids::revDecay, 10.0f);
+    set (p, ids::revMix, 0.3f);
+    pumpMessages (1700); // the picker looks at the folder every 1.5 s
+    CHECK (p.getSpaceShape().envelopeDb.size() == (size_t) SpaceReverb::envelopePoints);
+    shot ("ampstack-REVERB-SPACE.png");
+    editor.reset();
+    spacesFolder().deleteRecursively();
 }

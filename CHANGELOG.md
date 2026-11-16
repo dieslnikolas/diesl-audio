@@ -2,6 +2,22 @@
 
 ## 2026-11-16
 
+- Reverb: a Real space mode next to the algorithmic one (switch on the Reverb page; new Reverb Mode parameter,
+  appended, default Algorithmic, so every existing preset and project sounds exactly as before, tested
+  bit-identical). Real space convolves with a measured impulse response: Size stretches it (0.6x to 1.6x, 50 % =
+  as measured), Decay shortens it with an exponential fade (above the space's own decay it plays as measured),
+  Tone darkens the tail and keeps the first reflections bright, pre-delay, low / high cut and Mix work as before.
+  The picture draws the IR's real envelope and decay time. Zero latency; a 6 s space (the cap) costs about 2 % of
+  one core at 128-sample blocks. Reading and reshaping the IR run on the loader thread, the convolution swaps it in
+  with a crossfade.
+- Sound kit: four optional OpenAIR spaces (University of York, CC BY 4.0) with their credits: Terry's Typing Room
+  (small room), the Stairway at the University of York (chamber), Spokane Woman's Club (hall) and York Minster (big
+  ambient). Download .wav links go to the York file server (openairlib.net itself is offline); the files go into
+  Music/AmpStack/Spaces/<name>. The optional rows do not count towards the kit being complete or the header's
+  SOUND KIT x/7. The Reverb page lists every IR in the Spaces folder, names the chosen space with its authors and
+  licence, and links to the Sound kit while the folder is empty. Presets store the space as "@Spaces/<folder>|<file>",
+  so a space downloaded later is picked up; a missing one is reported and its reference survives saving.
+
 - Pitch > Shift is a whammy now, and clean: a new shifter (a delay line read at the pitch ratio that jumps by
   whole periods of the note, found by correlation, with a 4 ms crossfade) replaces the band shifter in Shift mode.
   Measured on a held note with harmonics: the junk next to the shifted harmonics drops from about -5 dB to -31 dB

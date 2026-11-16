@@ -347,11 +347,16 @@ void HeaderBar::timerCallback()
     if (--kitCheckCountdown <= 0)
     {
         kitCheckCountdown = 60; // every ~2 s
-        int ready = 0;
+        // The optional items (the Reverb's spaces) do not count: the warning is about what the presets need.
+        int ready = 0, required = 0;
         for (const auto& item : soundKit())
-            ready += kitFiles (item).isEmpty() ? 0 : 1;
-        const bool show = ready < (int) soundKit().size();
-        kitWarning.setButtonText ("SOUND KIT " + juce::String (ready) + "/" + juce::String ((int) soundKit().size()));
+            if (! item.optional)
+            {
+                ++required;
+                ready += kitFiles (item).isEmpty() ? 0 : 1;
+            }
+        const bool show = ready < required;
+        kitWarning.setButtonText ("SOUND KIT " + juce::String (ready) + "/" + juce::String (required));
         if (show != kitWarning.isVisible())
         {
             kitWarning.setVisible (show);
