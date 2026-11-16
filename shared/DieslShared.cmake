@@ -1,0 +1,71 @@
+# Shared Diesl code: DSP helpers, widgets and the effect modules that are both AmpStack blocks and plugins
+# of their own. Compiled into each target that uses it (JUCE's per-target config makes a library awkward).
+
+set(DIESL_SHARED_DIR "${CMAKE_CURRENT_LIST_DIR}")
+
+set(DIESL_SHARED_SOURCES
+  "${DIESL_SHARED_DIR}/ui/LookAndFeel.cpp"
+  "${DIESL_SHARED_DIR}/modules/gate/GateModule.cpp"
+  "${DIESL_SHARED_DIR}/modules/comp/CompModule.cpp"
+  "${DIESL_SHARED_DIR}/modules/eq/EqModule.cpp")
+
+set(DIESL_SHARED_PLUGIN_SOURCES "${DIESL_SHARED_DIR}/plugin/ModuleProcessor.cpp")
+
+set(DIESL_SHARED_TEST_SOURCES
+  "${DIESL_SHARED_DIR}/modules/gate/GateTests.cpp"
+  "${DIESL_SHARED_DIR}/modules/comp/CompTests.cpp"
+  "${DIESL_SHARED_DIR}/modules/eq/EqTests.cpp"
+  "${DIESL_SHARED_DIR}/plugin/ModuleTests.cpp")
+
+set(DIESL_COMMON_DEFINITIONS
+  JUCE_WEB_BROWSER=0
+  JUCE_USE_CURL=0
+  JUCE_VST3_CAN_REPLACE_VST2=0
+  JUCE_DISPLAY_SPLASH_SCREEN=0
+  JUCE_REPORT_APP_USAGE=0
+  DONT_SET_USING_JUCE_NAMESPACE=1)
+
+set(DIESL_JUCE_MODULES
+  juce::juce_audio_utils
+  juce::juce_audio_processors
+  juce::juce_dsp
+  juce::juce_gui_extra)
+
+# Wraps one shared module into a plugin of its own (VST3, LV2, standalone):
+#   diesl_add_module_plugin(DieslEQ NAME "Diesl EQ" MODULE diesl::EqModule HEADER modules/eq/EqModule.h
+#                           CODE Deqz CATEGORIES Fx EQ)
+function(diesl_add_module_plugin target)
+  cmake_parse_arguments(ARG "" "NAME;MODULE;HEADER;CODE" "CATEGORIES" ${ARGN})
+  string(TOLOWER "${target}" _lower)
+
+  juce_add_plugin(${target}
+    VERSION ${PROJECT_VERSION}
+    PRODUCT_NAME "${ARG_NAME}"
+    COMPANY_NAME "Diesl Audio"
+    COMPANY_WEBSITE "https://music.dieslnikolas.cz"
+    BUNDLE_ID "cz.dieslnikolas.${_lower}"
+    PLUGIN_MANUFACTURER_CODE Dsla
+    PLUGIN_CODE ${ARG_CODE}
+    FORMATS VST3 LV2 Standalone
+    LV2URI "https://music.dieslnikolas.cz/plugins/${_lower}"
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    VST3_CATEGORIES ${ARG_CATEGORIES}
+    COPY_PLUGIN_AFTER_BUILD FALSE)
+
+  set(_entry "${CMAKE_CURRENT_BINARY_DIR}/generated/${target}Entry.cpp")
+  file(WRITE "${_entry}.in"
+    "#include \"shared/plugin/ModuleProcessor.h\"\n#include \"shared/${ARG_HEADER}\"\n\n"
+    "juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new diesl::ModuleProcessor (std::make_unique<${ARG_MODULE}>()); }\n")
+  configure_file("${_entry}.in" "${_entry}" COPYONLY)
+
+  target_sources(${target} PRIVATE ${DIESL_SHARED_SOURCES} ${DIESL_SHARED_PLUGIN_SOURCES} "${_entry}")
+  target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}")
+  target_compile_definitions(${target} PUBLIC ${DIESL_COMMON_DEFINITIONS} JUCE_MODAL_LOOPS_PERMITTED=0)
+  target_compile_options(${target} PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS})
+  target_link_libraries(${target}
+    PRIVATE ${DIESL_JUCE_MODULES}
+    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
+endfunction()

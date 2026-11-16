@@ -2,6 +2,11 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "dsp/Shared.h"
+#include "shared/modules/comp/CompModule.h"
+#include "shared/modules/eq/EqModule.h"
+#include "shared/modules/gate/GateModule.h"
+
 namespace ampstack
 {
 
@@ -12,17 +17,18 @@ namespace ids
     inline constexpr auto limCeiling = "lim_ceiling";
     inline constexpr auto outGain = "out_gain";
 
-    inline constexpr auto gateOn = "gate_on";
-    inline constexpr auto gateThreshold = "gate_threshold";
-    inline constexpr auto gateRelease = "gate_release";
-    inline constexpr auto gateAttack = "gate_attack";
+    // Gate, compressor and EQ are shared modules (shared/modules); their ids live there.
+    inline constexpr auto gateOn = GateModule::ids::on;
+    inline constexpr auto gateThreshold = GateModule::ids::threshold;
+    inline constexpr auto gateRelease = GateModule::ids::release;
+    inline constexpr auto gateAttack = GateModule::ids::attack;
 
-    inline constexpr auto compOn = "comp_on";
-    inline constexpr auto compThreshold = "comp_threshold";
-    inline constexpr auto compRatio = "comp_ratio";
-    inline constexpr auto compAttack = "comp_attack";
-    inline constexpr auto compRelease = "comp_release";
-    inline constexpr auto compMakeup = "comp_makeup";
+    inline constexpr auto compOn = CompModule::ids::on;
+    inline constexpr auto compThreshold = CompModule::ids::threshold;
+    inline constexpr auto compRatio = CompModule::ids::ratio;
+    inline constexpr auto compAttack = CompModule::ids::attack;
+    inline constexpr auto compRelease = CompModule::ids::release;
+    inline constexpr auto compMakeup = CompModule::ids::makeup;
 
     inline constexpr auto pitchOn = "pitch_on";
     inline constexpr auto pitchMode = "pitch_mode";
@@ -44,15 +50,15 @@ namespace ids
     inline constexpr auto cabOn = "cab_on";
     inline constexpr auto cabLevel = "cab_level";
 
-    inline constexpr auto eqOn = "eq_on";
-    inline constexpr auto eqLowCut = "eq_lowcut";
-    inline constexpr auto eqLow = "eq_low";
-    inline constexpr auto eqMid1 = "eq_mid1";
-    inline constexpr auto eqMid1Freq = "eq_mid1_freq";
-    inline constexpr auto eqMid2 = "eq_mid2";
-    inline constexpr auto eqMid2Freq = "eq_mid2_freq";
-    inline constexpr auto eqHigh = "eq_high";
-    inline constexpr auto eqHighCut = "eq_highcut";
+    inline constexpr auto eqOn = EqModule::ids::on;
+    inline constexpr auto eqLowCut = EqModule::ids::lowCut;
+    inline constexpr auto eqLow = EqModule::ids::low;
+    inline constexpr auto eqMid1 = EqModule::ids::mid1;
+    inline constexpr auto eqMid1Freq = EqModule::ids::mid1Freq;
+    inline constexpr auto eqMid2 = EqModule::ids::mid2;
+    inline constexpr auto eqMid2Freq = EqModule::ids::mid2Freq;
+    inline constexpr auto eqHigh = EqModule::ids::high;
+    inline constexpr auto eqHighCut = EqModule::ids::highCut;
 
     inline constexpr auto dblOn = "dbl_on";
     inline constexpr auto dblMix = "dbl_mix";
@@ -95,7 +101,7 @@ inline constexpr int numModules = 11;
 inline constexpr float delayDivisions[] = { 1.0f, 0.75f, 0.5f, 1.0f / 3.0f, 0.25f, 1.5f };
 inline const juce::StringArray delayDivisionNames { "1/4", "1/8 dotted", "1/8", "1/8 triplet", "1/16", "1/4 dotted" };
 
-struct ModuleInfo
+struct BlockInfo
 {
     Module module;
     const char* name;
@@ -104,12 +110,13 @@ struct ModuleInfo
     juce::uint32 colour;
 };
 
-const std::array<ModuleInfo, numModules>& moduleInfos();
-const ModuleInfo& infoFor (Module m);
+const std::array<BlockInfo, numModules>& moduleInfos();
+const BlockInfo& infoFor (Module m);
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
 // One or two plain sentences per parameter for the hover help: what it does and when to touch it.
+// Covers the shared modules too.
 juce::String parameterHelp (const juce::String& paramId);
 
 } // namespace ampstack

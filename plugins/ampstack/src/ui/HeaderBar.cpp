@@ -43,7 +43,7 @@ namespace
             }
             g.setColour (colour.withAlpha (over ? 1.0f : 0.8f));
             g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 1.2f);
-            g.setFont (AmpLookAndFeel::font (10.5f, true));
+            g.setFont (DieslLookAndFeel::font (10.5f, true));
             g.drawText (getButtonText(), r, juce::Justification::centred);
         }
     };
@@ -72,10 +72,10 @@ void GainControl::paint (juce::Graphics& g)
     auto r = getLocalBounds().withTrimmedRight (56).reduced (0, 8);
     auto top = r.removeFromTop (18);
     g.setColour (palette::textDim);
-    g.setFont (AmpLookAndFeel::font (12.0f, true));
+    g.setFont (DieslLookAndFeel::font (12.0f, true));
     g.drawText (name, top, juce::Justification::centredLeft);
     g.setColour (palette::text);
-    g.setFont (AmpLookAndFeel::font (12.5f));
+    g.setFont (DieslLookAndFeel::font (12.5f));
     g.drawText (knob.getTextFromValue (knob.getValue()), top, juce::Justification::centredRight);
 }
 
@@ -258,7 +258,7 @@ void HeaderBar::showText (const juce::String& title, const juce::String& text)
     editor->setMultiLine (true);
     editor->setReadOnly (true);
     editor->setScrollbarsShown (true);
-    editor->setFont (AmpLookAndFeel::font (14.0f));
+    editor->setFont (DieslLookAndFeel::font (14.0f));
     editor->setText (text);
     editor->setSize (620, 420);
     w->addCustomComponent (editor);
@@ -389,14 +389,14 @@ void HeaderBar::paint (juce::Graphics& g)
     }
     logo.removeFromLeft (8);
     g.setColour (palette::text);
-    g.setFont (AmpLookAndFeel::font (21.0f, true));
+    g.setFont (DieslLookAndFeel::font (21.0f, true));
     g.drawText ("AMPSTACK", logo.removeFromTop (logo.getHeight() / 2 + 6), juce::Justification::bottomLeft);
     g.setColour (palette::textDim);
-    g.setFont (AmpLookAndFeel::font (11.5f));
+    g.setFont (DieslLookAndFeel::font (11.5f));
     g.drawText ("DIESL AUDIO", logo, juce::Justification::topLeft);
 
     g.setColour (palette::textDim);
-    g.setFont (AmpLookAndFeel::font (13.0f, true));
+    g.setFont (DieslLookAndFeel::font (13.0f, true));
     auto usage = cpuArea.reduced (0, 8);
     g.drawText (cpuText, usage.removeFromTop (usage.getHeight() / 2), juce::Justification::bottomRight);
     g.drawText (ramText, usage, juce::Justification::topRight);

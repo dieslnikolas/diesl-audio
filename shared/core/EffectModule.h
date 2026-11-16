@@ -1,0 +1,100 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+namespace diesl
+{
+
+struct ModuleInfo
+{
+    const char* name;        // "Noise Gate"
+    const char* shortName;   // "GATE", for the chain strip
+    const char* pluginName;  // "Diesl Gate", the standalone plugin
+    const char* description; // one plain line: what it does, when to use it
+    const char* enableId;    // the on/off parameter
+    juce::uint32 colour;
+};
+
+// One effect as a self-contained module: its parameters, its DSP and its page. The same module is a block
+// in AmpStack's chain and, wrapped by ModuleProcessor, a standalone plugin.
+//
+// Parameter ids carry the module's prefix (gate_, comp_, eq_) and are the same in both places, so AmpStack
+// presets, projects and automation keep working.
+class EffectModule
+{
+public:
+    virtual ~EffectModule() = default;
+
+    virtual const ModuleInfo& getInfo() const = 0;
+
+    // Adds the module's parameters, its on/off switch included.
+    virtual void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout&) const = 0;
+    // One or two plain sentences for a parameter's hover help; empty for ids of other modules.
+    virtual juce::String getHelp (const juce::String& paramId) const = 0;
+
+    // Takes the parameters from the state. Call once, before prepare.
+    virtual void attach (juce::AudioProcessorValueTreeState& state) = 0;
+
+    // numChannels: how many channels process() gets at most (AmpStack runs these blocks in mono).
+    virtual void prepare (double sampleRate, int maxBlock, int numChannels) = 0;
+    virtual void reset() = 0;
+
+    // Processes up to the prepared channels and block size in place, reading its parameters itself.
+    // Real-time safe: no allocation, no locks.
+    virtual void process (float* const* channels, int numChannels, int numSamples) = 0;
+    // Called instead of process() while the module is off, so meters fall back to rest.
+    virtual void processBypassed() {}
+
+    // The module's page: graphs and knobs, without the title and on/off switch (the host draws those).
+    virtual std::unique_ptr<juce::Component> createPage (juce::AudioProcessorValueTreeState& state) = 0;
+
+    bool isOn() const { return enable != nullptr && enable->load() > 0.5f; }
+
+protected:
+    std::atomic<float>* enable = nullptr; // set by attach()
+
+    // Helpers for module implementations.
+    static std::atomic<float>* param (juce::AudioProcessorValueTreeState& s, const char* id)
+    {
+        auto* p = s.getRawParameterValue (id);
+        jassert (p != nullptr);
+        return p;
+    }
+    static float val (const std::atomic<float>* v) { return v->load(); }
+};
+
+// Parameter helpers shared by the modules (and AmpStack's own parameters).
+namespace params
+{
+    using Layout = juce::AudioProcessorValueTreeState::ParameterLayout;
+    using Range = juce::NormalisableRange<float>;
+
+    inline juce::String formatDb (float v, int) { return juce::String (v, 1) + " dB"; }
+    inline juce::String formatMs (float v, int) { return v < 10.0f ? juce::String (v, 1) + " ms" : juce::String (juce::roundToInt (v)) + " ms"; }
+    inline juce::String formatHz (float v, int)
+    {
+        return v >= 1000.0f ? juce::String (v / 1000.0f, v >= 10000.0f ? 1 : 2) + " kHz" : juce::String (juce::roundToInt (v)) + " Hz";
+    }
+    inline juce::String formatPercent (float v, int) { return juce::String (juce::roundToInt (v * 100.0f)) + " %"; }
+    inline juce::String formatRatio (float v, int) { return juce::String (v, v < 10.0f ? 1 : 0) + ":1"; }
+
+    inline Range skewed (float min, float max, float centre)
+    {
+        Range r (min, max);
+        r.setSkewForCentre (centre);
+        return r;
+    }
+
+    inline void addFloat (Layout& layout, const char* id, const char* name, Range range, float def, juce::String (*format) (float, int))
+    {
+        layout.add (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { id, 1 }, name, range, def, juce::AudioParameterFloatAttributes().withStringFromValueFunction (format)));
+    }
+
+    inline void addBool (Layout& layout, const char* id, const char* name, bool def)
+    {
+        layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { id, 1 }, name, def));
+    }
+} // namespace params
+
+} // namespace diesl

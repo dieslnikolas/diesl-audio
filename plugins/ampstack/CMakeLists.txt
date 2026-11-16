@@ -6,13 +6,13 @@ set(AMPSTACK_SOURCES
   src/Library.cpp
   src/dsp/NamAmp.cpp
   src/dsp/BandShifter.cpp
-  src/ui/LookAndFeel.cpp
   src/ui/ChainStrip.cpp
   src/ui/ModulePanel.cpp
   src/ui/LibraryPanel.cpp
   src/ui/HeaderBar.cpp
   src/ui/TunerPanel.cpp
-  src/ui/KitPanel.cpp)
+  src/ui/KitPanel.cpp
+  ${DIESL_SHARED_SOURCES})
 
 # The changelog is compiled in for the "What's new" window.
 file(READ "${CMAKE_SOURCE_DIR}/CHANGELOG.md" AMPSTACK_CHANGELOG)
@@ -20,20 +20,8 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/ChangelogData.h"
   "#pragma once\ninline const char* ampstackChangelog() { return R\"CHANGELOG(${AMPSTACK_CHANGELOG})CHANGELOG\"; }\n")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/CHANGELOG.md")
 
-set(AMPSTACK_DEFINITIONS
-  AMPSTACK_VERSION="${PROJECT_VERSION}"
-  JUCE_WEB_BROWSER=0
-  JUCE_USE_CURL=0
-  JUCE_VST3_CAN_REPLACE_VST2=0
-  JUCE_DISPLAY_SPLASH_SCREEN=0
-  JUCE_REPORT_APP_USAGE=0
-  DONT_SET_USING_JUCE_NAMESPACE=1)
-
-set(AMPSTACK_JUCE_MODULES
-  juce::juce_audio_utils
-  juce::juce_audio_processors
-  juce::juce_dsp
-  juce::juce_gui_extra)
+set(AMPSTACK_DEFINITIONS AMPSTACK_VERSION="${PROJECT_VERSION}" ${DIESL_COMMON_DEFINITIONS})
+set(AMPSTACK_JUCE_MODULES ${DIESL_JUCE_MODULES})
 
 juce_add_plugin(AmpStack
   VERSION ${PROJECT_VERSION}
@@ -54,7 +42,7 @@ juce_add_plugin(AmpStack
   COPY_PLUGIN_AFTER_BUILD FALSE)
 
 target_sources(AmpStack PRIVATE ${AMPSTACK_SOURCES})
-target_include_directories(AmpStack PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_include_directories(AmpStack PRIVATE src "${CMAKE_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(AmpStack PUBLIC ${AMPSTACK_DEFINITIONS} JUCE_MODAL_LOOPS_PERMITTED=0)
 target_compile_options(AmpStack PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS})
 target_link_libraries(AmpStack
@@ -70,17 +58,20 @@ endforeach()
 
 if(DIESL_BUILD_TESTS)
   juce_add_console_app(AmpStackTests PRODUCT_NAME "ampstack-tests")
-  target_sources(AmpStackTests PRIVATE ${AMPSTACK_SOURCES} tests/TestMain.cpp tests/DspTests.cpp tests/PluginTests.cpp)
-  target_include_directories(AmpStackTests PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  target_sources(AmpStackTests PRIVATE ${AMPSTACK_SOURCES} ${DIESL_SHARED_PLUGIN_SOURCES} ${DIESL_SHARED_TEST_SOURCES}
+    tests/TestMain.cpp tests/DspTests.cpp tests/PluginTests.cpp)
+  target_include_directories(AmpStackTests PRIVATE src tests "${CMAKE_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
   target_compile_definitions(AmpStackTests PRIVATE ${AMPSTACK_DEFINITIONS}
     JUCE_MODAL_LOOPS_PERMITTED=1
     JUCE_PLUGINHOST_VST3=1
     AMPSTACK_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
     NAM_EXAMPLE_MODELS="${DIESL_EXTERNAL}/nam-core/example_models"
-    AMPSTACK_BUILT_VST3="${CMAKE_CURRENT_BINARY_DIR}/AmpStack_artefacts/$<CONFIG>/VST3/AmpStack.vst3")
+    AMPSTACK_BUILT_VST3="${CMAKE_CURRENT_BINARY_DIR}/AmpStack_artefacts/$<CONFIG>/VST3/AmpStack.vst3"
+    DIESL_MODULES_BUILD_DIR="${CMAKE_BINARY_DIR}/plugins/modules"
+    DIESL_BUILD_CONFIG="$<CONFIG>")
   target_compile_options(AmpStackTests PRIVATE ${DIESL_ARCH_FLAGS})
   target_sources(AmpStackTests PRIVATE $<TARGET_OBJECTS:nam_core>)
-  add_dependencies(AmpStackTests AmpStack_VST3)
+  add_dependencies(AmpStackTests AmpStack_VST3 DieslGate_VST3 DieslComp_VST3 DieslEQ_VST3)
   target_link_libraries(AmpStackTests
     PRIVATE ${AMPSTACK_JUCE_MODULES} nam_headers juce::juce_recommended_config_flags)
 endif()

@@ -8,12 +8,10 @@
 #include "PresetManager.h"
 #include "dsp/Doubler.h"
 #include "dsp/Dynamics.h"
-#include "dsp/Filters.h"
 #include "dsp/NamAmp.h"
 #include "dsp/BandShifter.h"
 #include "dsp/PitchShifter.h"
 #include "dsp/SubOctave.h"
-#include "dsp/SignalTap.h"
 #include "dsp/TimeEffects.h"
 
 namespace ampstack
@@ -105,11 +103,6 @@ public:
 
     // --- Metering ------------------------------------------------------------------------------
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
-    // For the gate / compressor graphs: input peak (linear) and deepest gain reduction (dB, <= 0)
-    // since the UI last took them with exchange().
-    std::atomic<float> gateInputPeak { 0.0f }, compInputPeak { 0.0f }, gateMaxReduction { 0.0f }, compMaxReduction { 0.0f };
-    float getGateReduction() const { return gate.reduction.load(); }
-    float getCompReduction() const { return comp.reduction.load(); }
     float getLimiterReduction() const { return limiter.reduction.load(); }
     float getDoubleDelayMs (int voice) const { return doubler.liveDelayMs[voice].load(); }
     double getCpuLoad() { return loadMeasurer.getLoadAsProportion(); }
@@ -122,10 +115,12 @@ public:
     std::atomic<bool> tunerActive { false }, tunerMute { true };
     static constexpr int tunerRingSize = 8192;
 
-    // EQ page: the signal before and after the EQ for the spectrum, and two listening aids that are not
-    // saved: Delta plays only what the EQ changes (after - before), Compare bypasses the EQ.
-    SignalTap eqTapIn, eqTapOut;
-    std::atomic<bool> eqDelta { false }, eqCompare { false };
+    // The blocks that are shared modules (shared/modules), for their pages; nullptr for the others.
+    EffectModule* getEffectModule (Module m);
+    GateModule& getGate() { return gate; }
+    CompModule& getComp() { return comp; }
+    EqModule& getEq() { return eq; }
+
     // Copies the most recent n input samples (n <= tunerRingSize). Message thread only.
     void readTunerInput (float* dest, int n) const;
 
@@ -150,12 +145,12 @@ private:
     double sampleRate = 0.0;
     int maxBlock = 0;
 
-    NoiseGate gate;
-    Compressor comp;
+    GateModule gate;
+    CompModule comp;
     BandShifter octaver; // voice 0: octave down, voice 1: octave up
     SubOctave sub;       // clean monophonic octave down
     PitchShifter shifter;
-    Equalizer eq;
+    EqModule eq;
     Doubler doubler;
     BassVoice bass;
     juce::dsp::Convolution cab;
@@ -183,7 +178,6 @@ private:
     std::vector<float> tunerRing = std::vector<float> (tunerRingSize, 0.0f);
     std::atomic<int> tunerWrite { 0 };
 
-    std::vector<float> eqDryBuf;
     std::vector<float> octDownBuf, octUpBuf, subBuf, bassBuf, rightBuf;
     std::array<bool, numModules> wasOn {};
     bool octaverRunning = false, subRunning = false;

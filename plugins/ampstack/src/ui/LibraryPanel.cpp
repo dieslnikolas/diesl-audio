@@ -44,7 +44,7 @@ LibraryPanel::LibraryPanel (AmpStackProcessor& p) : processor (p), library (p.ge
     addAndMakeVisible (folderBox);
 
     search.setTextToShowWhenEmpty ("Search name or folder", palette::textDim);
-    search.setFont (AmpLookAndFeel::font (15.0f));
+    search.setFont (DieslLookAndFeel::font (15.0f));
     search.setIndents (32, 8);
     search.onTextChange = [this] { refilter(); };
     search.onReturnKey = [this] { list.grabKeyboardFocus(); };
@@ -59,7 +59,7 @@ LibraryPanel::LibraryPanel (AmpStackProcessor& p) : processor (p), library (p.ge
     foldersButton.onClick = [this] { showFolderMenu(); };
     hideButton.onClick = [this] { if (onHide) onHide(); };
     getMoreLink.setColour (juce::HyperlinkButton::textColourId, palette::accent);
-    getMoreLink.setFont (AmpLookAndFeel::font (14.5f, true), false);
+    getMoreLink.setFont (DieslLookAndFeel::font (14.5f, true), false);
     getMoreLink.setTooltip ("Opens tone3000.com: thousands of free amp, pedal and cabinet captures. Put the downloads into the library folder.");
     addChildComponent (getMoreLink);
     ampsTab.setTooltip ("Amp captures (.nam): the main sound of your guitar");
@@ -267,10 +267,10 @@ void LibraryPanel::paintListBoxItem (int row, juce::Graphics& g, int width, int 
 
     r.removeFromRight (8);
     g.setColour (loaded ? palette::text : palette::text.withAlpha (0.9f));
-    g.setFont (AmpLookAndFeel::font (15.0f, loaded));
+    g.setFont (DieslLookAndFeel::font (15.0f, loaded));
     g.drawFittedText (item.name, r.removeFromTop (r.getHeight() / 2 + 2).withTrimmedTop (3), juce::Justification::bottomLeft, 1, 0.8f);
     g.setColour (palette::textDim);
-    g.setFont (AmpLookAndFeel::font (12.5f));
+    g.setFont (DieslLookAndFeel::font (12.5f));
     g.drawFittedText (item.folder, r, juce::Justification::topLeft, 1, 0.8f);
 }
 
@@ -349,11 +349,11 @@ void LibraryPanel::paint (juce::Graphics& g)
             message = "No favourites here yet.\nClick the star next to a file.";
         else
             message = "Nothing matches.";
-        g.setFont (AmpLookAndFeel::font (14.5f));
+        g.setFont (DieslLookAndFeel::font (14.5f));
         g.drawFittedText (message, list.getBounds().reduced (24), juce::Justification::centred, 4);
     }
 
-    g.setFont (AmpLookAndFeel::font (12.5f));
+    g.setFont (DieslLookAndFeel::font (12.5f));
     const auto footer = foldersButton.getBounds().withLeft (18).withRight (foldersButton.getX() - 8);
     g.drawText (juce::String (visible.size()) + (visible.size() == 1 ? " file" : " files") + "   arrows: audition", footer,
                 juce::Justification::centredLeft);

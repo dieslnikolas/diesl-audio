@@ -2,7 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-namespace ampstack
+namespace diesl
 {
 
 namespace palette
@@ -17,10 +17,10 @@ namespace palette
     inline const juce::Colour danger { 0xffe8505b };
 } // namespace palette
 
-class AmpLookAndFeel : public juce::LookAndFeel_V4
+class DieslLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
-    AmpLookAndFeel();
+    DieslLookAndFeel();
 
     static juce::Font font (float height, bool bold = false);
 
@@ -52,4 +52,4 @@ namespace icons
     juce::Path save();
 } // namespace icons
 
-} // namespace ampstack
+} // namespace diesl

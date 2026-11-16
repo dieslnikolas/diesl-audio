@@ -4,7 +4,7 @@
 #include "ui/ChainStrip.h"
 #include "ui/HeaderBar.h"
 #include "ui/LibraryPanel.h"
-#include "ui/LookAndFeel.h"
+#include "shared/ui/LookAndFeel.h"
 #include "ui/ModulePanel.h"
 #include "ui/KitPanel.h"
 #include "ui/TunerPanel.h"
@@ -31,7 +31,7 @@ public:
 
 private:
     AmpStackProcessor& processor;
-    AmpLookAndFeel lookAndFeel;
+    DieslLookAndFeel lookAndFeel;
     DelayedTooltipWindow tooltips { this };
     HeaderBar header;
     ChainStrip chain;

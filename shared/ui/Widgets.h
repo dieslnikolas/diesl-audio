@@ -3,9 +3,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "LookAndFeel.h"
-#include "../Parameters.h"
 
-namespace ampstack
+namespace diesl
 {
 
 // Tooltips that wait on every element. JUCE's TooltipWindow shows the next tip at once while one was just
@@ -37,10 +36,12 @@ private:
 };
 
 // Rotary knob with its name underneath, bound to a parameter. Double-click resets to default.
+// help: the hover text after the name (what the knob does and when to touch it).
 class Knob : public juce::Component
 {
 public:
-    Knob (juce::AudioProcessorValueTreeState& state, const juce::String& paramId, const juce::String& label, juce::Colour colour)
+    Knob (juce::AudioProcessorValueTreeState& state, const juce::String& paramId, const juce::String& label, juce::Colour colour,
+          const juce::String& help = {})
         : title (label)
     {
         slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -54,7 +55,7 @@ public:
         if (auto* p = state.getParameter (paramId))
             slider.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
         slider.onValueChange = [this] { repaint(); };
-        setHelp (parameterHelp (paramId));
+        setHelp (help);
     }
 
     void setHelp (const juce::String& text) { slider.setTooltip (text.isEmpty() ? title : title + ": " + text); }
@@ -71,10 +72,10 @@ public:
     {
         auto r = getLocalBounds().removeFromBottom (34);
         g.setColour (palette::text);
-        g.setFont (AmpLookAndFeel::font (13.5f, true));
+        g.setFont (DieslLookAndFeel::font (13.5f, true));
         g.drawText (title.toUpperCase(), r.removeFromTop (17), juce::Justification::centred);
         g.setColour (palette::textDim);
-        g.setFont (AmpLookAndFeel::font (13.0f));
+        g.setFont (DieslLookAndFeel::font (13.0f));
         g.drawText (slider.getTextFromValue (slider.getValue()), r, juce::Justification::centred);
     }
 
@@ -132,11 +133,11 @@ public:
         g.setColour (colour.withAlpha (isOn ? 1.0f : 0.85f));
         g.fillRoundedRectangle (pill, 11.0f);
         g.setColour (palette::background);
-        g.setFont (AmpLookAndFeel::font (12.5f, true));
+        g.setFont (DieslLookAndFeel::font (12.5f, true));
         g.drawText (isOn ? "ON" : "OFF", pill, juce::Justification::centred);
 
         g.setColour (palette::text);
-        g.setFont (AmpLookAndFeel::font (14.5f, true));
+        g.setFont (DieslLookAndFeel::font (14.5f, true));
         g.drawFittedText (getName(), content.toNearestInt(), juce::Justification::centredLeft, 1, 0.85f);
     }
 };
@@ -242,4 +243,4 @@ private:
     int clipHold = 0;
 };
 
-} // namespace ampstack
+} // namespace diesl

@@ -11,9 +11,6 @@ struct AmpStackProcessor::Params
     {
         auto get = [&s] (const char* id) { return s.getRawParameterValue (id); };
         inGain = get (ids::inGain); outGain = get (ids::outGain); limOn = get (ids::limOn); limCeiling = get (ids::limCeiling);
-        gateOn = get (ids::gateOn); gateThreshold = get (ids::gateThreshold); gateRelease = get (ids::gateRelease); gateAttack = get (ids::gateAttack);
-        compOn = get (ids::compOn); compThreshold = get (ids::compThreshold); compRatio = get (ids::compRatio);
-        compAttack = get (ids::compAttack); compRelease = get (ids::compRelease); compMakeup = get (ids::compMakeup);
         pitchOn = get (ids::pitchOn); pitchMode = get (ids::pitchMode);
         octDown = get (ids::octDown); octUp = get (ids::octUp); octDry = get (ids::octDry);
         shiftSemitones = get (ids::shiftSemitones); shiftMix = get (ids::shiftMix);
@@ -24,9 +21,6 @@ struct AmpStackProcessor::Params
         revMix = get (ids::revMix); revLowCut = get (ids::revLowCut); revHighCut = get (ids::revHighCut);
         ampOn = get (ids::ampOn); ampInput = get (ids::ampInput); ampOutput = get (ids::ampOutput); ampNormalise = get (ids::ampNormalise);
         cabOn = get (ids::cabOn); cabLevel = get (ids::cabLevel);
-        eqOn = get (ids::eqOn); eqLowCut = get (ids::eqLowCut); eqLow = get (ids::eqLow);
-        eqMid1 = get (ids::eqMid1); eqMid1Freq = get (ids::eqMid1Freq); eqMid2 = get (ids::eqMid2); eqMid2Freq = get (ids::eqMid2Freq);
-        eqHigh = get (ids::eqHigh); eqHighCut = get (ids::eqHighCut);
         dblOn = get (ids::dblOn); dblMix = get (ids::dblMix); dblWidth = get (ids::dblWidth);
         dblSpread = get (ids::dblSpread); dblHumanize = get (ids::dblHumanize);
         bassOn = get (ids::bassOn); bassMode = get (ids::bassMode); bassLevel = get (ids::bassLevel); bassTone = get (ids::bassTone); bassDrive = get (ids::bassDrive);
@@ -34,15 +28,12 @@ struct AmpStackProcessor::Params
     }
 
     std::atomic<float>* inGain, *outGain, *limOn, *limCeiling;
-    std::atomic<float>* gateOn, *gateThreshold, *gateRelease, *gateAttack;
-    std::atomic<float>* compOn, *compThreshold, *compRatio, *compAttack, *compRelease, *compMakeup;
     std::atomic<float>* pitchOn, *pitchMode, *octDown, *octUp, *octDry, *shiftSemitones, *shiftMix;
     std::atomic<float>* pedalOn, *pedalInput, *pedalOutput;
     std::atomic<float>* dlyOn, *dlyTime, *dlySync, *dlyDivision, *dlyFeedback, *dlyMix, *dlyTone, *dlyPingPong;
     std::atomic<float>* revOn, *revSize, *revDecay, *revPredelay, *revTone, *revMix, *revLowCut, *revHighCut;
     std::atomic<float>* ampOn, *ampInput, *ampOutput, *ampNormalise;
     std::atomic<float>* cabOn, *cabLevel;
-    std::atomic<float>* eqOn, *eqLowCut, *eqLow, *eqMid1, *eqMid1Freq, *eqMid2, *eqMid2Freq, *eqHigh, *eqHighCut;
     std::atomic<float>* dblOn, *dblMix, *dblWidth, *dblSpread, *dblHumanize;
     std::atomic<float>* bassOn, *bassMode, *bassLevel, *bassTone, *bassDrive, *guitarLevel;
 };
@@ -71,12 +62,6 @@ namespace
             d[i] *= g.getNextValue();
     }
 
-    void storeMin (std::atomic<float>& a, float v)
-    {
-        float cur = a.load (std::memory_order_relaxed);
-        while (v < cur && ! a.compare_exchange_weak (cur, v, std::memory_order_relaxed)) {}
-    }
-
     void storeMax (std::atomic<float>& a, float v)
     {
         float cur = a.load (std::memory_order_relaxed);
@@ -92,6 +77,8 @@ AmpStackProcessor::AmpStackProcessor()
       presets (*this),
       p (std::make_unique<Params> (apvts))
 {
+    for (auto* m : { (EffectModule*) &gate, (EffectModule*) &comp, (EffectModule*) &eq })
+        m->attach (apvts);
     presets.ensureFactoryPresets();
     // Program 0 is "no preset", so a fresh instance does not look as if the first preset were loaded.
     programNames = presets.getPresetNames();
@@ -149,14 +136,15 @@ void AmpStackProcessor::prepareToPlay (double sr, int samplesPerBlock)
 
 void AmpStackProcessor::prepareDsp()
 {
-    gate.prepare (sampleRate);
-    comp.prepare (sampleRate);
+    // Everything up to the doubler runs in mono.
+    gate.prepare (sampleRate, maxBlock, 1);
+    comp.prepare (sampleRate, maxBlock, 1);
     octaver.prepare (sampleRate, 2);
     octaver.setRatio (0, 0.5f);
     octaver.setRatio (1, 2.0f);
     sub.prepare (sampleRate);
     shifter.prepare (sampleRate, maxBlock);
-    eq.prepare (sampleRate);
+    eq.prepare (sampleRate, maxBlock, 1);
     doubler.prepare (sampleRate);
     bass.prepare (sampleRate);
     cab.prepare ({ sampleRate, (juce::uint32) maxBlock, 1 });
@@ -164,7 +152,7 @@ void AmpStackProcessor::prepareDsp()
     reverb.prepare (sampleRate);
     limiter.prepare (sampleRate);
 
-    for (auto* buf : { &octDownBuf, &octUpBuf, &subBuf, &bassBuf, &rightBuf, &eqDryBuf })
+    for (auto* buf : { &octDownBuf, &octUpBuf, &subBuf, &bassBuf, &rightBuf })
         buf->assign ((size_t) maxBlock, 0.0f);
 
     for (auto* g : { &inGain, &outGain, &pedalIn, &pedalOut, &ampIn, &ampOut, &cabGain, &guitarGain, &bassGain })
@@ -244,25 +232,16 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
         }
     }
 
-    if (const bool isOn = on (p->gateOn); enabled (Module::gate, isOn) || isOn)
-    {
-        gate.setParameters (val (p->gateThreshold), val (p->gateRelease), val (p->gateAttack));
-        storeMax (gateInputPeak, peakOf (x, n));
-        gate.process (x, n);
-        storeMin (gateMaxReduction, gate.reduction.load());
-    }
+    float* mono[] { x };
+    if (const bool isOn = gate.isOn(); enabled (Module::gate, isOn) || isOn)
+        gate.process (mono, 1, n);
     else
-        gate.reduction.store (0.0f);
+        gate.processBypassed();
 
-    if (const bool isOn = on (p->compOn); enabled (Module::comp, isOn) || isOn)
-    {
-        comp.setParameters (val (p->compThreshold), val (p->compRatio), val (p->compAttack), val (p->compRelease), val (p->compMakeup));
-        storeMax (compInputPeak, peakOf (x, n));
-        comp.process (x, n);
-        storeMin (compMaxReduction, comp.reduction.load());
-    }
+    if (const bool isOn = comp.isOn(); enabled (Module::comp, isOn) || isOn)
+        comp.process (mono, 1, n);
     else
-        comp.reduction.store (0.0f);
+        comp.processBypassed();
 
     // The poly octaver and the clean sub feed both the pitch block and the bass voice; each runs at
     // most once per block, and only when something needs it.
@@ -364,25 +343,11 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
     else
         wasOn[(size_t) Module::cab] = false;
 
-    if (const bool isOn = on (p->eqOn); isOn)
+    if (eq.isOn())
     {
         if (enabled (Module::eq, true))
             eq.reset();
-        eq.setSettings ({ val (p->eqLowCut), val (p->eqLow), val (p->eqMid1Freq), val (p->eqMid1),
-                          val (p->eqMid2Freq), val (p->eqMid2), val (p->eqHigh), val (p->eqHighCut) });
-        const bool delta = eqDelta.load(), compare = eqCompare.load();
-        if (eqTapIn.active.load())
-            eqTapIn.push (x, n);
-        if (delta || compare)
-            std::copy (x, x + n, eqDryBuf.begin());
-        eq.process (x, n); // keeps running while comparing, so switching back is seamless
-        if (compare)
-            std::copy (eqDryBuf.begin(), eqDryBuf.begin() + n, x);
-        else if (delta)
-            for (int i = 0; i < n; ++i)
-                x[i] -= eqDryBuf[(size_t) i];
-        if (eqTapOut.active.load())
-            eqTapOut.push (x, n);
+        eq.process (mono, 1, n);
     }
     else
         wasOn[(size_t) Module::eq] = false;
@@ -495,6 +460,17 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
         limiter.reduction.store (0.0f);
 
     storeMax (outputPeak, std::max (peakOf (left, n), numOut > 1 ? peakOf (right, n) : 0.0f));
+}
+
+EffectModule* AmpStackProcessor::getEffectModule (Module m)
+{
+    switch (m)
+    {
+        case Module::gate: return &gate;
+        case Module::comp: return &comp;
+        case Module::eq: return &eq;
+        default: return nullptr;
+    }
 }
 
 size_t AmpStackProcessor::getMemoryEstimate() const

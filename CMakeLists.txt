@@ -49,4 +49,7 @@ target_compile_definitions(nam_headers INTERFACE NAM_SAMPLE_FLOAT NAM_ENABLE_A2_
 target_link_libraries(nam_core PUBLIC nam_headers)
 target_compile_options(nam_core PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS} $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
 
+include(shared/DieslShared.cmake)
+
+add_subdirectory(plugins/modules)
 add_subdirectory(plugins/ampstack)

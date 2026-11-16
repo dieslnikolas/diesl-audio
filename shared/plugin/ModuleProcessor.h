@@ -1,0 +1,80 @@
+#pragma once
+
+#include "shared/core/EffectModule.h"
+#include "shared/ui/LookAndFeel.h"
+#include "shared/ui/Widgets.h"
+
+namespace diesl
+{
+
+// Wraps one EffectModule into a plugin of its own (Diesl Gate, Diesl Comp, Diesl EQ): the module's
+// parameters and page, plus a small header with the name, on/off and in / out meters.
+class ModuleProcessor : public juce::AudioProcessor
+{
+public:
+    explicit ModuleProcessor (std::unique_ptr<EffectModule> module);
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using juce::AudioProcessor::processBlock;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return module->getInfo().pluginName; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    EffectModule& getModule() { return *module; }
+    juce::AudioProcessorValueTreeState& getState() { return state; }
+
+    // Peaks since the editor last took them with exchange().
+    std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
+
+private:
+    void processChunk (juce::AudioBuffer<float>& buffer, int start, int n);
+
+    std::unique_ptr<EffectModule> module;
+    juce::AudioProcessorValueTreeState state;
+    int maxBlock = 0;
+    bool wasOn = false;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ModuleProcessor)
+};
+
+class ModuleEditor : public juce::AudioProcessorEditor, private juce::Timer
+{
+public:
+    explicit ModuleEditor (ModuleProcessor&);
+    ~ModuleEditor() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+    static constexpr int baseWidth = 920, baseHeight = 600;
+
+private:
+    void timerCallback() override;
+
+    ModuleProcessor& processor;
+    DieslLookAndFeel lookAndFeel;
+    DelayedTooltipWindow tooltips { this };
+    PowerButton power;
+    LevelMeter inMeter, outMeter;
+    std::unique_ptr<juce::Component> page;
+    juce::Rectangle<int> panelArea, meterLabels;
+};
+
+} // namespace diesl

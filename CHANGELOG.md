@@ -2,6 +2,11 @@
 
 ## 2026-11-16
 
+- Gate, compressor and EQ are now modules shared by AmpStack and three new plugins of their own:
+  **Diesl Gate**, **Diesl Comp** and **Diesl EQ** (VST3, LV2, standalone). Same knobs, graphs and help as
+  the blocks in AmpStack, with a small header (on/off, in / out meters). Stereo-linked gate and compressor,
+  EQ on both channels. AmpStack sounds and looks the same; presets and projects keep working.
+
 - Doubler page: the stage from above (you in the middle, the doubles left / right by Width and Double) and
   live lanes showing how late each double plays, with a trail for the Humanize drift.
 - Reverb page: a picture of one pluck through the reverb (pre-delay, early reflections by Size, tail over

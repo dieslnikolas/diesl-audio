@@ -103,14 +103,14 @@ void TunerPanel::paint (juce::Graphics& g)
     area.removeFromBottom (60);
 
     g.setColour (palette::textDim);
-    g.setFont (AmpLookAndFeel::font (15.0f, true));
+    g.setFont (DieslLookAndFeel::font (15.0f, true));
     g.drawText ("TUNER   A4 = 440 Hz", area.removeFromTop (24), juce::Justification::centred);
 
     // Note name with a glow in the state colour.
     auto noteArea = area.removeFromTop (area.getHeight() / 2);
     {
         juce::GlyphArrangement glyphs;
-        glyphs.addFittedText (AmpLookAndFeel::font (150.0f, true), hasNote ? PitchDetector::noteName (midi) : "-",
+        glyphs.addFittedText (DieslLookAndFeel::font (150.0f, true), hasNote ? PitchDetector::noteName (midi) : "-",
                               (float) noteArea.getX(), (float) noteArea.getY(), (float) noteArea.getWidth(),
                               (float) noteArea.getHeight(), juce::Justification::centred, 1);
         juce::Path text;
@@ -125,7 +125,7 @@ void TunerPanel::paint (juce::Graphics& g)
 
         if (hasNote)
         {
-            g.setFont (AmpLookAndFeel::font (28.0f));
+            g.setFont (DieslLookAndFeel::font (28.0f));
             g.setColour (palette::textDim.withMultipliedAlpha (presence));
             g.drawText (juce::String (midi / 12 - 1), noteArea.withTrimmedLeft (noteArea.getWidth() / 2 + 90).withTrimmedTop (60),
                         juce::Justification::topLeft);
@@ -154,7 +154,7 @@ void TunerPanel::paint (juce::Graphics& g)
         g.setColour (c == 0 ? palette::on.withAlpha (0.8f) : palette::outline.brighter (0.3f));
         g.fillRect (juce::Rectangle<float> (xFor (c) - 1.0f, scale.getCentreY() - h * 0.5f, 2.0f, h));
         g.setColour (palette::textDim);
-        g.setFont (AmpLookAndFeel::font (12.0f));
+        g.setFont (DieslLookAndFeel::font (12.0f));
         if (c % 25 == 0 || std::abs (c) == 50)
             g.drawText ((c > 0 ? "+" : "") + juce::String (c),
                         juce::Rectangle<float> (xFor (c) - 20.0f, scale.getBottom() - 4.0f, 40.0f, 16.0f), juce::Justification::centred);
@@ -171,7 +171,7 @@ void TunerPanel::paint (juce::Graphics& g)
     }
 
     g.setColour (palette::textDim);
-    g.setFont (AmpLookAndFeel::font (17.0f));
+    g.setFont (DieslLookAndFeel::font (17.0f));
     const auto reading = ! hasNote ? juce::String ("Play a single string")
                                    : juce::String (frequency, 1) + " Hz   " + (cents >= 0 ? "+" : "") + juce::String (cents, 1) + " cents";
     g.drawText (reading, area.removeFromTop (40), juce::Justification::centred);

@@ -6,6 +6,8 @@ Everything here builds and runs natively on Linux, no Wine or yabridge.
 | Path | What |
 |---|---|
 | `plugins/ampstack/` | **AmpStack** - guitar rig plugin (NAM amp, IR cab, gate, comp, EQ, pitch, doubler, bass sim) |
+| `plugins/modules/` | **Diesl Gate**, **Diesl Comp**, **Diesl EQ** - AmpStack's blocks as plugins of their own |
+| `shared/` | Code shared by all plugins: effect modules, DSP helpers, look and feel, widgets |
 | `reaper/scripts/` | Reaper scripts (none yet) |
 | `plugins/ampstack/presets/` | Genre presets (copies of what the generator installs) |
 | `docs/` | Guides and screenshots |
@@ -44,6 +46,25 @@ A full guitar chain in one native plugin (VST3, LV2, standalone):
   (record twice, pan one take left and one right). Regenerate with `scripts/make-genre-presets.py`.
 - Resizable UI (drag the corner), Tab cycles through the chain blocks, double-click a knob to reset it.
 
+### Modules and the Diesl plugins
+
+Gate, compressor and EQ are **modules** (`shared/modules/<name>/`): parameters, DSP and page in one place.
+The same module is a block in AmpStack's chain and, wrapped by `ModuleProcessor`, a plugin of its own:
+**Diesl Gate**, **Diesl Comp** and **Diesl EQ** (VST3, LV2, standalone; stereo-linked, mono works too).
+Parameter ids are the same in both, so an AmpStack preset's EQ settings mean the same in Diesl EQ.
+
+```
+shared/core/            EffectModule interface, DSP helpers, spectrum, signal taps
+shared/ui/              look and feel, knobs and switches, ModulePage (graphs + knob row)
+shared/modules/<name>/  <Name>Dsp.h, <Name>Module.h/.cpp (parameters, processing, page), <Name>Tests.cpp
+shared/plugin/          ModuleProcessor: one module as a plugin, with a small header (name, on/off, meters)
+```
+
+A new module plugin is one line in `plugins/modules/CMakeLists.txt`:
+`diesl_add_module_plugin(DieslEQ NAME "Diesl EQ" MODULE diesl::EqModule HEADER modules/eq/EqModule.h CODE Deqz ...)`.
+
+![Diesl EQ](docs/screenshots/Diesl-EQ.png)
+
 ### CPU
 
 Measured on a Ryzen 7 9800X3D, 48 kHz, 128-sample buffer, with an A2 capture (EVH 5150III):
@@ -78,7 +99,7 @@ Needs CMake, Ninja and a C++20 compiler, plus the usual JUCE Linux packages (ALS
 ```sh
 git clone --recurse-submodules --shallow-submodules <repo>
 cd diesl-audio
-scripts/deploy.sh          # build, run the tests, install to ~/.vst3, ~/.lv2 and ~/.local/bin/ampstack
+scripts/deploy.sh          # build, run the tests, install to ~/.vst3, ~/.lv2 and ~/.local/bin (ampstack, diesl-eq, ...)
 scripts/deploy.sh --check  # show what is installed
 ```
 
@@ -91,7 +112,10 @@ Reaper finds the plugin after a restart (or Preferences > Plug-ins > VST > Re-sc
 state and preset round trips, the library and the editor. `AMPSTACK_SCREENSHOT=<dir>` also writes a PNG of every
 block's page; `AMPSTACK_BENCH_MODEL=<file.nam>` benchmarks the full chain with a real capture.
 
-The plugin also passes [pluginval](https://github.com/Tracktion/pluginval) at strictness level 8.
+Module tests live next to their module (`shared/modules/*/…Tests.cpp`) and run in the same suite, together
+with checks that the Diesl plugins' parameters are exactly AmpStack's and that the built VST3s load and play.
+
+All four plugins pass [pluginval](https://github.com/Tracktion/pluginval) at strictness level 8.
 
 ## Licensing
 

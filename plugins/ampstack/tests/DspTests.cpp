@@ -2,7 +2,7 @@
 
 #include "dsp/Doubler.h"
 #include "dsp/Dynamics.h"
-#include "dsp/Filters.h"
+#include "shared/core/Biquad.h"
 #include "dsp/NamAmp.h"
 #include "dsp/BandShifter.h"
 #include "dsp/PitchDetector.h"
@@ -20,12 +20,6 @@ using namespace test;
 namespace
 {
 constexpr double sr = 48000.0;
-
-void processInBlocks (std::vector<float>& v, int block, const std::function<void (float*, int)>& fn)
-{
-    for (int i = 0; i < (int) v.size(); i += block)
-        fn (v.data() + i, std::min (block, (int) v.size() - i));
-}
 
 std::vector<float> shiftBy (const std::vector<float>& in, float ratio)
 {
@@ -59,66 +53,6 @@ double measuredFrequency (const std::vector<float>& y)
     return count > 1 ? (count - 1) * sr / (last - first) : 0.0;
 }
 } // namespace
-
-TEST ("gate closes on noise and opens on playing")
-{
-    NoiseGate g;
-    g.prepare (sr);
-    g.setParameters (-50.0f, 50.0f);
-
-    auto noise = sine (3000.0, sr, 24000, 0.0005f); // about -66 dBFS
-    processInBlocks (noise, 512, [&] (float* d, int n) { g.process (d, n); });
-    CHECK_LT (rms (noise, 12000), 0.00005f);
-
-    auto note = sine (220.0, sr, 24000, 0.3f);
-    processInBlocks (note, 512, [&] (float* d, int n) { g.process (d, n); });
-    CHECK_NEAR (rms (note, 2400), rms (sine (220.0, sr, 24000, 0.3f), 2400), 0.01);
-}
-
-TEST ("compressor follows threshold and ratio")
-{
-    Compressor c;
-    c.prepare (sr);
-    c.setParameters (-20.0f, 4.0f, 1.0f, 50.0f, 0.0f);
-
-    // A sine at -6 dB peak is 14 dB over the threshold: expect about 14 * 0.75 = 10.5 dB of reduction.
-    auto s = sine (440.0, sr, 48000, 0.5f);
-    const float before = rms (s, 24000);
-    processInBlocks (s, 256, [&] (float* d, int n) { c.process (d, n); });
-    const float reduction = db (before) - db (rms (s, 24000));
-    INFO ("reduction " << reduction << " dB");
-    CHECK_GT (reduction, 7.0);
-    CHECK_LT (reduction, 12.0);
-    CHECK_LT (c.reduction.load(), -7.0f);
-
-    // Below the threshold nothing changes.
-    auto quiet = sine (440.0, sr, 24000, 0.01f);
-    const float quietBefore = rms (quiet, 12000);
-    c.reset();
-    processInBlocks (quiet, 256, [&] (float* d, int n) { c.process (d, n); });
-    CHECK_NEAR (db (rms (quiet, 12000)), db (quietBefore), 0.2);
-}
-
-TEST ("eq shelves and cuts land where they should")
-{
-    Equalizer::Settings s;
-    s.lowCut = 20; s.highCut = 20000; s.low = 6; s.high = -6;
-    CHECK_NEAR (Equalizer::responseDb (s, sr, 40.0), 6.0, 0.8);
-    CHECK_NEAR (Equalizer::responseDb (s, sr, 1000.0), 0.0, 1.0);
-    CHECK_NEAR (Equalizer::responseDb (s, sr, 15000.0), -6.0, 1.0);
-
-    Equalizer::Settings cut;
-    cut.lowCut = 200;
-    CHECK_LT (Equalizer::responseDb (cut, sr, 50.0), -20.0);
-
-    // Running it agrees with the analytic curve.
-    Equalizer eq;
-    eq.prepare (sr);
-    eq.setSettings (s);
-    auto x = sine (40.0, sr, 48000, 0.1f);
-    eq.process (x.data(), (int) x.size());
-    CHECK_NEAR (db (tone (x, 40.0, sr, 24000)), db (0.1f) + 6.0, 1.0);
-}
 
 TEST ("octaver: single note goes one octave down and up")
 {

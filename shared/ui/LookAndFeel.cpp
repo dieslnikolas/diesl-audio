@@ -1,9 +1,9 @@
 #include "LookAndFeel.h"
 
-namespace ampstack
+namespace diesl
 {
 
-AmpLookAndFeel::AmpLookAndFeel()
+DieslLookAndFeel::DieslLookAndFeel()
 {
     setDefaultSansSerifTypefaceName ("Noto Sans");
 
@@ -36,12 +36,12 @@ AmpLookAndFeel::AmpLookAndFeel()
     setColour (juce::TooltipWindow::outlineColourId, palette::outline);
 }
 
-juce::Font AmpLookAndFeel::font (float height, bool bold)
+juce::Font DieslLookAndFeel::font (float height, bool bold)
 {
     return juce::Font (juce::FontOptions ("Noto Sans", height, bold ? juce::Font::bold : juce::Font::plain));
 }
 
-void AmpLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float start, float end,
+void DieslLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float start, float end,
                                        juce::Slider& slider)
 {
     // A machined knob sitting in a lit ring: the value arc glows in the block colour, the body has a
@@ -135,7 +135,7 @@ void AmpLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, i
     g.fillPath (pointerStroke);
 }
 
-void AmpLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float,
+void DieslLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float,
                                        juce::Slider::SliderStyle, juce::Slider& slider)
 {
     const auto r = juce::Rectangle<int> (x, y, w, h).toFloat();
@@ -148,7 +148,7 @@ void AmpLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, i
     g.fillEllipse (juce::Rectangle<float> (12.0f, 12.0f).withCentre ({ pos, r.getCentreY() }));
 }
 
-void AmpLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool highlighted, bool)
+void DieslLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool highlighted, bool)
 {
     // Power LED: a ring with a lit centre in the button's tick colour.
     const auto colour = b.findColour (juce::ToggleButton::tickColourId);
@@ -173,7 +173,7 @@ void AmpLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b,
     g.strokePath (icon, juce::PathStrokeType (std::max (1.4f, s * 0.08f), juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
-void AmpLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour& base, bool highlighted, bool down)
+void DieslLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour& base, bool highlighted, bool down)
 {
     const auto r = b.getLocalBounds().toFloat().reduced (0.5f);
     auto colour = b.getToggleState() ? b.findColour (juce::TextButton::buttonOnColourId) : base;
@@ -187,31 +187,31 @@ void AmpLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, c
     g.drawRoundedRectangle (r, 6.0f, 1.0f);
 }
 
-juce::Font AmpLookAndFeel::getTextButtonFont (juce::TextButton&, int buttonHeight)
+juce::Font DieslLookAndFeel::getTextButtonFont (juce::TextButton&, int buttonHeight)
 {
     return font (std::min (15.0f, buttonHeight * 0.5f), true);
 }
 
-void AmpLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int width, int height)
+void DieslLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int width, int height)
 {
     g.fillAll (palette::panelRaised);
     g.setColour (palette::outline);
     g.drawRect (0, 0, width, height);
 }
 
-void AmpLookAndFeel::fillTextEditorBackground (juce::Graphics& g, int width, int height, juce::TextEditor& e)
+void DieslLookAndFeel::fillTextEditorBackground (juce::Graphics& g, int width, int height, juce::TextEditor& e)
 {
     g.setColour (e.findColour (juce::TextEditor::backgroundColourId));
     g.fillRoundedRectangle (juce::Rectangle<int> (width, height).toFloat(), 6.0f);
 }
 
-void AmpLookAndFeel::drawTextEditorOutline (juce::Graphics& g, int width, int height, juce::TextEditor& e)
+void DieslLookAndFeel::drawTextEditorOutline (juce::Graphics& g, int width, int height, juce::TextEditor& e)
 {
     g.setColour (e.hasKeyboardFocus (true) ? palette::accent.withAlpha (0.7f) : palette::outline);
     g.drawRoundedRectangle (juce::Rectangle<int> (width, height).toFloat().reduced (0.5f), 6.0f, 1.0f);
 }
 
-void AmpLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar&, int x, int y, int w, int h, bool vertical,
+void DieslLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar&, int x, int y, int w, int h, bool vertical,
                                     int thumbStart, int thumbSize, bool over, bool down)
 {
     const auto thumb = vertical ? juce::Rectangle<int> (x, thumbStart, w, thumbSize) : juce::Rectangle<int> (thumbStart, y, thumbSize, h);
@@ -311,4 +311,4 @@ namespace icons
     }
 } // namespace icons
 
-} // namespace ampstack
+} // namespace diesl

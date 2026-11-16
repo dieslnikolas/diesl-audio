@@ -1,396 +1,9 @@
 #include "ModulePanel.h"
-#include "../dsp/Spectrum.h"
 
 #include <map>
 
 namespace ampstack
 {
-
-// --- EQ curve -----------------------------------------------------------------------------------
-
-// The EQ curve over a live spectrum: grey = what goes into the EQ, colour = what comes out, so a cut or a
-// boost shows as the gap between the two.
-class ModulePanel::EqCurve : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
-{
-public:
-    EqCurve (AmpStackProcessor& p, juce::Colour c) : processor (p), colour (c)
-    {
-        // What the spectrum shows: both, only before the EQ (blue) or only after it (block colour).
-        const std::pair<juce::TextButton*, View> buttons[] { { &showBoth, View::both }, { &showBefore, View::before }, { &showAfter, View::after } };
-        for (auto [b, v] : buttons)
-        {
-            b->setClickingTogglesState (false);
-            b->setColour (juce::TextButton::buttonOnColourId, v == View::before ? beforeColour : (v == View::after ? colour : palette::panelRaised.brighter (0.3f)));
-            b->setColour (juce::TextButton::textColourOnId, palette::background);
-            b->onClick = [this, v = v] { setView (v); };
-            addAndMakeVisible (b);
-        }
-        showBefore.setTooltip ("Spectrum of the guitar before the EQ (blue)");
-        showAfter.setTooltip ("Spectrum after the EQ (green): what you hear");
-        showBoth.setTooltip ("Both on top of each other: where green sits under blue, the EQ takes something away");
-        setView (View::both);
-        inDb.fill (floorDb);
-        outDb.fill (floorDb);
-        processor.eqTapIn.active = true;
-        processor.eqTapOut.active = true;
-        setTooltip ("The bright line is your EQ. Behind it: blue = the guitar before the EQ, green = after it.");
-        startTimerHz (30);
-    }
-
-    ~EqCurve() override
-    {
-        processor.eqTapIn.active = false;
-        processor.eqTapOut.active = false;
-    }
-
-    void paint (juce::Graphics& g) override
-    {
-        auto r = getLocalBounds().toFloat();
-        g.setColour (palette::background);
-        g.fillRoundedRectangle (r, 8.0f);
-
-        auto plot = r.reduced (12.0f, 10.0f);
-        auto xFor = [&] (double f) { return plot.getX() + plot.getWidth() * (float) (std::log (f / 20.0) / std::log (1000.0)); };
-        auto yFor = [&] (float db) { return plot.getCentreY() - db / 15.0f * plot.getHeight() * 0.5f; };
-        auto ySpec = [&] (float db) { return juce::jmap (juce::jlimit (floorDb, topDb, db), floorDb, topDb, plot.getBottom(), plot.getY()); };
-
-        g.setFont (AmpLookAndFeel::font (11.5f));
-        for (double f : { 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 })
-        {
-            g.setColour (palette::outline.withAlpha (0.6f));
-            g.drawVerticalLine ((int) xFor (f), plot.getY(), plot.getBottom());
-            g.setColour (palette::textDim.withAlpha (0.7f));
-            g.drawText (f >= 1000.0 ? juce::String ((int) (f / 1000.0)) + "k" : juce::String ((int) f),
-                        juce::Rectangle<float> (xFor (f) + 3.0f, plot.getBottom() - 14.0f, 30.0f, 14.0f), juce::Justification::left);
-        }
-        for (float db : { -12.0f, -6.0f, 0.0f, 6.0f, 12.0f })
-        {
-            g.setColour (db == 0.0f ? palette::outline : palette::outline.withAlpha (0.4f));
-            g.drawHorizontalLine ((int) yFor (db), plot.getX(), plot.getRight());
-        }
-
-        // Spectra: blue = before the EQ, block colour = after it.
-        auto spectrumPath = [&] (const std::array<float, points>& v, bool closed) {
-            juce::Path path;
-            if (closed)
-                path.startNewSubPath (plot.getX(), plot.getBottom());
-            for (int i = 0; i < points; ++i)
-            {
-                const juce::Point<float> pt (plot.getX() + plot.getWidth() * (float) i / (float) (points - 1), ySpec (v[(size_t) i]));
-                closed || i > 0 ? path.lineTo (pt) : path.startNewSubPath (pt);
-            }
-            if (closed)
-            {
-                path.lineTo (plot.getRight(), plot.getBottom());
-                path.closeSubPath();
-            }
-            return path;
-        };
-        if (view != View::after)
-        {
-            g.setColour (beforeColour.withAlpha (0.22f));
-            g.fillPath (spectrumPath (inDb, true));
-            g.setColour (beforeColour.withAlpha (0.8f));
-            g.strokePath (spectrumPath (inDb, false), juce::PathStrokeType (1.3f, juce::PathStrokeType::curved));
-        }
-        if (view != View::before)
-        {
-            g.setColour (colour.withAlpha (0.22f));
-            g.fillPath (spectrumPath (outDb, true));
-            g.setColour (colour.withAlpha (0.9f));
-            g.strokePath (spectrumPath (outDb, false), juce::PathStrokeType (1.3f, juce::PathStrokeType::curved));
-        }
-
-        const auto s = settings();
-        juce::Path curve;
-        for (int i = 0; i <= 200; ++i)
-        {
-            const double f = 20.0 * std::pow (1000.0, i / 200.0);
-            const float db = juce::jlimit (-15.0f, 15.0f, Equalizer::responseDb (s, 48000.0, f));
-            const juce::Point<float> pt (xFor (f), yFor (db));
-            i == 0 ? curve.startNewSubPath (pt) : curve.lineTo (pt);
-        }
-        const bool isOn = processor.getState().getRawParameterValue (ids::eqOn)->load() > 0.5f;
-        const bool active = isOn;
-        juce::Path fill (curve);
-        fill.lineTo (plot.getRight(), yFor (0.0f));
-        fill.lineTo (plot.getX(), yFor (0.0f));
-        fill.closeSubPath();
-        g.setColour (colour.withAlpha (active ? 0.15f : 0.05f));
-        g.fillPath (fill);
-        juce::Path stroke;
-        juce::PathStrokeType (2.2f, juce::PathStrokeType::curved).createStrokedPath (stroke, curve);
-        if (active)
-            juce::DropShadow (colour.withAlpha (0.5f), 8, {}).drawForPath (g, stroke);
-        g.setColour (active ? colour : palette::textDim);
-        g.fillPath (stroke);
-
-    }
-
-    void resized() override
-    {
-        auto row = getLocalBounds().reduced (14, 10).removeFromTop (22).removeFromRight (276);
-        for (auto* b : { &showBoth, &showBefore, &showAfter })
-            b->setBounds (row.removeFromLeft (92).withTrimmedRight (4));
-    }
-
-private:
-    enum class View { both, before, after };
-    void setView (View v)
-    {
-        view = v;
-        showBoth.setToggleState (v == View::both, juce::dontSendNotification);
-        showBefore.setToggleState (v == View::before, juce::dontSendNotification);
-        showAfter.setToggleState (v == View::after, juce::dontSendNotification);
-        repaint();
-    }
-
-    static constexpr int points = 240;
-    inline static const juce::Colour beforeColour { 0xff6fa8ff };
-    View view = View::both;
-    juce::TextButton showBoth { "Both" }, showBefore { "Before EQ" }, showAfter { "After EQ" };
-    static constexpr float floorDb = -110.0f, topDb = -15.0f; // spectrum plot range
-
-    Equalizer::Settings settings() const
-    {
-        auto& st = processor.getState();
-        auto v = [&st] (const char* id) { return st.getRawParameterValue (id)->load(); };
-        return { v (ids::eqLowCut), v (ids::eqLow), v (ids::eqMid1Freq), v (ids::eqMid1),
-                 v (ids::eqMid2Freq), v (ids::eqMid2), v (ids::eqHigh), v (ids::eqHighCut) };
-    }
-
-    // Spectrum of a tap; peaks fall slowly so the picture is calm.
-    void analyse (const SignalTap& tap, std::array<float, points>& shown)
-    {
-        tap.read (samples.data(), (int) samples.size());
-        std::array<float, points> now {};
-        analyser.analyse (samples.data(), processor.getSampleRate() > 0.0 ? processor.getSampleRate() : 48000.0, now);
-        for (int i = 0; i < points; ++i)
-        {
-            auto& v = shown[(size_t) i];
-            v = now[(size_t) i] > v ? now[(size_t) i] : v - 1.5f;
-        }
-    }
-
-    void timerCallback() override
-    {
-        analyse (processor.eqTapIn, inDb);
-        analyse (processor.eqTapOut, outDb);
-        repaint();
-    }
-
-    AmpStackProcessor& processor;
-    juce::Colour colour;
-    SpectrumAnalyser<points> analyser;
-    std::vector<float> samples = std::vector<float> ((size_t) SpectrumAnalyser<points>::size);
-    std::array<float, points> inDb {}, outDb {};
-};
-
-// --- Gate / compressor graph ---------------------------------------------------------------------
-
-// Left: the last few seconds scrolling by - input level (grey area), output level (block colour) and the
-// gain reduction hanging from the top (red), with the threshold as a dashed line. Right: the transfer
-// curve (input vs output level) with a glowing dot where the signal is right now.
-class ModulePanel::DynamicsGraph : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
-{
-public:
-    DynamicsGraph (AmpStackProcessor& p, bool isGate, juce::Colour c) : processor (p), gate (isGate), colour (c)
-    {
-        inDb.fill (minDb);
-        grDb.fill (0.0f);
-        setTooltip (gate ? "Grey: what comes in. Colour: what goes out. Red from the top: how much the gate turns down. "
-                           "Right: below the dashed threshold the sound is muted."
-                         : "Grey: what comes in. Colour: what goes out. Red from the top: how much the compressor squeezes. "
-                           "Right: the curve bends at the threshold, the steeper the ratio the flatter above it.");
-        startTimerHz (30);
-    }
-
-    void paint (juce::Graphics& g) override
-    {
-        auto r = getLocalBounds().toFloat();
-        auto transfer = r.removeFromRight (r.getHeight());
-        r.removeFromRight (12.0f);
-        drawHistory (g, r);
-        drawTransfer (g, transfer);
-    }
-
-private:
-    static constexpr float minDb = -72.0f;
-    static constexpr int historySize = 200; // ~6.7 s at 30 Hz
-
-    float threshold() const
-    {
-        return processor.getState().getRawParameterValue (gate ? ids::gateThreshold : ids::compThreshold)->load();
-    }
-
-    bool isOn() const
-    {
-        return processor.getState().getRawParameterValue (gate ? ids::gateOn : ids::compOn)->load() > 0.5f;
-    }
-
-    // Static curve of the block (what output level a steady input level gets).
-    float transferDb (float in) const
-    {
-        auto& st = processor.getState();
-        const float thr = threshold();
-        if (! isOn())
-            return in;
-        if (gate)
-            return in >= thr ? in : (in >= thr - 6.0f ? in - 12.0f * (thr - in) / 6.0f : minDb);
-        const float ratio = st.getRawParameterValue (ids::compRatio)->load();
-        const float makeup = st.getRawParameterValue (ids::compMakeup)->load();
-        const float slope = 1.0f - 1.0f / std::max (ratio, 1.0f), knee = 6.0f, over = in - thr;
-        float red = 0.0f;
-        if (over > knee * 0.5f)
-            red = over * slope;
-        else if (over > -knee * 0.5f)
-            red = slope * (over + knee * 0.5f) * (over + knee * 0.5f) / (2.0f * knee);
-        return in - red + makeup;
-    }
-
-    void timerCallback() override
-    {
-        auto& inAtom = gate ? processor.gateInputPeak : processor.compInputPeak;
-        auto& grAtom = gate ? processor.gateMaxReduction : processor.compMaxReduction;
-        const float in = juce::jmax (minDb, juce::Decibels::gainToDecibels (inAtom.exchange (0.0f), minDb));
-        const float gr = juce::jmax (minDb, grAtom.exchange (0.0f));
-        // Peaks fall slowly so the picture is readable.
-        const float last = inDb[(size_t) ((pos + historySize - 1) % historySize)];
-        inDb[(size_t) pos] = juce::jmax (in, last - 2.5f);
-        grDb[(size_t) pos] = isOn() ? gr : 0.0f;
-        pos = (pos + 1) % historySize;
-        repaint();
-    }
-
-    float yFor (const juce::Rectangle<float>& r, float db) const
-    {
-        return juce::jmap (juce::jlimit (minDb, 6.0f, db), minDb, 6.0f, r.getBottom(), r.getY());
-    }
-
-    void drawHistory (juce::Graphics& g, juce::Rectangle<float> r)
-    {
-        g.setColour (palette::background);
-        g.fillRoundedRectangle (r, 8.0f);
-        auto plot = r.reduced (10.0f, 8.0f);
-
-        g.setFont (AmpLookAndFeel::font (11.0f));
-        for (float db : { 0.0f, -12.0f, -24.0f, -36.0f, -48.0f, -60.0f })
-        {
-            const float y = yFor (plot, db);
-            g.setColour (palette::outline.withAlpha (db == 0.0f ? 0.9f : 0.45f));
-            g.drawHorizontalLine ((int) y, plot.getX(), plot.getRight());
-            g.setColour (palette::textDim.withAlpha (0.6f));
-            g.drawText (juce::String ((int) db), juce::Rectangle<float> (plot.getX() + 2.0f, y - 13.0f, 30.0f, 12.0f), juce::Justification::left);
-        }
-
-        const float step = plot.getWidth() / (float) (historySize - 1);
-        juce::Path inArea, outLine, grArea;
-        inArea.startNewSubPath (plot.getX(), plot.getBottom());
-        grArea.startNewSubPath (plot.getX(), yFor (plot, 0.0f));
-        for (int i = 0; i < historySize; ++i)
-        {
-            const size_t k = (size_t) ((pos + i) % historySize);
-            const float x = plot.getX() + step * (float) i;
-            const float in = inDb[k], gr = grDb[k];
-            inArea.lineTo (x, yFor (plot, in));
-            const juce::Point<float> o (x, yFor (plot, gate ? (in + gr) : (in + gr)));
-            i == 0 ? outLine.startNewSubPath (o) : outLine.lineTo (o);
-            grArea.lineTo (x, yFor (plot, gr));
-        }
-        inArea.lineTo (plot.getRight(), plot.getBottom());
-        inArea.closeSubPath();
-        grArea.lineTo (plot.getRight(), yFor (plot, 0.0f));
-        grArea.closeSubPath();
-
-        g.setColour (palette::textDim.withAlpha (0.28f));
-        g.fillPath (inArea);
-        g.setColour (palette::danger.withAlpha (0.35f));
-        g.fillPath (grArea);
-        juce::Path outStroke;
-        juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (outStroke, outLine);
-        if (isOn())
-            juce::DropShadow (colour.withAlpha (0.6f), 6, {}).drawForPath (g, outStroke);
-        g.setColour (isOn() ? colour : palette::textDim);
-        g.fillPath (outStroke);
-
-        // Threshold.
-        const float ty = yFor (plot, threshold());
-        juce::Path dash;
-        dash.startNewSubPath (plot.getX(), ty);
-        dash.lineTo (plot.getRight(), ty);
-        juce::Path dashed;
-        const float pattern[] { 6.0f, 4.0f };
-        juce::PathStrokeType (1.2f).createDashedStroke (dashed, dash, pattern, 2);
-        g.setColour (palette::text.withAlpha (0.55f));
-        g.fillPath (dashed);
-
-        g.setFont (AmpLookAndFeel::font (11.5f, true));
-        auto legend = plot.removeFromTop (14.0f).removeFromRight (190.0f);
-        const std::pair<const char*, juce::Colour> keys[] { { "IN", palette::textDim }, { "OUT", colour }, { "REDUCTION", palette::danger } };
-        for (auto& [label, c] : keys)
-        {
-            auto item = legend.removeFromLeft (label[0] == 'R' ? 90.0f : 50.0f);
-            g.setColour (c);
-            g.fillRoundedRectangle (item.removeFromLeft (10.0f).withSizeKeepingCentre (10.0f, 4.0f), 2.0f);
-            g.setColour (palette::textDim);
-            g.drawText (label, item.withTrimmedLeft (4.0f), juce::Justification::centredLeft);
-        }
-    }
-
-    void drawTransfer (juce::Graphics& g, juce::Rectangle<float> r)
-    {
-        g.setColour (palette::background);
-        g.fillRoundedRectangle (r, 8.0f);
-        auto plot = r.reduced (10.0f);
-        auto xFor = [&] (float db) { return juce::jmap (juce::jlimit (minDb, 6.0f, db), minDb, 6.0f, plot.getX(), plot.getRight()); };
-
-        g.setColour (palette::outline.withAlpha (0.5f));
-        for (float db : { -60.0f, -48.0f, -36.0f, -24.0f, -12.0f, 0.0f })
-        {
-            g.drawVerticalLine ((int) xFor (db), plot.getY(), plot.getBottom());
-            g.drawHorizontalLine ((int) yFor (plot, db), plot.getX(), plot.getRight());
-        }
-        g.setColour (palette::outline);
-        g.drawLine ({ xFor (minDb), yFor (plot, minDb), xFor (6.0f), yFor (plot, 6.0f) }, 1.0f);
-
-        juce::Path curve;
-        for (int i = 0; i <= 120; ++i)
-        {
-            const float in = juce::jmap ((float) i, 0.0f, 120.0f, minDb, 6.0f);
-            const juce::Point<float> pt (xFor (in), yFor (plot, transferDb (in)));
-            i == 0 ? curve.startNewSubPath (pt) : curve.lineTo (pt);
-        }
-        juce::Path stroke;
-        juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (stroke, curve);
-        if (isOn())
-            juce::DropShadow (colour.withAlpha (0.55f), 8, {}).drawForPath (g, stroke);
-        g.setColour (isOn() ? colour : palette::textDim);
-        g.fillPath (stroke);
-
-        // Where the signal is right now.
-        const float in = inDb[(size_t) ((pos + historySize - 1) % historySize)];
-        if (in > minDb + 1.0f)
-        {
-            const juce::Point<float> dot (xFor (in), yFor (plot, transferDb (in)));
-            juce::Path d;
-            d.addEllipse (juce::Rectangle<float> (9.0f, 9.0f).withCentre (dot));
-            juce::DropShadow (palette::text.withAlpha (0.9f), 10, {}).drawForPath (g, d);
-            g.setColour (palette::text);
-            g.fillPath (d);
-        }
-
-        g.setColour (palette::textDim.withAlpha (0.7f));
-        g.setFont (AmpLookAndFeel::font (11.0f));
-        g.drawText ("IN", plot.removeFromBottom (12.0f), juce::Justification::centredRight);
-        g.drawText ("OUT", plot.removeFromTop (12.0f), juce::Justification::centredLeft);
-    }
-
-    AmpStackProcessor& processor;
-    bool gate;
-    juce::Colour colour;
-    std::array<float, historySize> inDb {}, grDb {};
-    int pos = 0;
-};
 
 // --- Reverb picture -------------------------------------------------------------------------------
 
@@ -427,7 +40,7 @@ public:
         auto xFor = [&] (float t) { return area.getX() + area.getWidth() * t / span; };
         auto yFor = [&] (float db) { return juce::jmap (juce::jlimit (-60.0f, 0.0f, db), -60.0f, 0.0f, area.getBottom(), area.getY() + 14.0f); };
 
-        g.setFont (AmpLookAndFeel::font (11.0f));
+        g.setFont (DieslLookAndFeel::font (11.0f));
         for (float t = 0.0f; t <= span; t += span > 3.0f ? 1.0f : (span > 1.2f ? 0.5f : 0.1f))
         {
             g.setColour (palette::outline.withAlpha (0.45f));
@@ -475,7 +88,7 @@ public:
             g.fillRect (juce::Rectangle<float> (xFor (0.0f) + 3.0f, area.getY(), xFor (pre) - xFor (0.0f) - 3.0f, area.getHeight()));
         }
         g.setColour (palette::textDim);
-        g.setFont (AmpLookAndFeel::font (11.5f, true));
+        g.setFont (DieslLookAndFeel::font (11.5f, true));
         g.drawText ("PRE-DELAY " + juce::String (juce::roundToInt (pre * 1000.0f)) + " ms   DECAY " + juce::String (decay, 2) + " s",
                     area.withHeight (14.0f), juce::Justification::topRight);
 
@@ -486,7 +99,7 @@ public:
         g.setGradientFill (juce::ColourGradient (tail.withAlpha (0.25f), fx (lowCut), 0.0f, tail.withAlpha (0.7f), fx (highCut), 0.0f, false));
         g.fillRoundedRectangle (juce::Rectangle<float> (fx (lowCut), bandArea.getY(), fx (highCut) - fx (lowCut), bandArea.getHeight()), 4.0f);
         g.setColour (palette::text);
-        g.setFont (AmpLookAndFeel::font (11.0f, true));
+        g.setFont (DieslLookAndFeel::font (11.0f, true));
         g.drawText ("REVERB KEEPS " + juce::String (juce::roundToInt (lowCut)) + " Hz - " + juce::String (highCut / 1000.0f, 1) + " kHz",
                     bandArea, juce::Justification::centred);
     }
@@ -552,7 +165,7 @@ public:
             g.setColour (c.withAlpha (isOn ? 1.0f : 0.35f));
             g.fillPath (dot);
             g.setColour (palette::textDim);
-            g.setFont (AmpLookAndFeel::font (11.0f, true));
+            g.setFont (DieslLookAndFeel::font (11.0f, true));
             g.drawText (label, juce::Rectangle<float> (70.0f, 14.0f).withCentre (pos.translated (0.0f, -dotSize * 0.5f - 10.0f)),
                         juce::Justification::centred);
         };
@@ -564,11 +177,11 @@ public:
         auto t = r.reduced (14.0f, 12.0f);
         t.removeFromTop (14.0f);
         g.setColour (palette::textDim);
-        g.setFont (AmpLookAndFeel::font (11.5f, true));
+        g.setFont (DieslLookAndFeel::font (11.5f, true));
         g.drawText ("HOW LATE THE DOUBLES PLAY", r.reduced (14.0f, 8.0f).withHeight (14.0f), juce::Justification::topLeft);
         const auto labels = t.removeFromLeft (72.0f);
         auto xFor = [&] (float ms) { return t.getX() + t.getWidth() * juce::jlimit (0.0f, 45.0f, ms) / 45.0f; };
-        g.setFont (AmpLookAndFeel::font (11.0f));
+        g.setFont (DieslLookAndFeel::font (11.0f));
         for (float ms : { 0.0f, 10.0f, 20.0f, 30.0f, 40.0f })
         {
             g.setColour (palette::outline.withAlpha (0.5f));
@@ -675,7 +288,7 @@ public:
         const bool empty = st.file == juce::File();
 
         g.setColour (empty ? palette::textDim : palette::text);
-        g.setFont (AmpLookAndFeel::font (20.0f, true));
+        g.setFont (DieslLookAndFeel::font (20.0f, true));
         g.drawFittedText (empty ? (kind == Library::Kind::amp ? "No amp model loaded" : (kind == Library::Kind::pedal ? "No pedal capture loaded" : "No cabinet IR loaded"))
                                 : st.file.getFileNameWithoutExtension(),
                           text.removeFromTop (text.getHeight() * 0.55f).toNearestInt(), juce::Justification::bottomLeft, 1, 0.8f);
@@ -692,7 +305,7 @@ public:
                                                     : "Pick a .wav cabinet IR in the library on the right";
                 break;
         }
-        g.setFont (AmpLookAndFeel::font (14.0f));
+        g.setFont (DieslLookAndFeel::font (14.0f));
         g.drawFittedText (detail, text.toNearestInt().withTrimmedTop (4), juce::Justification::topLeft, 1, 0.85f);
     }
 
@@ -744,8 +357,7 @@ ModulePanel::ModulePanel (AmpStackProcessor& p) : processor (p)
 
 ModulePanel::~ModulePanel()
 {
-    processor.eqDelta = false;
-    processor.eqCompare = false;
+    modulePage.reset();
     processor.fileStatusChanged.removeChangeListener (this);
 }
 
@@ -801,7 +413,7 @@ void ModulePanel::addModeButtons (const char* paramId, const juce::StringArray& 
 
 Knob* ModulePanel::addKnob (const char* id, const char* label)
 {
-    auto* k = knobs.add (new Knob (processor.getState(), id, label, colour));
+    auto* k = knobs.add (new Knob (processor.getState(), id, label, colour, parameterHelp (id)));
     addAndMakeVisible (k);
     return k;
 }
@@ -810,15 +422,15 @@ juce::String ModulePanel::descriptionFor (Module m)
 {
     switch (m)
     {
-        case Module::gate: return "Silences hum and pick noise between phrases. Set the threshold just above the noise you hear.";
-        case Module::comp: return "Evens out picking dynamics before the amp. Great for clean and funk parts.";
+        case Module::gate: return GateModule::info.description;
+        case Module::comp: return CompModule::info.description;
         case Module::pitch: return "Sub: a clean octave down for single notes and riffs. Octaver and Shift are lo-fi, polyphonic effects (for a clean drop tuning pitch the DI item in Reaper).";
         case Module::amp: return "The amp itself (a NAM capture of the head, no speaker). The speaker comes from the CAB block next to it.";
         case Module::cab: return "The speaker cabinet (an impulse response). Leave it off only for amp captures that already include a cabinet.";
         case Module::pedal: return "A captured drive, fuzz or boost pedal in front of the amp (any .nam pedal capture).";
         case Module::delay: return "Stereo echo with darker repeats and a little tape wobble. Sync follows the project tempo.";
         case Module::reverb: return "Room to hall. Size sets how big the space is, Decay how long it rings, Tone darkens the tail.";
-        case Module::eq: return "Final tone shaping after amp and cab.";
+        case Module::eq: return EqModule::info.description;
         case Module::doubler: return "Turns one take into a wide double-tracked pair. Works best on rhythm parts.";
         case Module::bass: return "A bass an octave below what you play. Clean follows single notes; Chords is a lo-fi poly octave.";
     }
@@ -831,22 +443,18 @@ void ModulePanel::rebuild()
     colour = juce::Colour (info.colour);
 
     knobs.clear();
-    processor.eqDelta = false;
-    processor.eqCompare = false;
+    modulePage.reset();
     switchAttachments.clear();
     switches.clear();
     divisionAttachment.reset();
     divisionBox.reset();
     fileSlot.reset();
-    eqCurve.reset();
-    dynamicsGraph.reset();
     reverbPicture.reset();
     doublerPicture.reset();
     normaliseAttachment.reset();
     normaliseButton.reset();
     modeButtons.clear();
     modeParamId = {};
-    reductionArea = {};
 
     power = std::make_unique<PowerButton> (processor.getState(), info.enableId, colour);
     addAndMakeVisible (*power);
@@ -854,21 +462,10 @@ void ModulePanel::rebuild()
     switch (module)
     {
         case Module::gate:
-            dynamicsGraph = std::make_unique<DynamicsGraph> (processor, true, colour);
-            addAndMakeVisible (*dynamicsGraph);
-            addKnob (ids::gateThreshold, "Threshold");
-            addKnob (ids::gateAttack, "Attack");
-            addKnob (ids::gateRelease, "Release");
-            break;
-
         case Module::comp:
-            dynamicsGraph = std::make_unique<DynamicsGraph> (processor, false, colour);
-            addAndMakeVisible (*dynamicsGraph);
-            addKnob (ids::compThreshold, "Threshold");
-            addKnob (ids::compRatio, "Ratio");
-            addKnob (ids::compAttack, "Attack");
-            addKnob (ids::compRelease, "Release");
-            addKnob (ids::compMakeup, "Makeup");
+        case Module::eq:
+            modulePage = processor.getEffectModule (module)->createPage (processor.getState());
+            addAndMakeVisible (*modulePage);
             break;
 
         case Module::pitch:
@@ -948,29 +545,6 @@ void ModulePanel::rebuild()
             addKnob (ids::cabLevel, "Level");
             break;
 
-        case Module::eq:
-            eqCurve = std::make_unique<EqCurve> (processor, colour);
-            addAndMakeVisible (*eqCurve);
-            {
-                // Listening aids, not saved with the preset.
-                auto* delta = switches.add (new OnOffButton ("Delta"));
-                delta->setToggleState (false, juce::dontSendNotification);
-                delta->setTooltip ("Plays only what the EQ adds or removes. Turn a knob and you hear exactly that part of the sound.");
-                delta->onClick = [this, delta] {
-                    processor.eqDelta = delta->getToggleState();
-                };
-                addAndMakeVisible (delta);
-            }
-            addKnob (ids::eqLowCut, "Low cut");
-            addKnob (ids::eqLow, "Low");
-            addKnob (ids::eqMid1, "Low mid");
-            addKnob (ids::eqMid1Freq, "Freq");
-            addKnob (ids::eqMid2, "High mid");
-            addKnob (ids::eqMid2Freq, "Freq");
-            addKnob (ids::eqHigh, "High");
-            addKnob (ids::eqHighCut, "High cut");
-            break;
-
         case Module::doubler:
             doublerPicture = std::make_unique<DoublerPicture> (processor, colour);
             addAndMakeVisible (*doublerPicture);
@@ -1008,27 +582,11 @@ void ModulePanel::paint (juce::Graphics& g)
     header.removeFromLeft (14);
     header.removeFromRight (50);
     g.setColour (palette::text);
-    g.setFont (AmpLookAndFeel::font (24.0f, true));
+    g.setFont (DieslLookAndFeel::font (24.0f, true));
     g.drawText (infoFor (module).name, header.removeFromTop (30), juce::Justification::centredLeft);
     g.setColour (palette::textDim);
-    g.setFont (AmpLookAndFeel::font (14.0f));
+    g.setFont (DieslLookAndFeel::font (14.0f));
     g.drawFittedText (descriptionFor (module), header, juce::Justification::topLeft, 1, 0.85f);
-
-    if (! reductionArea.isEmpty())
-    {
-        auto bar = reductionArea.toFloat();
-        g.setColour (palette::textDim);
-        g.setFont (AmpLookAndFeel::font (12.5f, true));
-        g.drawText ("GAIN REDUCTION", bar.removeFromTop (18.0f), juce::Justification::centredLeft);
-        g.setColour (palette::background);
-        g.fillRoundedRectangle (bar, 4.0f);
-        const float norm = juce::jlimit (0.0f, 1.0f, -shownReduction / (module == Module::gate ? 60.0f : 24.0f));
-        g.setColour (colour);
-        g.fillRoundedRectangle (bar.withLeft (bar.getRight() - bar.getWidth() * norm), 4.0f);
-        g.setColour (palette::text);
-        g.setFont (AmpLookAndFeel::font (12.5f));
-        g.drawText (juce::String (shownReduction, 1) + " dB", bar.reduced (8.0f, 0.0f), juce::Justification::centredLeft);
-    }
 }
 
 void ModulePanel::resized()
@@ -1038,6 +596,12 @@ void ModulePanel::resized()
     if (power != nullptr)
         power->setBounds (header.removeFromRight (40).withSizeKeepingCentre (36, 36));
     r.removeFromTop (16);
+
+    if (modulePage != nullptr)
+    {
+        modulePage->setBounds (r);
+        return;
+    }
 
     if (fileSlot != nullptr)
     {
@@ -1050,16 +614,6 @@ void ModulePanel::resized()
             picture->setBounds (r.removeFromTop (190));
             r.removeFromTop (14);
         }
-    if (dynamicsGraph != nullptr)
-    {
-        dynamicsGraph->setBounds (r.removeFromTop (190));
-        r.removeFromTop (14);
-    }
-    if (eqCurve != nullptr)
-    {
-        eqCurve->setBounds (r.removeFromTop (170));
-        r.removeFromTop (14);
-    }
     if (! switches.isEmpty())
     {
         auto row = r.removeFromTop (36);
@@ -1082,9 +636,6 @@ void ModulePanel::resized()
         }
         r.removeFromTop (16);
     }
-    if (module == Module::gate || module == Module::comp)
-        reductionArea = {};
-
     if (normaliseButton != nullptr)
         normaliseButton->setBounds (r.removeFromBottom (38).removeFromLeft (230));
 
@@ -1102,14 +653,6 @@ void ModulePanel::resized()
 
 void ModulePanel::timerCallback()
 {
-    if (module == Module::gate || module == Module::comp)
-    {
-        const float target = module == Module::gate ? processor.getGateReduction() : processor.getCompReduction();
-        // Fast attack, slow release, so the meter is readable.
-        shownReduction = target < shownReduction ? target : shownReduction + 0.15f * (target - shownReduction);
-        repaint (reductionArea.expanded (2));
-    }
-
     if (module == Module::delay && ! knobs.isEmpty())
     {
         // With tempo sync the time knob is replaced by the division menu.

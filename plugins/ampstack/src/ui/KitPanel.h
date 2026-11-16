@@ -2,7 +2,7 @@
 
 #include "../PluginProcessor.h"
 #include "../SoundKit.h"
-#include "Widgets.h"
+#include "shared/ui/Widgets.h"
 
 namespace ampstack
 {
