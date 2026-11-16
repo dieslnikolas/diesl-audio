@@ -92,6 +92,7 @@ namespace ids
     inline constexpr auto revHighCut = "rev_highcut";
     // 0 = algorithmic, 1 = real space (convolution with an OpenAIR IR from the Spaces folder).
     inline constexpr auto revMode = "rev_mode";
+    inline constexpr auto pitchTone = "pitch_tone";
 
     inline constexpr auto bassOn = "bass_on";
     inline constexpr auto bassMode = "bass_mode";
@@ -102,7 +103,9 @@ namespace ids
 } // namespace ids
 
 // The blocks of the signal chain, in processing order.
-// The bass voice is a mode of Pitch (pitch_mode 3); its bass_* parameters stay so old presets keep their values.
+// Pitch has one mode since issue #17 (shift_semitones, shift_mix, shift_glide, pitch_tone). pitch_mode, oct_*,
+// shift_steps, bass_* and guitar_level stay as unused parameters: old presets and projects carry them and
+// are mapped onto the new controls when they load.
 enum class Module { gate, comp, pitch, pedal, amp, cab, eq, doubler, delay, reverb };
 inline constexpr int numModules = 10;
 

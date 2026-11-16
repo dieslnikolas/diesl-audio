@@ -100,10 +100,10 @@ juce::String parameterHelp (const juce::String& id)
         { ids::octDown, "Level of the added lower octave." },
         { ids::octUp, "Level of the added higher octave (Octaver mode)." },
         { ids::octDry, "Level of your original guitar next to the octaves." },
-        { ids::shiftSemitones, "How far everything is moved: -2 is drop D on a standard tuned guitar, +12 an octave up. Like a whammy pedal: automate or sweep it for bends." },
-        { ids::shiftSteps, "On: the interval moves in whole semitones (in tune at every position). Off: free glide for whammy bends and dives." },
-        { ids::shiftGlide, "How long a move from one position to the next takes. 0 jumps at once, 50-150 ms is a quick whammy bend, longer is a slow dive." },
-        { ids::shiftMix, "100 % = only the shifted sound, lower values blend your original back in." },
+        { ids::shiftSemitones, "How far the shifted sound is moved, in semitones: -12 is an octave down (a bass line from your guitar), -2 drop D, -5 or +7 a harmony a fourth below or a fifth above, +12 an octave up." },
+        { ids::shiftGlide, "How long a change of Interval takes. 0 jumps at once, 50-150 ms is a quick whammy bend, longer is a slow dive." },
+        { ids::shiftMix, "0 % = only your guitar, 50 % = guitar and shifted sound equally loud, 100 % = only the shifted sound (drop tuning, bass only)." },
+        { ids::pitchTone, "Darkens the shifted sound only. 400-800 Hz turns an octave down into a round bass, fully open keeps it as bright as the guitar." },
         { ids::pedalInput, "Drive into the pedal capture: more gives more distortion." },
         { ids::pedalOutput, "Volume coming out of the pedal, like the level knob on a real pedal." },
         { ids::ampInput, "Gain into the amp capture. Up for more crunch and distortion, down for cleaner." },
@@ -155,12 +155,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 
     addBool (layout, ids::pitchOn, "Pitch On", false);
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::pitchMode, 1 }, "Pitch Mode",
-                                                              juce::StringArray { "Octaver", "Shift", "Sub", "Bass" }, 0));
+                                                              juce::StringArray { "Octaver", "Shift", "Sub", "Bass" }, 1));
     addFloat (layout, ids::octDown, "Octave Down", Range (0.0f, 1.0f), 0.7f, formatPercent);
     addFloat (layout, ids::octUp, "Octave Up", Range (0.0f, 1.0f), 0.0f, formatPercent);
     addFloat (layout, ids::octDry, "Octave Dry", Range (0.0f, 1.0f), 1.0f, formatPercent);
-    addFloat (layout, ids::shiftSemitones, "Shift", Range (-12.0f, 12.0f, 0.01f), -2.0f, formatSemitones);
-    addFloat (layout, ids::shiftMix, "Shift Mix", Range (0.0f, 1.0f), 1.0f, formatPercent);
+    addFloat (layout, ids::shiftSemitones, "Shift", Range (-12.0f, 12.0f, 1.0f), -12.0f, formatSemitones);
+    addFloat (layout, ids::shiftMix, "Shift Mix", Range (0.0f, 1.0f), 0.5f, formatPercent);
 
     addBool (layout, ids::pedalOn, "Pedal On", false);
     addFloat (layout, ids::pedalInput, "Pedal Drive", Range (-24.0f, 24.0f, 0.1f), 0.0f, formatDb);
@@ -216,6 +216,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     addFloat (layout, ids::shiftGlide, "Shift Glide", skewed (0.0f, 1000.0f, 150.0f), 60.0f, formatMs);
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::revMode, 1 }, "Reverb Mode",
                                                               juce::StringArray { "Algorithmic", "Real space" }, 0));
+    addFloat (layout, ids::pitchTone, "Pitch Tone", skewed (200.0f, 20000.0f, 1500.0f), 20000.0f,
+              [] (float v, int) { return v >= 19900.0f ? juce::String ("Open") : (v < 1000.0f ? juce::String (juce::roundToInt (v)) + " Hz" : juce::String (v / 1000.0f, 1) + " kHz"); });
 
     return layout;
 }

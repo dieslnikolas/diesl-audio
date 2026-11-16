@@ -16,10 +16,8 @@ struct AmpStackProcessor::Params
     {
         auto get = [&s] (const char* id) { return s.getRawParameterValue (id); };
         inGain = get (ids::inGain); outGain = get (ids::outGain); limOn = get (ids::limOn); limCeiling = get (ids::limCeiling);
-        pitchOn = get (ids::pitchOn); pitchMode = get (ids::pitchMode);
-        octDown = get (ids::octDown); octUp = get (ids::octUp); octDry = get (ids::octDry);
-        shiftSemitones = get (ids::shiftSemitones); shiftMix = get (ids::shiftMix);
-        shiftSteps = get (ids::shiftSteps); shiftGlide = get (ids::shiftGlide);
+        pitchOn = get (ids::pitchOn); shiftSemitones = get (ids::shiftSemitones); shiftMix = get (ids::shiftMix);
+        shiftGlide = get (ids::shiftGlide); pitchTone = get (ids::pitchTone);
         pedalOn = get (ids::pedalOn); pedalInput = get (ids::pedalInput); pedalOutput = get (ids::pedalOutput);
         dlyOn = get (ids::dlyOn); dlyTime = get (ids::dlyTime); dlySync = get (ids::dlySync); dlyDivision = get (ids::dlyDivision);
         dlyFeedback = get (ids::dlyFeedback); dlyMix = get (ids::dlyMix); dlyTone = get (ids::dlyTone); dlyPingPong = get (ids::dlyPingPong);
@@ -29,19 +27,16 @@ struct AmpStackProcessor::Params
         cabOn = get (ids::cabOn); cabLevel = get (ids::cabLevel);
         dblOn = get (ids::dblOn); dblMix = get (ids::dblMix); dblWidth = get (ids::dblWidth);
         dblSpread = get (ids::dblSpread); dblHumanize = get (ids::dblHumanize);
-        bassOn = get (ids::bassOn); bassMode = get (ids::bassMode); bassLevel = get (ids::bassLevel); bassTone = get (ids::bassTone); bassDrive = get (ids::bassDrive);
-        guitarLevel = get (ids::guitarLevel);
     }
 
     std::atomic<float>* inGain, *outGain, *limOn, *limCeiling;
-    std::atomic<float>* pitchOn, *pitchMode, *octDown, *octUp, *octDry, *shiftSemitones, *shiftMix, *shiftSteps, *shiftGlide;
+    std::atomic<float>* pitchOn, *shiftSemitones, *shiftMix, *shiftGlide, *pitchTone;
     std::atomic<float>* pedalOn, *pedalInput, *pedalOutput;
     std::atomic<float>* dlyOn, *dlyTime, *dlySync, *dlyDivision, *dlyFeedback, *dlyMix, *dlyTone, *dlyPingPong;
     std::atomic<float>* revOn, *revSize, *revDecay, *revPredelay, *revTone, *revMix, *revLowCut, *revHighCut, *revMode;
     std::atomic<float>* ampOn, *ampInput, *ampOutput, *ampNormalise;
     std::atomic<float>* cabOn, *cabLevel;
     std::atomic<float>* dblOn, *dblMix, *dblWidth, *dblSpread, *dblHumanize;
-    std::atomic<float>* bassOn, *bassMode, *bassLevel, *bassTone, *bassDrive, *guitarLevel;
 };
 
 namespace
@@ -153,14 +148,9 @@ void AmpStackProcessor::prepareDsp()
     // Everything up to the doubler runs in mono.
     gate.prepare (sampleRate, maxBlock, 1);
     comp.prepare (sampleRate, maxBlock, 1);
-    octaver.prepare (sampleRate, 2);
-    octaver.setRatio (0, 0.5f);
-    octaver.setRatio (1, 2.0f);
-    sub.prepare (sampleRate);
     shifter.prepare (sampleRate, maxBlock);
     eq.prepare (sampleRate, maxBlock, 1);
     doubler.prepare (sampleRate);
-    bass.prepare (sampleRate);
     cab.prepare ({ sampleRate, (juce::uint32) maxBlock, 1 });
     delay.prepare (sampleRate);
     reverb.prepare (sampleRate);
@@ -168,11 +158,11 @@ void AmpStackProcessor::prepareDsp()
     lastReverbMode = -1;
     limiter.prepare (sampleRate);
 
-    for (auto* buf : { &octDownBuf, &octUpBuf, &subBuf, &bassBuf, &rightBuf, &fadeBuf })
+    for (auto* buf : { &rightBuf, &fadeBuf })
         buf->assign ((size_t) maxBlock, 0.0f);
     fadeSamples = std::max (1, juce::roundToInt (sampleRate * ampFadeSeconds));
 
-    for (auto* g : { &inGain, &outGain, &pedalIn, &pedalOut, &ampIn, &ampOut, &ampNorm, &cabGain, &guitarGain, &bassGain })
+    for (auto* g : { &inGain, &outGain, &pedalIn, &pedalOut, &ampIn, &ampOut, &ampNorm, &cabGain })
         g->reset (sampleRate, 0.03);
     ampNorm.setCurrentAndTargetValue (1.0f);
     inGain.setCurrentAndTargetValue (dbToGain (val (p->inGain)));
@@ -182,10 +172,7 @@ void AmpStackProcessor::prepareDsp()
     ampIn.setCurrentAndTargetValue (dbToGain (val (p->ampInput)));
     ampOut.setCurrentAndTargetValue (dbToGain (val (p->ampOutput)));
     cabGain.setCurrentAndTargetValue (dbToGain (val (p->cabLevel)));
-    guitarGain.setCurrentAndTargetValue (dbToGain (val (p->guitarLevel)));
-    bassGain.setCurrentAndTargetValue (dbToGain (val (p->bassLevel)));
     wasOn.fill (false);
-    octaverRunning = subRunning = false;
 }
 
 void AmpStackProcessor::setLowLatency (bool on)
@@ -218,9 +205,9 @@ juce::StringArray AmpStackProcessor::describeLatency() const
         else if (std::abs (model->getModelSampleRate() - model->getTrainedSampleRate()) > 0.5)
             lines.add (juce::String (names[slot]) + ": trained at " + trained + ", runs at the host rate (tone shifts a little)");
     }
-    if (on (p->pitchOn) && juce::roundToInt (val (p->pitchMode)) == 1)
-        lines.add ("Pitch Shift: 3-12 ms, varies with the note (less on high notes, low E about 10 ms; "
-                   "not reported to the host)");
+    if (on (p->pitchOn))
+        lines.add ("Pitch: " + ms (shifter.latencySamples()) + " (pick attacks; a held note floats between about 4 and "
+                   "30 ms, which keeps the shifted sound clean)");
     lines.add ("Host buffer: " + juce::String (maxBlock) + " samples, " + ms (maxBlock) + " (set in the host's audio settings)");
     return lines;
 }
@@ -234,6 +221,8 @@ int AmpStackProcessor::computeLatency() const
         if (const auto* model = playingModel (s))
             latency += model->getLatency();
     }
+    if (on (p->pitchOn))
+        latency += shifter.latencySamples();
     return latency;
 }
 
@@ -298,62 +287,11 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
     else
         comp.processBypassed();
 
-    // The poly octaver and the clean sub feed both the pitch block and the bass voice; each runs at
-    // most once per block, and only when something needs it.
-    const bool pitchOn = on (p->pitchOn);
-    const int pitchMode = pitchOn ? juce::roundToInt (val (p->pitchMode)) : -1; // 0 octaver, 1 shift, 2 sub, 3 bass
-    // bass_on alone is the old Bass Sim block; presets move it to Pitch > Bass when they load.
-    const bool bassOn = pitchMode == 3 || on (p->bassOn);
-    const bool bassClean = bassOn && val (p->bassMode) < 0.5f;
-    const bool needOctaver = pitchMode == 0 || (bassOn && ! bassClean);
-    const bool needSub = pitchMode == 2 || bassClean;
-    const bool needUp = pitchMode == 0 && val (p->octUp) > 0.0f;
-
-    if (needOctaver)
+    if (on (p->pitchOn))
     {
-        if (! octaverRunning)
-            octaver.reset();
-        float* outs[] = { octDownBuf.data(), needUp ? octUpBuf.data() : nullptr };
-        octaver.process (x, outs, n);
-    }
-    octaverRunning = needOctaver;
-
-    if (needSub)
-    {
-        if (! subRunning)
-            sub.reset();
-        sub.process (x, subBuf.data(), n);
-    }
-    subRunning = needSub;
-
-    if (bassOn)
-    {
-        if (! bassWasOn)
-            bass.reset();
-        bassWasOn = true;
-        const auto& source = bassClean ? subBuf : octDownBuf;
-        std::copy (source.begin(), source.begin() + n, bassBuf.begin());
-        bass.process (bassBuf.data(), n, val (p->bassTone), val (p->bassDrive));
-    }
-    else
-        bassWasOn = false;
-
-    if (pitchOn)
-    {
-        const bool rising = enabled (Module::pitch, true);
-        if (pitchMode == 0 || pitchMode == 2)
-        {
-            const auto& downBuf = pitchMode == 2 ? subBuf : octDownBuf;
-            const float dry = val (p->octDry), down = val (p->octDown), up = needUp ? val (p->octUp) : 0.0f;
-            for (int i = 0; i < n; ++i)
-                x[i] = dry * x[i] + down * downBuf[(size_t) i] + (needUp ? up * octUpBuf[(size_t) i] : 0.0f);
-        }
-        else if (pitchMode == 1)
-        {
-            if (rising)
-                shifter.reset();
-            shifter.process (x, n, val (p->shiftSemitones), val (p->shiftMix), on (p->shiftSteps), val (p->shiftGlide));
-        }
+        if (enabled (Module::pitch, true))
+            shifter.reset();
+        shifter.process (x, n, val (p->shiftSemitones), val (p->shiftMix), true, val (p->shiftGlide), val (p->pitchTone));
     }
     else
         wasOn[(size_t) Module::pitch] = false;
@@ -475,33 +413,6 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
     {
         wasOn[(size_t) Module::delay] = false;
         wasOn[(size_t) Module::reverb] = false;
-    }
-
-    guitarGain.setTargetValue (dbToGain (val (p->guitarLevel)));
-    if (guitarGain.isSmoothing())
-    {
-        for (int i = 0; i < n; ++i)
-        {
-            const float g = guitarGain.getNextValue();
-            left[i] *= g;
-            if (numOut > 1)
-                right[i] *= g;
-        }
-    }
-    else if (guitarGain.getTargetValue() != 1.0f)
-    {
-        juce::FloatVectorOperations::multiply (left, guitarGain.getTargetValue(), n);
-        if (numOut > 1)
-            juce::FloatVectorOperations::multiply (right, guitarGain.getTargetValue(), n);
-    }
-
-    if (bassOn)
-    {
-        bassGain.setTargetValue (dbToGain (val (p->bassLevel)));
-        applyGain (bassBuf.data(), n, bassGain);
-        juce::FloatVectorOperations::add (left, bassBuf.data(), n);
-        if (numOut > 1)
-            juce::FloatVectorOperations::add (right, bassBuf.data(), n);
     }
 
     outGain.setTargetValue (dbToGain (val (p->outGain)));
@@ -1217,6 +1128,44 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
         prop (ids::pitchOn).setProperty ("value", 1.0f, nullptr);
         prop (ids::pitchMode).setProperty ("value", 3.0f, nullptr);
         prop (ids::bassOn).setProperty ("value", 0.0f, nullptr);
+    }
+    // Pitch has one mode since issue #17. Octaver, Sub and Bass land on Interval, Dry / Wet and Tone; the
+    // bass level against the guitar level (both dB) becomes the mix, the bass tone the Tone.
+    {
+        const auto num = [&prop] (const char* id) { return (float) prop (id).getProperty ("value"); };
+        const auto set = [&prop] (const char* id, float v) { prop (id).setProperty ("value", v, nullptr); };
+        const auto share = [] (float wet, float dry) { return wet + dry > 1.0e-6f ? wet / (wet + dry) : 1.0f; };
+        if (const int mode = juce::roundToInt (num (ids::pitchMode)); mode != 1)
+        {
+            if (num (ids::pitchOn) >= 0.5f)
+            {
+                if (mode == 3)
+                {
+                    const float guitar = num (ids::guitarLevel) <= -59.9f ? 0.0f : dbToGain (num (ids::guitarLevel));
+                    set (ids::shiftSemitones, -12.0f);
+                    set (ids::shiftMix, share (dbToGain (num (ids::bassLevel)), guitar));
+                    set (ids::pitchTone, num (ids::bassTone));
+                }
+                else if (mode == 2)
+                {
+                    // The clean sub was round, close to a sine.
+                    set (ids::shiftSemitones, -12.0f);
+                    set (ids::shiftMix, share (num (ids::octDown), num (ids::octDry)));
+                    set (ids::pitchTone, 400.0f);
+                }
+                else
+                {
+                    // The Octaver could add both octaves; the louder one stays.
+                    const float down = num (ids::octDown), up = num (ids::octUp);
+                    set (ids::shiftSemitones, down >= up ? -12.0f : 12.0f);
+                    set (ids::shiftMix, share (std::max (down, up), num (ids::octDry)));
+                    set (ids::pitchTone, 20000.0f);
+                }
+            }
+            set (ids::pitchMode, 1.0f);
+        }
+        // The guitar level only ever set the guitar against the bass voice.
+        set (ids::guitarLevel, 0.0f);
     }
     apvts.replaceState (tree);
 

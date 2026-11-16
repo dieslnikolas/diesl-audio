@@ -94,9 +94,9 @@ TEST ("processor: every module on, odd block sizes, output stays sane")
                      ids::dlyOn, ids::dlySync, ids::revOn, ids::bassOn })
         set (p, id, 1.0f);
 
-    for (int mode : { 0, 1 })
+    for (int mode : { -12, 7 })
     {
-        set (p, ids::pitchMode, (float) mode);
+        set (p, ids::shiftSemitones, (float) mode);
         for (int block : { 1, 17, 64, 512, 2048 })
         {
             auto out = run (p, block, 24000);
@@ -104,7 +104,7 @@ TEST ("processor: every module on, odd block sizes, output stays sane")
             CHECK (ok);
             const float level = rms (out.getReadPointer (0, 12000), 12000);
             if (block == 512)
-                INFO ("mode " << mode << ": level " << db (level) << " dB, peak " << db (out.getMagnitude (0, 24000)) << " dB");
+                INFO ("interval " << mode << ": level " << db (level) << " dB, peak " << db (out.getMagnitude (0, 24000)) << " dB");
             CHECK_GT (level, 1.0e-4f);
             CHECK_LT (out.getMagnitude (0, 24000), 8.0f);
         }
@@ -126,37 +126,85 @@ TEST ("processor: bypassed chain is a clean pass-through")
     CHECK_LT (maxDiff, 1.0e-4f);
 }
 
-TEST ("processor: bass sim adds an octave below")
+TEST ("processor: Pitch at -12 adds an octave below")
 {
     AmpStackProcessor p;
     p.prepareToPlay (sr, 512);
-    for (auto id : { ids::gateOn, ids::compOn, ids::pitchOn, ids::pedalOn, ids::ampOn, ids::cabOn, ids::eqOn, ids::dblOn,
-                     ids::dlyOn, ids::revOn })
+    for (auto id : { ids::gateOn, ids::compOn, ids::pedalOn, ids::ampOn, ids::cabOn, ids::eqOn, ids::dblOn, ids::dlyOn, ids::revOn })
         set (p, id, 0.0f);
-    set (p, ids::bassOn, 1.0f);
-    set (p, ids::bassLevel, 0.0f);
+    set (p, ids::pitchOn, 1.0f);
+    set (p, ids::shiftSemitones, -12.0f);
+    set (p, ids::shiftMix, 0.5f);
+    set (p, ids::pitchTone, 600.0f);
     auto out = run (p, 512, 48000, 0.2f, 110.0);
     const float sub = tone (out.getReadPointer (0, 9600), 38400, 55.0, sr);
-    INFO ("55 Hz component " << db (sub) << " dB");
+    const float dry = tone (out.getReadPointer (0, 9600), 38400, 110.0, sr);
+    INFO ("55 Hz " << db (sub) << " dB, 110 Hz " << db (dry) << " dB");
     CHECK_GT (db (sub), -30.0);
+    CHECK_GT (db (dry), -30.0);
 }
 
-TEST ("presets: an old Bass Sim preset moves to Pitch > Bass and sounds the same")
+namespace
 {
-    AmpStackProcessor p;
-    auto xml = p.getState().copyState().createXml();
+// An old preset (all parameters at their defaults) with these values changed, loaded into p.
+void loadOld (AmpStackProcessor& p, const std::vector<std::pair<const char*, double>>& values)
+{
+    AmpStackProcessor fresh;
+    auto xml = fresh.getState().copyState().createXml();
     for (auto* child : xml->getChildIterator())
-    {
-        const auto id = child->getStringAttribute ("id");
-        if (id == ids::bassOn) child->setAttribute ("value", 1.0);
-        if (id == ids::pitchOn) child->setAttribute ("value", 0.0);
-    }
+        for (auto& [id, v] : values)
+            if (child->getStringAttribute ("id") == id)
+                child->setAttribute ("value", v);
     juce::MemoryBlock block;
     juce::AudioProcessor::copyXmlToBinary (*xml, block);
     p.setStateInformation (block.getData(), (int) block.getSize());
+}
+} // namespace
+
+TEST ("presets: an old Bass Sim preset moves to Pitch, an octave down with its tone")
+{
+    AmpStackProcessor p;
+    loadOld (p, { { ids::bassOn, 1.0 }, { ids::pitchOn, 0.0 }, { ids::bassLevel, -6.0 }, { ids::bassTone, 400.0 } });
     CHECK_NEAR (get (p, ids::pitchOn), 1.0, 0.01);
-    CHECK_NEAR (get (p, ids::pitchMode), 3.0, 0.01);
+    CHECK_NEAR (get (p, ids::pitchMode), 1.0, 0.01);
     CHECK_NEAR (get (p, ids::bassOn), 0.0, 0.01);
+    CHECK_NEAR (get (p, ids::shiftSemitones), -12.0, 0.01);
+    CHECK_NEAR (get (p, ids::shiftMix), 0.334, 0.01); // bass -6 dB under the guitar at 0 dB
+    CHECK_NEAR (get (p, ids::pitchTone), 400.0, 1.0);
+}
+
+TEST ("presets: old Octaver, Sub, Bass and Shift settings land on Interval, Dry / Wet and Tone")
+{
+    AmpStackProcessor p;
+    // Octaver: octave down 0.8 next to dry 0.8.
+    loadOld (p, { { ids::pitchOn, 1.0 }, { ids::pitchMode, 0.0 }, { ids::octDown, 0.8 }, { ids::octUp, 0.0 }, { ids::octDry, 0.8 } });
+    CHECK_NEAR (get (p, ids::pitchMode), 1.0, 0.01);
+    CHECK_NEAR (get (p, ids::shiftSemitones), -12.0, 0.01);
+    CHECK_NEAR (get (p, ids::shiftMix), 0.5, 0.01);
+    CHECK_GT (get (p, ids::pitchTone), 19000.0);
+    // Octaver with only the octave up.
+    loadOld (p, { { ids::pitchOn, 1.0 }, { ids::pitchMode, 0.0 }, { ids::octDown, 0.0 }, { ids::octUp, 0.6 }, { ids::octDry, 1.0 } });
+    CHECK_NEAR (get (p, ids::shiftSemitones), 12.0, 0.01);
+    CHECK_NEAR (get (p, ids::shiftMix), 0.375, 0.01);
+    // Sub: a round octave down.
+    loadOld (p, { { ids::pitchOn, 1.0 }, { ids::pitchMode, 2.0 }, { ids::octDown, 1.0 }, { ids::octDry, 0.0 } });
+    CHECK_NEAR (get (p, ids::shiftSemitones), -12.0, 0.01);
+    CHECK_NEAR (get (p, ids::shiftMix), 1.0, 0.01);
+    CHECK_NEAR (get (p, ids::pitchTone), 400.0, 1.0);
+    // Bass only (guitar level at the bottom), its tone kept.
+    loadOld (p, { { ids::pitchOn, 1.0 }, { ids::pitchMode, 3.0 }, { ids::bassLevel, 0.0 }, { ids::bassTone, 500.0 }, { ids::guitarLevel, -60.0 } });
+    CHECK_NEAR (get (p, ids::shiftSemitones), -12.0, 0.01);
+    CHECK_NEAR (get (p, ids::shiftMix), 1.0, 0.01);
+    CHECK_NEAR (get (p, ids::pitchTone), 500.0, 1.0);
+    CHECK_NEAR (get (p, ids::guitarLevel), 0.0, 0.01);
+    // Shift keeps its interval and mix.
+    loadOld (p, { { ids::pitchOn, 1.0 }, { ids::pitchMode, 1.0 }, { ids::shiftSemitones, -5.0 }, { ids::shiftMix, 0.7 } });
+    CHECK_NEAR (get (p, ids::shiftSemitones), -5.0, 0.01);
+    CHECK_NEAR (get (p, ids::shiftMix), 0.7, 0.01);
+    // Pitch off: only the mode moves, the shift settings stay.
+    loadOld (p, { { ids::pitchOn, 0.0 }, { ids::pitchMode, 0.0 }, { ids::shiftSemitones, -2.0 } });
+    CHECK_NEAR (get (p, ids::pitchMode), 1.0, 0.01);
+    CHECK_NEAR (get (p, ids::shiftSemitones), -2.0, 0.01);
 }
 
 TEST ("processor: tuner mutes the output and sees the input")
@@ -178,17 +226,54 @@ TEST ("processor: tuner mutes the output and sees the input")
     CHECK_GT (out.getMagnitude (0, 9600), 0.01f);
 }
 
-TEST ("processor: pitch modes add no reported latency")
+TEST ("processor: Pitch reports its latency, and it matches the delay of a pick attack")
 {
     AmpStackProcessor p;
-    p.prepareToPlay (sr, 512);
+    p.prepareToPlay (sr, 256);
+    for (auto id : { ids::gateOn, ids::compOn, ids::pedalOn, ids::ampOn, ids::cabOn, ids::eqOn, ids::dblOn, ids::dlyOn, ids::revOn,
+                     ids::limOn })
+        set (p, id, 0.0f);
+    pumpMessages (300);
+    CHECK (p.getLatencySamples() == 0);
     set (p, ids::pitchOn, 1.0f);
-    for (float mode : { 0.0f, 1.0f })
-    {
-        set (p, ids::pitchMode, mode);
-        pumpMessages (300);
-        CHECK (p.getLatencySamples() == 0);
-    }
+    pumpMessages (300);
+    const int latency = p.getLatencySamples();
+    INFO ("reported " << latency << " samples: " << p.describeLatency().joinIntoString (" | "));
+    CHECK (latency > 100 && latency < 700);
+
+    // A pluck after silence, through only the dry part and only the shifted part.
+    for (float semitones : { -12.0f, -2.0f, 7.0f })
+        for (float mix : { 0.0f, 1.0f })
+        {
+            set (p, ids::shiftSemitones, semitones);
+            set (p, ids::shiftMix, mix);
+            p.prepareToPlay (sr, 256);
+            const int n = 24000, at = 9600;
+            juce::AudioBuffer<float> buf (2, n);
+            buf.clear();
+            for (int i = at; i < n; ++i)
+            {
+                const double t = (i - at) / sr;
+                float v = 0.0f;
+                for (int h = 1; h <= 8; ++h)
+                    v += (float) (0.3 / h * std::exp (-3.0 * t) * std::sin (2.0 * std::numbers::pi * 110.0 * h * t));
+                buf.setSample (0, i, v);
+                buf.setSample (1, i, v);
+            }
+            juce::MidiBuffer midi;
+            for (int i = 0; i < n; i += 256)
+            {
+                juce::AudioBuffer<float> part (buf.getArrayOfWritePointers(), 2, i, std::min (256, n - i));
+                p.processBlock (part, midi);
+            }
+            const float peak = buf.getMagnitude (0, 0, n);
+            int onset = -1;
+            for (int i = 0; i < n && onset < 0; ++i)
+                if (std::abs (buf.getSample (0, i)) > 0.1f * peak)
+                    onset = i;
+            INFO ("interval " << semitones << ", mix " << mix << ": attack after " << (onset - at) << " samples");
+            CHECK (std::abs (onset - at - latency) <= 48); // within 1 ms
+        }
 }
 
 TEST ("processor: low latency mode runs captures without the resampler")
@@ -277,19 +362,20 @@ TEST ("presets: factory set exists, save, load, dirty flag, delete")
     CHECK (names.contains ("General - Guitar + Bass"));
 
     CHECK (presets.load ("General - Guitar + Bass"));
-    CHECK_NEAR (get (p, ids::pitchMode), 3.0, 0.01); // the bass voice lives in Pitch > Bass
+    CHECK_NEAR (get (p, ids::shiftSemitones), -12.0, 0.01); // the bass is Pitch an octave down, darkened
+    CHECK_NEAR (get (p, ids::pitchTone), 450.0, 1.0);
     pumpMessages (300);
     CHECK (! presets.isDirty());
 
-    set (p, ids::bassLevel, -12.0f);
+    set (p, ids::shiftMix, 0.25f);
     pumpMessages (300);
     CHECK (presets.isDirty());
 
     CHECK (presets.save ("My Test Tone"));
     CHECK (! presets.isDirty());
-    set (p, ids::bassLevel, 0.0f);
+    set (p, ids::shiftMix, 1.0f);
     CHECK (presets.load ("My Test Tone"));
-    CHECK_NEAR (get (p, ids::bassLevel), -12.0, 0.05);
+    CHECK_NEAR (get (p, ids::shiftMix), 0.25, 0.01);
 
     presets.step (1);
     CHECK (presets.getCurrentName() != "My Test Tone");
@@ -1340,9 +1426,9 @@ TEST ("editor: opens, renders, survives switching every module")
         waitFor ([&p] { return p.getImpulseInfo().length > 0; }, 5000);
         pumpMessages (200);
         e->setKitOpen (false);
-        // The Pitch page shows its whammy (Shift) controls.
-        set (p, ids::pitchMode, 1.0f);
-        set (p, ids::shiftSteps, 0.0f);
+        // The Pitch page as a bass from the guitar.
+        set (p, ids::shiftSemitones, -12.0f);
+        set (p, ids::pitchTone, 600.0f);
         for (int m = 0; m < numModules; ++m)
         {
             e->selectModule ((Module) m);

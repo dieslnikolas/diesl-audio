@@ -5,7 +5,6 @@ set(AMPSTACK_SOURCES
   src/PresetManager.cpp
   src/Library.cpp
   src/dsp/NamAmp.cpp
-  src/dsp/BandShifter.cpp
   src/dsp/PitchShifter.cpp
   src/dsp/SpaceReverb.cpp
   src/ui/ChainStrip.cpp
@@ -65,7 +64,7 @@ endforeach()
 if(DIESL_BUILD_TESTS)
   juce_add_console_app(AmpStackTests PRODUCT_NAME "ampstack-tests")
   target_sources(AmpStackTests PRIVATE ${AMPSTACK_SOURCES} ${DIESL_SHARED_PLUGIN_SOURCES} ${DIESL_SHARED_TEST_SOURCES}
-    tests/TestMain.cpp tests/DspTests.cpp tests/PluginTests.cpp)
+    tests/TestMain.cpp tests/DspTests.cpp tests/PluginTests.cpp tests/PitchRender.cpp)
   target_include_directories(AmpStackTests PRIVATE src tests "${CMAKE_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
   target_compile_definitions(AmpStackTests PRIVATE ${AMPSTACK_DEFINITIONS}
     JUCE_MODAL_LOOPS_PERMITTED=1
@@ -79,5 +78,5 @@ if(DIESL_BUILD_TESTS)
   target_sources(AmpStackTests PRIVATE $<TARGET_OBJECTS:nam_core>)
   add_dependencies(AmpStackTests AmpStack_VST3 DieslGate_VST3 DieslComp_VST3 DieslEQ_VST3)
   target_link_libraries(AmpStackTests
-    PRIVATE ${AMPSTACK_JUCE_MODULES} nam_headers juce::juce_recommended_config_flags)
+    PRIVATE ${AMPSTACK_JUCE_MODULES} nam_headers signalsmith_headers juce::juce_recommended_config_flags)
 endif()

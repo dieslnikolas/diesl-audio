@@ -57,6 +57,13 @@ target_include_directories(nam_headers SYSTEM INTERFACE
   "${DIESL_EXTERNAL}/nam-core/Dependencies/AudioDSPTools/dsp/ResamplingContainer")
 target_compile_definitions(nam_headers INTERFACE NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST)
 target_link_libraries(nam_core PUBLIC nam_headers)
+
+# Signalsmith Stretch (MIT, header only) with its FFT library: the spectral candidate in the pitch A/B
+# renders (tests/PitchRender.cpp), not in the plugin
+add_library(signalsmith_headers INTERFACE)
+target_include_directories(signalsmith_headers SYSTEM INTERFACE
+  "${DIESL_EXTERNAL}/signalsmith-stretch/include"
+  "${DIESL_EXTERNAL}/signalsmith-linear/include")
 target_compile_options(nam_core PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS} ${DIESL_MSVC_FLAGS} $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
 
 include(shared/DieslShared.cmake)
