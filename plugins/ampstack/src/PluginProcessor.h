@@ -17,7 +17,10 @@
 namespace ampstack
 {
 
-class AmpStackProcessor : public juce::AudioProcessor, private juce::Timer
+class AmpStackProcessor : public juce::AudioProcessor,
+                          private juce::Timer,
+                          private juce::AudioProcessorValueTreeState::Listener,
+                          private juce::AsyncUpdater
 {
 public:
     AmpStackProcessor();
@@ -104,6 +107,19 @@ public:
     // Blocks until pending model loads have finished; used by tests.
     bool waitForModel (int timeoutMs);
 
+    // --- Gain steps through a capture pack ---------------------------------------------------------
+    // The pack of the loaded amp capture (empty when it is not in one). The amp_step parameter picks the
+    // capture; a new one is loaded off the audio thread and crossfaded in (ampFadeSeconds), with the
+    // neighbouring steps preloaded. The model reference in presets stays the file that plays.
+    Library::Pack getAmpPack() const;
+    static constexpr double ampFadeSeconds = 0.04;
+    // What the audio thread plays right now (the newer model once a crossfade has finished), and whether
+    // two models are running.
+    juce::File getPlayingModelFile() const;
+    bool isAmpCrossfading() const;
+    // Steps preloaded and waiting (for tests).
+    int getPreloadedCount() const;
+
     // --- Metering ------------------------------------------------------------------------------
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
     float getLimiterReduction() const { return limiter.reduction.load(); }
@@ -137,6 +153,12 @@ public:
 
 private:
     void timerCallback() override;
+    void parameterChanged (const juce::String& id, float value) override;
+    void handleAsyncUpdate() override { applyAmpStep(); }
+    // Loads the capture the step parameter points at (message thread).
+    void applyAmpStep();
+    // Finds the pack of a newly loaded amp capture and sets the step parameter to its place.
+    void syncAmpStep (const juce::File& file);
     void processChunk (juce::AudioBuffer<float>& buffer, int start, int n);
     void prepareDsp();
     int computeLatency() const;
@@ -172,10 +194,42 @@ private:
     {
         juce::SpinLock lock;
         std::unique_ptr<NamAmp> model;
+        // Amp only: the next model while it fades in. Once fadeDone, the audio thread plays only incoming; a
+        // non-audio thread then moves it to model and frees the old one (finishCrossfade).
+        std::unique_ptr<NamAmp> incoming;
+        int fadePos = 0;
+        std::atomic<bool> hasIncoming { false }, fadeDone { false };
         std::atomic<int> generation { 0 };
         FileStatus status; // guarded by statusLock
     };
     std::array<NamSlot, 2> slots;
+    // The model the audio thread plays (caller holds the slot lock).
+    static NamAmp* playingModel (NamSlot& s) { return s.incoming != nullptr && s.fadeDone.load() ? s.incoming.get() : s.model.get(); }
+    // Ends a finished (or, with force, a stalled) crossfade; the old model is freed here, never on the audio thread.
+    static void finishCrossfade (NamSlot& s, bool force);
+    void processAmp (float* x, int n);
+    std::unique_ptr<NamAmp> takePreloaded (const juce::File& file, double rate, int block, bool resample);
+    void preloadSteps (const juce::Array<juce::File>& files, double rate, int block, bool resample, int generation);
+
+    // Amp pack (message thread writes, the UI reads) and the steps loaded ahead on the loader thread.
+    mutable juce::CriticalSection packLock;
+    Library::Pack ampPack;
+    std::atomic<bool> applyingState { false }, syncingStep { false };
+    // When the audio thread last ran the amp (Time::getMillisecondCounter); a new capture crossfades only then.
+    std::atomic<juce::uint32> ampPlayedAt { 0 };
+    struct Preloaded
+    {
+        juce::File file;
+        double rate = 0.0;
+        int block = 0;
+        bool resample = true;
+        std::unique_ptr<NamAmp> model;
+    };
+    mutable juce::CriticalSection preloadLock;
+    std::vector<Preloaded> preloaded;
+    std::vector<float> fadeBuf;
+    int fadeSamples = 1;
+    juce::SmoothedValue<float> ampNorm;
 
     mutable juce::CriticalSection statusLock;
     FileStatus impulseStatus;

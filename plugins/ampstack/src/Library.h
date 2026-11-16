@@ -64,6 +64,21 @@ public:
     static juce::File resolve (const juce::String& reference, bool strict = false);
     static bool isReference (const juce::String& s) { return s.startsWith ("@"); }
 
+    // A capture pack: the captures in one folder whose names carry an order ("01. Pedal Clean - Gain 1, ...",
+    // "Crunch Gain 3"), sorted by it, so the Amp block's Gain can step through them. A folder is a pack when the
+    // capture itself and at least one sibling have an order; captures without one are left out.
+    struct Pack
+    {
+        juce::Array<juce::File> files;
+        int index = -1; // of the capture the pack was found from
+        bool isPack() const { return files.size() > 1 && index >= 0; }
+    };
+    static Pack findPack (const juce::File& capture);
+    // The order a capture name carries: a leading number (up to 3 digits) or "Gain N"; -1 when it has none.
+    static int packOrder (const juce::String& name);
+    // A short name for one pack step: "04. Hair Clip - Gain 4, Treble 5" gives "Hair Clip".
+    static juce::String packStepName (const juce::String& name);
+
     // Unpacks .zip downloads found in the library folders (next to the zip, once).
     static void unpackZips (const juce::File& folder);
 

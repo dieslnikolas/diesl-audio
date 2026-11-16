@@ -2,6 +2,14 @@
 
 ## 2026-11-16
 
+- Amp: Gain steps through a capture pack. When the loaded capture sits in a folder of captures whose names
+  carry an order (a leading number like the Vox AC30 10-pack's "01. Pedal Clean - Gain 1 ...", or "Gain N"),
+  the Amp page shows a Gain knob (1 / 10 ... 10 / 10) and Input becomes the fine trim on top. Each step
+  crossfades over 40 ms (no click, tested), only then do two captures run at once, and the steps next to the
+  current one are loaded ahead. The capture strip shows the place in the pack ("Gain 4 / 10 Hair Clip").
+  The step is automatable (Amp Gain Step, appended); presets and projects store the file that plays and the
+  step follows it, a preset that names the pack by reference keeps doing so. Folders without an order (the
+  EVH 5150 III flavours) show no Gain knob.
 - Latency in the header (LAT x ms, third line under CPU / RAM); hovering it lists what it is made of: a
   resampled capture, Pitch Shift's settle time, the host buffer. Low latency mode (menu > Settings, global, not in
   presets) runs captures at the host rate without the resampler: 0 ms from AmpStack, the tone shifts a little

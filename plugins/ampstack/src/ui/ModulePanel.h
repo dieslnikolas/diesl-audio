@@ -51,6 +51,8 @@ private:
     std::unique_ptr<BlockPresetBar> presetBar; // blocks with their own presets (blockPresetSpec)
     juce::OwnedArray<Knob> knobs;
     std::unique_ptr<FileSlot> fileSlot;
+    // Captures in the amp's pack when the page was built (0: not a pack, no Gain step knob).
+    int builtPackSize = 0;
     // The page of a block that is a shared module (gate, comp, EQ): graphs and knobs come from the module.
     std::unique_ptr<juce::Component> modulePage;
     std::unique_ptr<ReverbPicture> reverbPicture;

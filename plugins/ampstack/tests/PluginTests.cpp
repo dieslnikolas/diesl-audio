@@ -748,6 +748,237 @@ TEST ("library: scans folders, favourites, recent, stepping")
     root.deleteRecursively();
 }
 
+namespace
+{
+// A capture pack in the test library: four steps out of order on disk, one capture without an order.
+juce::Array<juce::File> writeTestPack (const juce::File& dir)
+{
+    dir.deleteRecursively();
+    dir.createDirectory();
+    const std::pair<const char*, const char*> steps[] {
+        { "10. Cytherea Soak - Gain 10, Treble 4.nam", "wavenet_a1_standard.nam" },
+        { "02. Historic Chime - Gain 2, Treble 5.8.nam", "A2.nam" },
+        { "01. Pedal Clean - Gain 1, Treble 6.nam", "wavenet_a1_standard.nam" },
+        { "03. Edge of Breakup - Gain 3, Treble 5.5.nam", "A2.nam" },
+        { "Notes.nam", "A2.nam" },
+    };
+    for (auto [name, model] : steps)
+        exampleModel (model).copyFileTo (dir.getChildFile (name));
+    return { dir.getChildFile (steps[2].first), dir.getChildFile (steps[1].first), dir.getChildFile (steps[3].first),
+             dir.getChildFile (steps[0].first) };
+}
+
+// A sine that keeps its phase across calls, so block borders add no jump of their own. Returns the left output.
+struct SineRunner
+{
+    std::vector<float> run (AmpStackProcessor& p, int total, int block = 256)
+    {
+        std::vector<float> out ((size_t) total);
+        juce::MidiBuffer midi;
+        for (int start = 0; start < total; start += block)
+        {
+            const int n = std::min (block, total - start);
+            juce::AudioBuffer<float> buf (2, n);
+            for (int i = 0; i < n; ++i, ++pos)
+                for (int c = 0; c < 2; ++c)
+                    buf.setSample (c, i, amp * (float) std::sin (2.0 * std::numbers::pi * freq * (double) pos / sr));
+            p.processBlock (buf, midi);
+            std::copy (buf.getReadPointer (0), buf.getReadPointer (0) + n, out.begin() + start);
+        }
+        return out;
+    }
+    long long pos = 0;
+    // Quiet low E: a hard switch between the two test captures jumps about ten times more than either plays.
+    static constexpr float amp = 0.02f;
+    static constexpr double freq = 82.4;
+};
+
+float maxJump (const std::vector<float>& v, size_t from, size_t to)
+{
+    float m = 0.0f;
+    for (size_t i = std::max<size_t> (from, 1); i < std::min (to, v.size()); ++i)
+        m = std::max (m, std::abs (v[i] - v[i - 1]));
+    return m;
+}
+
+int stepParam (AmpStackProcessor& p) { return juce::roundToInt (get (p, ids::ampStep)); }
+
+bool waitFor (const std::function<bool()>& done, int timeoutMs)
+{
+    for (int waited = 0; waited < timeoutMs; waited += 10)
+    {
+        if (done())
+            return true;
+        juce::Thread::sleep (10);
+    }
+    return done();
+}
+} // namespace
+
+TEST ("library: capture packs are found and ordered by their names")
+{
+    CHECK (Library::packOrder ("01. Pedal Clean - Gain 1, Treble 6, Bass 6") == 1);
+    CHECK (Library::packOrder ("10. Cytherea Soak - Gain 10, Treble 4, Bass 4") == 10);
+    CHECK (Library::packOrder ("Crunch Gain 3") == 3);
+    CHECK (Library::packOrder ("Lead gain_7") == 7);
+    CHECK (Library::packOrder ("EVH 5150 III Blue Balanced") == -1);
+    CHECK (Library::packOrder ("Marshall 2203 no cab") == -1);
+    CHECK (Library::packOrder ("2203 Lead") == -1);
+    CHECK (Library::packOrder ("A2") == -1);
+    CHECK (Library::packStepName ("04. Hair Clip - Gain 4, Treble 5, Bass 5") == "Hair Clip");
+    CHECK (Library::packStepName ("Crunch Gain 3") == "Crunch Gain 3");
+
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ampstack-pack");
+    const auto steps = writeTestPack (dir);
+    const auto pack = Library::findPack (steps[2]);
+    CHECK (pack.isPack());
+    CHECK (pack.files == steps); // numeric order: 1, 2, 3, 10; "Notes" has no order and is left out
+    CHECK (pack.index == 2);
+    CHECK (! Library::findPack (dir.getChildFile ("Notes.nam")).isPack());
+
+    // One numbered capture alone is not a pack.
+    const auto solo = dir.getChildFile ("solo/01. Only - Gain 1.nam");
+    solo.getParentDirectory().createDirectory();
+    exampleModel ("A2.nam").copyFileTo (solo);
+    CHECK (! Library::findPack (solo).isPack());
+    dir.deleteRecursively();
+}
+
+TEST ("processor: Gain steps through a capture pack with a crossfade, no click")
+{
+    const auto dir = Library::standardFolder (Library::Kind::amp).getChildFile ("Test Pack");
+    const auto steps = writeTestPack (dir);
+
+    AmpStackProcessor p;
+    p.prepareToPlay (sr, 256);
+    juce::XmlElement preset (*p.createStateXml (true));
+    preset.setAttribute ("model", "@Amps/Test Pack|01. pedal clean");
+    p.applyStateXml (preset, true);
+    CHECK (p.waitForModel (10000));
+    CHECK (p.getModelStatus().file == steps[0]);
+    CHECK (p.getAmpPack().files == steps);
+    CHECK (stepParam (p) == 1);
+    CHECK (waitFor ([&p] { return p.getPreloadedCount() == 1; }, 10000)); // step 2 is loaded ahead
+
+    SineRunner sine;
+    const auto before = sine.run (p, 24000);
+    CHECK (! p.isAmpCrossfading());
+
+    set (p, ids::ampStep, 2.0f);
+    CHECK (p.waitForModel (10000));
+    CHECK (p.getModelStatus().file == steps[1]);
+    CHECK (p.isAmpCrossfading()); // waits for the audio thread
+    const auto during = sine.run (p, 24000);
+    CHECK (! p.isAmpCrossfading());
+    CHECK (p.getPlayingModelFile() == steps[1]);
+
+    // The fade (40 ms) jumps no more than either capture does on its own on the same sine.
+    const auto fadeEnd = (size_t) (sr * AmpStackProcessor::ampFadeSeconds) + 512;
+    const float steady = std::max (maxJump (before, 12000, 24000), maxJump (during, 12000, 24000));
+    const float fade = maxJump (during, 0, fadeEnd);
+    INFO ("max jump: steady " << steady << ", during the fade " << fade);
+    CHECK (finite (during.data(), (int) during.size()));
+    CHECK_LT (fade, steady * 1.5f + 1.0e-4f);
+
+    // The saved reference follows the step, so the preset keeps pointing into the pack.
+    auto saved = p.createStateXml (true);
+    CHECK (saved->getStringAttribute ("model").startsWith ("@Amps/Test Pack|02. Historic Chime"));
+    CHECK (Library::resolve (saved->getStringAttribute ("model")) == steps[1]);
+
+    // A step without a preloaded capture loads it; quick steps in a row end on the last one.
+    set (p, ids::ampStep, 3.0f);
+    set (p, ids::ampStep, 4.0f);
+    CHECK (p.waitForModel (10000));
+    sine.run (p, 12000);
+    CHECK (p.getModelStatus().file == steps[3]);
+    CHECK (p.getPlayingModelFile() == steps[3]);
+    CHECK (stepParam (p) == 4);
+
+    // A step is a new capture: one change of the Amp block, not two.
+    p.markPresetClean();
+    set (p, ids::ampStep, 3.0f);
+    CHECK (p.describeUnsavedChanges() == "1 change: Amp");
+    CHECK (p.waitForModel (10000));
+
+    // Host state: the file plays and the step follows it, also from a state saved before steps existed.
+    auto state = p.createStateXml (true);
+    for (bool withStep : { true, false })
+    {
+        juce::XmlElement xml (*state);
+        if (! withStep)
+            if (auto* child = xml.getChildByAttribute ("id", ids::ampStep))
+                xml.removeChildElement (child, true);
+        AmpStackProcessor q;
+        q.prepareToPlay (sr, 256);
+        q.applyStateXml (xml, false);
+        CHECK (q.waitForModel (10000));
+        CHECK (q.getModelStatus().file == steps[2]);
+        CHECK (stepParam (q) == 3);
+        CHECK (q.describeUnsavedChanges().isEmpty());
+    }
+
+    // Picking a pack file by hand moves the step there.
+    p.loadFile (Library::Kind::amp, steps[0]);
+    CHECK (stepParam (p) == 1);
+    CHECK (p.waitForModel (10000));
+    dir.deleteRecursively();
+}
+
+TEST ("processor: a capture outside a pack has no Gain step")
+{
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ampstack-pack-ui");
+    const auto steps = writeTestPack (dir);
+
+    AmpStackProcessor p;
+    p.prepareToPlay (sr, 512);
+    p.loadModel (exampleModel ("A2.nam"));
+    CHECK (p.waitForModel (10000));
+    CHECK (! p.getAmpPack().isPack());
+    set (p, ids::ampStep, 3.0f);
+    CHECK (p.getModelStatus().file == exampleModel ("A2.nam"));
+
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    auto* e = dynamic_cast<AmpStackEditor*> (editor.get());
+    CHECK (e != nullptr);
+    if (e == nullptr)
+        return;
+    e->selectModule (Module::amp);
+    pumpMessages (50);
+    std::function<juce::Component* (juce::Component&)> stepKnob = [&] (juce::Component& c) -> juce::Component* {
+        if (c.getComponentID() == ids::ampStep && c.isVisible())
+            return &c;
+        for (auto* child : c.getChildren())
+            if (auto* found = stepKnob (*child))
+                return found;
+        return nullptr;
+    };
+    CHECK (stepKnob (*e) == nullptr);
+
+    // A pack capture brings the Gain step knob, showing the place in the pack.
+    p.loadModel (steps[3]);
+    CHECK (p.waitForModel (10000));
+    pumpMessages (100);
+    auto* knob = dynamic_cast<diesl::Knob*> (stepKnob (*e));
+    CHECK (knob != nullptr);
+    if (knob != nullptr)
+    {
+        CHECK (knob->slider.getMaximum() == 4.0);
+        CHECK (knob->slider.getTextFromValue (knob->slider.getValue()) == "4 / 4");
+    }
+
+    if (const auto shotDir = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_SCREENSHOT", {}); shotDir.isNotEmpty())
+    {
+        e->setKitOpen (false);
+        pumpMessages (50);
+        const auto file = juce::File (shotDir).getChildFile ("ampstack-AMP-PACK.png");
+        file.deleteFile();
+        juce::FileOutputStream stream (file);
+        juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), stream);
+    }
+    editor.reset();
+    dir.deleteRecursively();
+}
+
 TEST ("block presets: AmpStack and the Diesl plugin share them; loading changes only that block")
 {
     const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ampstack-block-presets-test");

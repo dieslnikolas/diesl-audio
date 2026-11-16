@@ -299,7 +299,12 @@ public:
         {
             case AmpStackProcessor::LoadState::loading: detail = "Loading..."; break;
             case AmpStackProcessor::LoadState::failed: detail = "Could not load: " + st.message; g.setColour (palette::danger); break;
-            case AmpStackProcessor::LoadState::ready: detail = st.file.getParentDirectory().getFileName(); break;
+            case AmpStackProcessor::LoadState::ready:
+                detail = st.file.getParentDirectory().getFileName();
+                if (const auto pack = processor.getAmpPack(); kind == Library::Kind::amp && pack.isPack())
+                    detail << "   -   Gain " << (pack.index + 1) << " / " << pack.files.size() << "  "
+                           << Library::packStepName (st.file.getFileNameWithoutExtension());
+                break;
             case AmpStackProcessor::LoadState::empty:
                 detail = kind != Library::Kind::cab ? "Pick a .nam capture in the library on the right"
                                                     : "Pick a .wav cabinet IR in the library on the right";
@@ -448,6 +453,7 @@ void ModulePanel::rebuild()
     divisionAttachment.reset();
     divisionBox.reset();
     fileSlot.reset();
+    builtPackSize = 0;
     reverbPicture.reset();
     doublerPicture.reset();
     normaliseAttachment.reset();
@@ -504,7 +510,19 @@ void ModulePanel::rebuild()
             fileSlot = std::make_unique<FileSlot> (*this, processor, Library::Kind::amp, colour);
             fileSlot->browse.onClick = [this] { if (onBrowse) onBrowse (Library::Kind::amp); };
             addAndMakeVisible (*fileSlot);
-            addKnob (ids::ampInput, "Input / Gain");
+            // A pack of captures (gain 1 ... 10): Gain steps through them, Input becomes the fine trim on top.
+            builtPackSize = processor.getAmpPack().isPack() ? processor.getAmpPack().files.size() : 0;
+            if (builtPackSize > 0)
+            {
+                auto* stepKnob = addKnob (ids::ampStep, "Gain");
+                stepKnob->setComponentID (ids::ampStep);
+                stepKnob->slider.setRange (1.0, (double) builtPackSize, 1.0);
+                stepKnob->slider.setMouseDragSensitivity (40 * builtPackSize);
+                stepKnob->slider.textFromValueFunction = [this] (double v) {
+                    return juce::String (juce::roundToInt (v)) + " / " + juce::String (processor.getAmpPack().files.size());
+                };
+            }
+            addKnob (ids::ampInput, builtPackSize > 0 ? "Input trim" : "Input / Gain");
             addKnob (ids::ampOutput, "Output");
             normaliseButton = std::make_unique<OnOffButton> ("Normalise level");
             normaliseButton->setTooltip ("Brings every capture to a similar loudness, so switching models does not jump in volume");
@@ -677,6 +695,10 @@ void ModulePanel::timerCallback()
 
 void ModulePanel::changeListenerCallback (juce::ChangeBroadcaster*)
 {
+    // The Gain step knob comes and goes with the pack.
+    if (module == Module::amp)
+        if (const auto pack = processor.getAmpPack(); (pack.isPack() ? pack.files.size() : 0) != builtPackSize)
+            return rebuild();
     if (fileSlot != nullptr)
         fileSlot->repaint();
 }
