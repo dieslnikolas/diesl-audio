@@ -40,6 +40,8 @@ namespace ids
     inline constexpr auto octDry = "oct_dry";
     inline constexpr auto shiftSemitones = "shift_semitones";
     inline constexpr auto shiftMix = "shift_mix";
+    inline constexpr auto shiftSteps = "shift_steps";
+    inline constexpr auto shiftGlide = "shift_glide";
 
     inline constexpr auto pedalOn = "pedal_on";
     inline constexpr auto pedalInput = "pedal_input";

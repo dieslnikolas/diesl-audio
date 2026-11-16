@@ -6,6 +6,7 @@ set(AMPSTACK_SOURCES
   src/Library.cpp
   src/dsp/NamAmp.cpp
   src/dsp/BandShifter.cpp
+  src/dsp/PitchShifter.cpp
   src/ui/ChainStrip.cpp
   src/ui/ModulePanel.cpp
   src/ui/LibraryPanel.cpp

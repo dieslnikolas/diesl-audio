@@ -52,6 +52,41 @@ double measuredFrequency (const std::vector<float>& y)
         }
     return count > 1 ? (count - 1) * sr / (last - first) : 0.0;
 }
+
+// A sustained guitar-like note: harmonics at 1/k up to 6 kHz with fixed random phases.
+std::vector<float> harmonicNote (double f0, int n, float amp, int seed = 1, int maxHarmonic = 24)
+{
+    std::vector<float> v ((size_t) n, 0.0f);
+    juce::Random rng (seed);
+    for (int k = 1; k <= maxHarmonic && k * f0 < 6000.0; ++k)
+    {
+        const double phase = rng.nextDouble() * 2.0 * std::numbers::pi, a = amp / k;
+        for (int i = 0; i < n; ++i)
+            v[(size_t) i] += (float) (a * std::sin (2.0 * std::numbers::pi * k * f0 * i / sr + phase));
+    }
+    return v;
+}
+
+// Level spread (max - min, dB) of the RMS in 30 ms windows from sample `from` on.
+double levelSpread (const std::vector<float>& y, int from)
+{
+    const int w = (int) (0.03 * sr);
+    double lo = 1e9, hi = -1e9;
+    for (int i = from; i + w <= (int) y.size(); i += w / 2)
+    {
+        const double l = db (rms (y.data() + i, w));
+        lo = std::min (lo, l);
+        hi = std::max (hi, l);
+    }
+    return hi - lo;
+}
+
+void shiftInBlocks (std::vector<float>& x, float semitones, int block = 256)
+{
+    PitchShifter p;
+    p.prepare (sr, block);
+    processInBlocks (x, block, [&] (float* d, int n) { p.process (d, n, semitones, 1.0f); });
+}
 } // namespace
 
 TEST ("octaver: single note goes one octave down and up")
@@ -142,8 +177,8 @@ TEST ("band shifter: octaver is cheap enough")
 TEST ("pitch shifter: in tune across the neck, any interval")
 {
     double worst = 0.0;
-    for (float st : { -7.0f, -5.0f, -2.0f, -1.0f, 3.0f, 7.0f, 12.0f })
-        for (double f : { 82.4, 110.0, 146.8, 196.0, 246.9, 329.6, 440.0, 659.3 })
+    for (float st : { -12.0f, -7.0f, -5.0f, -2.0f, -1.0f, 3.0f, 7.0f, 12.0f })
+        for (double f : { 82.4, 110.0, 146.8, 196.0, 246.9, 329.6, 440.0, 659.3, 987.8 })
         {
             PitchShifter p;
             p.prepare (sr, 512);
@@ -153,9 +188,9 @@ TEST ("pitch shifter: in tune across the neck, any interval")
             const double cents = 1200.0 * std::log2 (measuredFrequency (x) / target);
             const double level = db (rms (x, 24000) / (0.3f / std::sqrt (2.0f)));
             worst = std::max (worst, std::abs (cents));
-            if (std::abs (cents) > 3.0 || std::abs (level) > 3.0)
+            if (std::abs (cents) > 1.0 || std::abs (level) > 3.0)
                 INFO (st << " st on " << f << " Hz: " << cents << " cents, " << level << " dB");
-            CHECK_LT (std::abs (cents), 3.0);
+            CHECK_LT (std::abs (cents), 1.0);
             CHECK_NEAR (level, 0.0, 3.0);
         }
     INFO ("worst tuning error " << worst << " cents");
@@ -182,6 +217,166 @@ TEST ("pitch shifter: drop tuning keeps a chord")
     }
     for (double f : { 82.41, 123.47, 164.81 })
         CHECK_LT (db (tone (chord, f, sr, 9600) / 0.2f), -24.0);
+}
+
+TEST ("pitch shifter: steps snap to semitones, free mode glides to the exact position")
+{
+    for (bool steps : { true, false })
+    {
+        PitchShifter p;
+        p.prepare (sr, 256);
+        auto x = sine (220.0, sr, 48000, 0.3f);
+        processInBlocks (x, 256, [&] (float* d, int n) { p.process (d, n, 3.4f, 1.0f, steps, 0.0f); });
+        const double expected = 220.0 * std::pow (2.0, (steps ? 3.0 : 3.4) / 12.0);
+        const double cents = 1200.0 * std::log2 (measuredFrequency (x) / expected);
+        INFO ((steps ? "steps" : "free") << ": " << cents << " cents from " << expected << " Hz");
+        CHECK_LT (std::abs (cents), 1.0);
+    }
+}
+
+TEST ("pitch shifter: glide reaches the target in the glide time")
+{
+    for (float glideMs : { 50.0f, 200.0f, 600.0f })
+    {
+        PitchShifter p;
+        p.prepare (sr, 64);
+        auto x = sine (196.0, sr, (int) sr * 2, 0.3f);
+        int i = 0;
+        const int start = (int) (0.2 * sr), glideSamples = (int) (glideMs * sr / 1000.0);
+        float halfway = 0.0f, atEnd = 0.0f;
+        for (; i < (int) x.size(); i += 64)
+        {
+            const float st = i < start ? 0.0f : 12.0f;
+            p.process (x.data() + i, 64, st, 1.0f, true, glideMs);
+            if (i + 64 - start <= glideSamples / 2)
+                halfway = p.currentSemitones();
+            if (i + 64 - start <= glideSamples)
+                atEnd = p.currentSemitones();
+        }
+        INFO (glideMs << " ms glide: " << halfway << " st halfway, " << atEnd << " st at the end");
+        CHECK_NEAR (halfway, 6.0, 0.5);
+        CHECK_NEAR (atEnd, 12.0, 0.3);
+        // And it lands in tune.
+        CHECK_LT (std::abs (1200.0 * std::log2 (measuredFrequency (x) / 392.0)), 1.0);
+    }
+}
+
+TEST ("pitch shifter: no warble on a sustained note")
+{
+    // Every harmonic of a held note comes out at its shifted frequency with a steady level: the energy
+    // outside the shifted harmonics is the splice artefact.
+    double worstResidue = -200.0, worstSpread = 0.0;
+    for (float st : { -12.0f, -5.0f, -2.0f, 7.0f, 12.0f })
+        for (double f0 : { 82.4, 196.0, 440.0 })
+        {
+            auto x = harmonicNote (f0, 72000, 0.3f);
+            shiftInBlocks (x, st);
+            const double ratio = std::pow (2.0, st / 12.0);
+            const auto ideal = harmonicNote (f0 * ratio, 72000, 0.3f);
+            // Harmonic amplitudes over the last second (Hann window keeps neighbours apart).
+            double explained = 0.0;
+            for (int k = 1; k <= 24 && k * f0 < 6000.0; ++k)
+                explained += std::pow (tone (x, k * f0 * ratio, sr, 24000), 2.0) / 2.0;
+            const double total = std::pow (rms (x, 24000), 2.0);
+            // The Hann-windowed amplitude reads a steady sine exactly; what is left over is noise.
+            const double residue = 10.0 * std::log10 (std::max (1.0e-12, 1.0 - explained / total));
+            const double spread = levelSpread (x, 24000) - levelSpread (ideal, 24000);
+            worstResidue = std::max (worstResidue, residue);
+            worstSpread = std::max (worstSpread, spread);
+            if (residue > -25.0 || spread > 0.5)
+                INFO (st << " st on " << f0 << " Hz: residue " << residue << " dB, level spread +" << spread << " dB");
+            CHECK_LT (residue, -25.0);
+            CHECK_LT (spread, 0.5);
+        }
+    INFO ("worst residue " << worstResidue << " dB, worst extra level spread " << worstSpread << " dB");
+}
+
+TEST ("pitch shifter: a chord stays stable")
+{
+    // E power chord with harmonics; each shifted chord tone keeps its level from one 100 ms window to the next.
+    for (float st : { -2.0f, -5.0f, 7.0f })
+    {
+        std::vector<float> chord (96000, 0.0f);
+        int seed = 2;
+        for (double f : { 82.41, 123.47, 164.81 })
+        {
+            const auto note = harmonicNote (f, 96000, 0.2f, seed++, 8);
+            for (size_t i = 0; i < chord.size(); ++i)
+                chord[i] += note[i];
+        }
+        shiftInBlocks (chord, st);
+        const double ratio = std::pow (2.0, st / 12.0);
+        for (double f : { 82.41, 123.47, 164.81 })
+        {
+            double lo = 1e9, hi = -1e9;
+            for (int w = 0; w < 10; ++w)
+            {
+                const double level = db (tone (chord.data() + 48000 + w * 4800, 4800, f * ratio, sr) / 0.2f);
+                lo = std::min (lo, level);
+                hi = std::max (hi, level);
+            }
+            INFO (st << " st, " << f * ratio << " Hz: " << lo << " .. " << hi << " dB");
+            CHECK_GT (lo, -6.0);
+            CHECK_LT (hi - lo, 3.0);
+        }
+    }
+}
+
+TEST ("pitch shifter: a pick attack is not smeared")
+{
+    // A note picked out of silence: the shifted attack arrives within a few ms and rises about as fast as
+    // the original.
+    const auto envelope = [] (const std::vector<float>& v)
+    {
+        std::vector<float> e (v.size());
+        const float fall = std::exp (-1.0f / (0.001f * (float) sr));
+        float s = 0.0f;
+        for (size_t i = 0; i < v.size(); ++i)
+            e[i] = s = std::max (std::abs (v[i]), s * fall);
+        return e;
+    };
+    const auto crossing = [] (const std::vector<float>& e, float fraction, int from)
+    {
+        const float level = fraction * *std::max_element (e.begin(), e.end());
+        for (int i = from; i < (int) e.size(); ++i)
+            if (e[(size_t) i] >= level)
+                return (i - from) * 1000.0 / sr;
+        return 1.0e9;
+    };
+    const int onset = 9600;
+    for (float st : { -12.0f, -5.0f, -2.0f, 7.0f, 12.0f })
+    {
+        auto note = harmonicNote (110.0, 28800, 0.4f, 7);
+        std::vector<float> x (note.size(), 0.0f);
+        for (int i = onset; i < (int) x.size(); ++i)
+        {
+            const double t = (i - onset) / sr;
+            x[(size_t) i] = note[(size_t) i] * (float) (std::min (1.0, t / 0.0005) * std::exp (-t / 0.3));
+        }
+        auto y = x;
+        shiftInBlocks (y, st);
+        const auto ex = envelope (x), ey = envelope (y);
+        const double delay = crossing (ey, 0.5f, onset) - crossing (ex, 0.5f, onset);
+        const double riseIn = crossing (ex, 0.9f, onset) - crossing (ex, 0.1f, onset);
+        const double riseOut = crossing (ey, 0.9f, onset) - crossing (ey, 0.1f, onset);
+        INFO (st << " st: attack " << delay << " ms later, rise " << riseOut << " ms (input " << riseIn << " ms)");
+        CHECK_LT (delay, 10.0);
+        CHECK_LT (riseOut, riseIn + 10.0);
+    }
+}
+
+TEST ("pitch shifter: cheap enough")
+{
+    auto x = harmonicNote (110.0, (int) sr * 10, 0.3f);
+    for (float st : { -5.0f, 12.0f })
+    {
+        auto y = x;
+        const auto t0 = std::chrono::steady_clock::now();
+        shiftInBlocks (y, st);
+        const double seconds = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+        INFO (st << " st: " << seconds * 10.0 << " % of one core");
+        CHECK_LT (seconds * 10.0, 2.0);
+    }
 }
 
 TEST ("doubler widens a mono signal")

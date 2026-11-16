@@ -72,8 +72,10 @@ namespace
 
     juce::String formatSemitones (float v, int)
     {
-        const int s = juce::roundToInt (v);
-        return (s > 0 ? "+" : "") + juce::String (s) + " st";
+        // Whole semitones as "-2 st"; a free (Steps off) position with one decimal.
+        const bool whole = std::abs (v - std::round (v)) < 0.05f;
+        const auto text = whole ? juce::String (juce::roundToInt (v)) : juce::String (v, 1);
+        return (v > 0.05f ? "+" : "") + text + " st";
     }
 
 } // namespace
@@ -88,7 +90,9 @@ juce::String parameterHelp (const juce::String& id)
         { ids::octDown, "Level of the added lower octave." },
         { ids::octUp, "Level of the added higher octave (Octaver mode)." },
         { ids::octDry, "Level of your original guitar next to the octaves." },
-        { ids::shiftSemitones, "How far everything is moved: -2 is drop D on a standard tuned guitar, +12 an octave up." },
+        { ids::shiftSemitones, "How far everything is moved: -2 is drop D on a standard tuned guitar, +12 an octave up. Like a whammy pedal: automate or sweep it for bends." },
+        { ids::shiftSteps, "On: the interval moves in whole semitones (in tune at every position). Off: free glide for whammy bends and dives." },
+        { ids::shiftGlide, "How long a move from one position to the next takes. 0 jumps at once, 50-150 ms is a quick whammy bend, longer is a slow dive." },
         { ids::shiftMix, "100 % = only the shifted sound, lower values blend your original back in." },
         { ids::pedalInput, "Drive into the pedal capture: more gives more distortion." },
         { ids::pedalOutput, "Volume coming out of the pedal, like the level knob on a real pedal." },
@@ -143,7 +147,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     addFloat (layout, ids::octDown, "Octave Down", Range (0.0f, 1.0f), 0.7f, formatPercent);
     addFloat (layout, ids::octUp, "Octave Up", Range (0.0f, 1.0f), 0.0f, formatPercent);
     addFloat (layout, ids::octDry, "Octave Dry", Range (0.0f, 1.0f), 1.0f, formatPercent);
-    addFloat (layout, ids::shiftSemitones, "Shift", Range (-12.0f, 12.0f, 1.0f), -2.0f, formatSemitones);
+    addFloat (layout, ids::shiftSemitones, "Shift", Range (-12.0f, 12.0f, 0.01f), -2.0f, formatSemitones);
     addFloat (layout, ids::shiftMix, "Shift Mix", Range (0.0f, 1.0f), 1.0f, formatPercent);
 
     addBool (layout, ids::pedalOn, "Pedal On", false);
@@ -196,6 +200,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 
     // New parameters go at the end, so hosts keep their automation indices.
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { ids::ampStep, 1 }, "Amp Gain Step", 1, maxPackSteps, 1));
+    addBool (layout, ids::shiftSteps, "Shift Steps", true);
+    addFloat (layout, ids::shiftGlide, "Shift Glide", skewed (0.0f, 1000.0f, 150.0f), 60.0f, formatMs);
 
     return layout;
 }

@@ -16,6 +16,7 @@ struct AmpStackProcessor::Params
         pitchOn = get (ids::pitchOn); pitchMode = get (ids::pitchMode);
         octDown = get (ids::octDown); octUp = get (ids::octUp); octDry = get (ids::octDry);
         shiftSemitones = get (ids::shiftSemitones); shiftMix = get (ids::shiftMix);
+        shiftSteps = get (ids::shiftSteps); shiftGlide = get (ids::shiftGlide);
         pedalOn = get (ids::pedalOn); pedalInput = get (ids::pedalInput); pedalOutput = get (ids::pedalOutput);
         dlyOn = get (ids::dlyOn); dlyTime = get (ids::dlyTime); dlySync = get (ids::dlySync); dlyDivision = get (ids::dlyDivision);
         dlyFeedback = get (ids::dlyFeedback); dlyMix = get (ids::dlyMix); dlyTone = get (ids::dlyTone); dlyPingPong = get (ids::dlyPingPong);
@@ -30,7 +31,7 @@ struct AmpStackProcessor::Params
     }
 
     std::atomic<float>* inGain, *outGain, *limOn, *limCeiling;
-    std::atomic<float>* pitchOn, *pitchMode, *octDown, *octUp, *octDry, *shiftSemitones, *shiftMix;
+    std::atomic<float>* pitchOn, *pitchMode, *octDown, *octUp, *octDry, *shiftSemitones, *shiftMix, *shiftSteps, *shiftGlide;
     std::atomic<float>* pedalOn, *pedalInput, *pedalOutput;
     std::atomic<float>* dlyOn, *dlyTime, *dlySync, *dlyDivision, *dlyFeedback, *dlyMix, *dlyTone, *dlyPingPong;
     std::atomic<float>* revOn, *revSize, *revDecay, *revPredelay, *revTone, *revMix, *revLowCut, *revHighCut;
@@ -213,7 +214,8 @@ juce::StringArray AmpStackProcessor::describeLatency() const
             lines.add (juce::String (names[slot]) + ": trained at " + trained + ", runs at the host rate (tone shifts a little)");
     }
     if (on (p->pitchOn) && juce::roundToInt (val (p->pitchMode)) == 1)
-        lines.add ("Pitch Shift: about 8 ms until a new note settles (not reported to the host)");
+        lines.add ("Pitch Shift: 3-12 ms, varies with the note (less on high notes, low E about 10 ms; "
+                   "not reported to the host)");
     lines.add ("Host buffer: " + juce::String (maxBlock) + " samples, " + ms (maxBlock) + " (set in the host's audio settings)");
     return lines;
 }
@@ -345,7 +347,7 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
         {
             if (rising)
                 shifter.reset();
-            shifter.process (x, n, val (p->shiftSemitones), val (p->shiftMix));
+            shifter.process (x, n, val (p->shiftSemitones), val (p->shiftMix), on (p->shiftSteps), val (p->shiftGlide));
         }
     }
     else

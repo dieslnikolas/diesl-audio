@@ -1074,6 +1074,9 @@ TEST ("editor: opens, renders, survives switching every module")
         p.waitForModel (10000);
         pumpMessages (200);
         e->setKitOpen (false);
+        // The Pitch page shows its whammy (Shift) controls.
+        set (p, ids::pitchMode, 1.0f);
+        set (p, ids::shiftSteps, 0.0f);
         for (int m = 0; m < numModules; ++m)
         {
             e->selectModule ((Module) m);
