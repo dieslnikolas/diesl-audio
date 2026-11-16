@@ -1318,3 +1318,232 @@ TEST ("vst3: the built Diesl Gate / Comp / EQ load and process")
         plugin->releaseResources();
     }
 }
+
+// --- Reverb: real spaces ------------------------------------------------------------------------
+
+namespace
+{
+// A space in the test library: stereo decaying noise (RT60 1.2 s) after 30 ms of silence, at 96 kHz like most
+// OpenAIR files.
+juce::File writeTestSpace()
+{
+    const auto file = spacesFolder().getChildFile ("Test Hall").getChildFile ("test_hall_ortf.wav");
+    file.getParentDirectory().createDirectory();
+    const double rate = 96000.0;
+    juce::AudioBuffer<float> ir (2, (int) (rate * 2.5));
+    ir.clear();
+    juce::Random rng (5);
+    const int lead = (int) (rate * 0.03);
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = lead; i < ir.getNumSamples(); ++i)
+            ir.setSample (ch, i, 0.5f * (rng.nextFloat() * 2.0f - 1.0f) * std::pow (10.0f, -3.0f * (float) ((i - lead) / rate) / 1.2f));
+    file.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (new juce::FileOutputStream (file), rate, 2, 24, {}, 0));
+    writer->writeFromAudioSampleBuffer (ir, 0, ir.getNumSamples());
+    return file;
+}
+
+// Only the reverb on.
+void reverbOnly (AmpStackProcessor& p)
+{
+    for (auto id : { ids::gateOn, ids::compOn, ids::pitchOn, ids::pedalOn, ids::ampOn, ids::cabOn, ids::eqOn, ids::dblOn,
+                     ids::dlyOn, ids::bassOn, ids::limOn })
+        set (p, id, 0.0f);
+    set (p, ids::revOn, 1.0f);
+}
+
+// An impulse through the processor; returns the left and right response.
+juce::AudioBuffer<float> impulseResponse (AmpStackProcessor& p, int samples, bool click = true)
+{
+    juce::AudioBuffer<float> out (2, samples);
+    juce::MidiBuffer midi;
+    for (int start = 0; start < samples; start += 256)
+    {
+        const int n = std::min (256, samples - start);
+        juce::AudioBuffer<float> block (2, n);
+        block.clear();
+        if (start == 0 && click)
+            block.setSample (0, 0, 0.5f), block.setSample (1, 0, 0.5f);
+        p.processBlock (block, midi);
+        for (int c = 0; c < 2; ++c)
+            out.copyFrom (c, start, block, c, 0, n);
+    }
+    return out;
+}
+
+// Energy of the response between two times (seconds).
+double energyBetween (const juce::AudioBuffer<float>& b, double from, double to)
+{
+    double e = 0.0;
+    for (int c = 0; c < 2; ++c)
+        for (int i = (int) (from * sr); i < std::min (b.getNumSamples(), (int) (to * sr)); ++i)
+            e += (double) b.getSample (c, i) * b.getSample (c, i);
+    return e;
+}
+
+// Runs silence until the convolution has swapped in what the loader shaped.
+void settleSpace (AmpStackProcessor& p)
+{
+    CHECK (p.waitForSpace (10000));
+    impulseResponse (p, (int) sr / 2, false);
+    juce::Thread::sleep (100);
+    impulseResponse (p, (int) sr * 7, false); // and lets any earlier tail die away
+}
+} // namespace
+
+TEST ("reverb: an old preset (no mode) plays the algorithmic reverb, unchanged")
+{
+    AmpStackProcessor a;
+    a.prepareToPlay (sr, 256);
+    reverbOnly (a);
+    set (a, ids::revMix, 0.4f);
+    CHECK (get (a, ids::revMode) == 0.0f);
+    auto xml = a.createStateXml (false);
+    // An older preset knows nothing about the mode.
+    if (auto* child = xml->getChildByAttribute ("id", ids::revMode))
+        xml->removeChildElement (child, true);
+    AmpStackProcessor b;
+    b.prepareToPlay (sr, 256);
+    set (b, ids::revMode, 1.0f);
+    b.applyStateXml (*xml, true);
+    CHECK (get (b, ids::revMode) == 0.0f);
+
+    const auto outA = run (a, 256, 48000), outB = run (b, 256, 48000);
+    float maxDiff = 0.0f;
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < 48000; ++i)
+            maxDiff = std::max (maxDiff, std::abs (outA.getSample (c, i) - outB.getSample (c, i)));
+    CHECK (maxDiff == 0.0f);
+    CHECK_GT (outA.getRMSLevel (0, 24000, 24000), 0.01f);
+}
+
+TEST ("reverb: real space plays the library space; Decay, Size and pre-delay shape it")
+{
+    const auto file = writeTestSpace();
+    AmpStackProcessor p;
+    p.prepareToPlay (sr, 256);
+    reverbOnly (p);
+    set (p, ids::revMode, 1.0f);
+    set (p, ids::revMix, 1.0f);
+    set (p, ids::revPredelay, 25.0f);
+    set (p, ids::revDecay, 10.0f); // above the space's own: plays it as measured
+    set (p, ids::revSize, 0.5f);
+    set (p, ids::revTone, 16000.0f);
+    set (p, ids::revLowCut, 20.0f);
+    set (p, ids::revHighCut, 20000.0f);
+
+    // Before a space arrives only the dry part plays.
+    const auto none = impulseResponse (p, 4800);
+    CHECK_LT (energyBetween (none, 0.001, 0.1), 1.0e-12);
+
+    p.loadSpace (file);
+    settleSpace (p);
+    CHECK (p.getSpaceStatus().state == AmpStackProcessor::LoadState::ready);
+    const auto shape = p.getSpaceShape();
+    INFO ("space RT60 " << shape.naturalRt60 << " s, plays " << shape.seconds << " s");
+    CHECK_NEAR (shape.naturalRt60, 1.2, 0.15);
+
+    const auto full = impulseResponse (p, (int) sr * 2);
+    // The file's lead-in silence is trimmed: the space starts at the pre-delay.
+    int onset = -1;
+    for (int i = 1; i < full.getNumSamples() && onset < 0; ++i)
+        if (std::abs (full.getSample (0, i)) > 1.0e-4f)
+            onset = i;
+    INFO ("onset " << onset / sr * 1000.0 << " ms");
+    CHECK_NEAR (onset / sr * 1000.0, 26.0, 2.0);
+    juce::AudioBuffer<float> tail (2, full.getNumSamples() - onset);
+    for (int c = 0; c < 2; ++c)
+        tail.copyFrom (c, 0, full, c, onset, tail.getNumSamples());
+    CHECK_NEAR (SpaceReverb::measureRt60 (tail, sr), 1.2, 0.2);
+
+    // Decay shortens the tail (shaped again off the audio thread, picked up by the timer).
+    set (p, ids::revDecay, 0.4f);
+    pumpMessages (400);
+    settleSpace (p);
+    const auto shortTail = impulseResponse (p, (int) sr * 2);
+    CHECK_NEAR (p.getSpaceShape().rt60, 0.4, 1.0e-3);
+    INFO ("energy after 0.5 s: full " << db ((float) energyBetween (full, 0.5, 1.5)) << ", short "
+                                      << db ((float) energyBetween (shortTail, 0.5, 1.5)));
+    CHECK_LT (energyBetween (shortTail, 0.5, 1.5), 0.01 * energyBetween (full, 0.5, 1.5));
+
+    // Size stretches it.
+    set (p, ids::revDecay, 10.0f);
+    set (p, ids::revSize, 1.0f);
+    pumpMessages (400);
+    settleSpace (p);
+    CHECK_GT (p.getSpaceShape().seconds, 1.4f * shape.seconds);
+    CHECK_GT (p.getSpaceShape().naturalRt60, 1.4f * shape.naturalRt60);
+
+    // Mix 0: the dry signal, untouched.
+    set (p, ids::revMix, 0.0f);
+    const auto dry = run (p, 256, 9600);
+    const auto in = sine (196.0, sr, 9600, 0.2f);
+    float maxDiff = 0.0f;
+    for (int i = 0; i < 9600; ++i)
+        maxDiff = std::max (maxDiff, std::abs (dry.getSample (0, i) - in[(size_t) i]));
+    CHECK_LT (maxDiff, 1.0e-6f);
+
+    // No reported latency.
+    CHECK (p.getLatencySamples() == 0);
+}
+
+TEST ("reverb: a space is saved as a library reference and comes back")
+{
+    const auto file = writeTestSpace();
+    AmpStackProcessor p;
+    p.prepareToPlay (sr, 256);
+    p.loadSpace (file);
+    CHECK (p.waitForSpace (10000));
+    auto xml = p.createStateXml (true);
+    CHECK (xml->getStringAttribute ("space") == "@Spaces/Test Hall|test_hall_ortf");
+
+    AmpStackProcessor q;
+    q.prepareToPlay (sr, 256);
+    q.applyStateXml (*xml, true);
+    CHECK (q.waitForSpace (10000));
+    CHECK (q.getSpaceStatus().file == file);
+    CHECK (q.createStateXml (true)->getStringAttribute ("space") == "@Spaces/Test Hall|test_hall_ortf");
+
+    // Host state (not a preset) without a space clears it.
+    auto plain = q.createStateXml (true);
+    plain->setAttribute ("space", "");
+    q.applyStateXml (*plain, false);
+    CHECK (q.getSpaceStatus().file == juce::File());
+}
+
+TEST ("reverb: a missing space is reported and its reference survives saving")
+{
+    AmpStackProcessor p;
+    p.prepareToPlay (sr, 256);
+    auto xml = juce::XmlDocument::parse ("<AmpStack space=\"@Spaces/Not Downloaded|minster\"/>");
+    p.applyStateXml (*xml, true);
+    CHECK (p.getSpaceStatus().state == AmpStackProcessor::LoadState::failed);
+    const bool mentionsKit = p.getSpaceStatus().message.contains ("Sound kit");
+    CHECK (mentionsKit);
+    CHECK (p.createStateXml (true)->getStringAttribute ("space") == "@Spaces/Not Downloaded|minster");
+
+    // Real space without a space: the dry part, no noise, no crash.
+    reverbOnly (p);
+    set (p, ids::revMode, 1.0f);
+    auto out = run (p, 256, 4800);
+    CHECK (finite (out.getReadPointer (0), 4800));
+}
+
+TEST ("sound kit: the OpenAIR spaces are optional rows with credits")
+{
+    int spaces = 0;
+    for (const auto& item : soundKit())
+        if (juce::String (item.folder).startsWith ("Spaces/"))
+        {
+            ++spaces;
+            CHECK (item.optional);
+            CHECK (item.kind == Library::Kind::cab);
+            const juce::String credit (item.credit != nullptr ? item.credit : "");
+            CHECK (credit.contains ("CC BY 4.0"));
+            CHECK (juce::String (item.url).startsWith ("https://webfiles.york.ac.uk/OPENAIR/IRs/"));
+        }
+    CHECK (spaces == 4);
+    const auto* item = kitItemForFile (juce::File ("/tmp/minster1_000_ortf_48k.wav"));
+    CHECK (item != nullptr && juce::String (item->id) == "minster");
+}

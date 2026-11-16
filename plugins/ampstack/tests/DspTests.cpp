@@ -7,6 +7,7 @@
 #include "dsp/BandShifter.h"
 #include "dsp/PitchDetector.h"
 #include "dsp/PitchShifter.h"
+#include "dsp/SpaceReverb.h"
 #include "dsp/SubOctave.h"
 #include "dsp/TimeEffects.h"
 
@@ -671,4 +672,177 @@ TEST ("limiter: nothing above the ceiling, quiet signals untouched")
     const auto ref = a;
     quiet.process (a.data(), b.data(), 4800, -1.0f);
     CHECK_NEAR (rms (a), rms (ref), 1.0e-6);
+}
+
+// --- Reverb: real space (convolution) -----------------------------------------------------------
+
+namespace
+{
+// A synthetic space: stereo decaying noise with a given RT60.
+SpaceIr syntheticSpace (float rt60, double rate = sr, float seconds = 3.0f)
+{
+    SpaceIr ir;
+    ir.rate = rate;
+    ir.buffer.setSize (2, (int) (rate * seconds));
+    juce::Random rng (11);
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < ir.buffer.getNumSamples(); ++i)
+            ir.buffer.setSample (ch, i, (rng.nextFloat() * 2.0f - 1.0f) * std::pow (10.0f, -3.0f * (float) (i / rate) / rt60));
+    ir.rt60 = SpaceReverb::measureRt60 (ir.buffer, rate);
+    return ir;
+}
+
+// Lets the convolution's background thread prepare the IR, then runs silence through it so the swap and its
+// crossfade are done.
+void settle (SpaceReverb& rv)
+{
+    std::vector<float> l (128, 0.0f), r (128, 0.0f);
+    for (int round = 0; round < 2; ++round)
+    {
+        juce::Thread::sleep (250);
+        for (int k = 0; k < 60; ++k)
+            rv.process (l.data(), r.data(), 128, 0.0f, 1.0f);
+    }
+    rv.reset();
+}
+
+// RT60 of a recorded response from its Schroeder decay (both channels).
+float responseRt60 (const std::vector<float>& l, const std::vector<float>& r, int from)
+{
+    juce::AudioBuffer<float> b (2, (int) l.size() - from);
+    b.copyFrom (0, 0, l.data() + from, b.getNumSamples());
+    b.copyFrom (1, 0, r.data() + from, b.getNumSamples());
+    return SpaceReverb::measureRt60 (b, sr);
+}
+} // namespace
+
+TEST ("space reverb: shaping keeps the decay, Decay shortens it, Size stretches it")
+{
+    const auto ir = syntheticSpace (1.5f);
+    CHECK_NEAR (ir.rt60, 1.5, 0.15);
+
+    const auto natural = SpaceReverb::shape (ir, sr, 0.5f, 10.0f, 16000.0f);
+    CHECK_NEAR (natural.naturalRt60, ir.rt60, 1.0e-3);
+    CHECK_NEAR (SpaceReverb::measureRt60 (natural.buffer, sr), ir.rt60, 0.2);
+
+    const auto shorter = SpaceReverb::shape (ir, sr, 0.5f, 0.5f, 16000.0f);
+    CHECK_NEAR (SpaceReverb::measureRt60 (shorter.buffer, sr), 0.5, 0.08);
+    CHECK_LT (shorter.seconds, natural.seconds);
+
+    const auto bigger = SpaceReverb::shape (ir, sr, 1.0f, 10.0f, 16000.0f);
+    INFO ("natural " << natural.seconds << " s, bigger " << bigger.seconds << " s");
+    CHECK_NEAR (bigger.naturalRt60, ir.rt60 * SpaceReverb::stretchFor (1.0f), 1.0e-3);
+    CHECK_NEAR (SpaceReverb::measureRt60 (bigger.buffer, sr), ir.rt60 * SpaceReverb::stretchFor (1.0f), 0.35);
+    const auto smaller = SpaceReverb::shape (ir, sr, 0.0f, 10.0f, 16000.0f);
+    CHECK_LT (SpaceReverb::measureRt60 (smaller.buffer, sr), 0.8f * ir.rt60);
+
+    // A file at another rate plays the same decay.
+    const auto at96 = SpaceReverb::shape (syntheticSpace (1.5f, 96000.0), sr, 0.5f, 10.0f, 16000.0f);
+    CHECK_NEAR (SpaceReverb::measureRt60 (at96.buffer, sr), 1.5, 0.2);
+
+    // Tone darkens the tail only: the first milliseconds keep their highs.
+    const auto dark = SpaceReverb::shape (ir, sr, 0.5f, 10.0f, 1500.0f);
+    auto hfRatio = [] (const juce::AudioBuffer<float>& b, int from, int n) {
+        double hf = 0.0, all = 0.0;
+        for (int i = from + 1; i < from + n; ++i)
+        {
+            const double d = b.getSample (0, i) - b.getSample (0, i - 1);
+            hf += d * d;
+            all += (double) b.getSample (0, i) * b.getSample (0, i);
+        }
+        return hf / std::max (all, 1.0e-12);
+    };
+    CHECK_LT (hfRatio (dark.buffer, 24000, 4800), 0.5 * hfRatio (natural.buffer, 24000, 4800));
+    CHECK_GT (hfRatio (dark.buffer, 0, 120), 0.6 * hfRatio (natural.buffer, 0, 120));
+
+    // Envelope for the picture: starts near the peak, ends far below.
+    CHECK ((int) natural.envelopeDb.size() == SpaceReverb::envelopePoints);
+    CHECK_GT (natural.envelopeDb.front(), -12.0f);
+    CHECK_LT (natural.envelopeDb.back(), -40.0f);
+}
+
+TEST ("space reverb: plays the IR's decay, pre-delay on time, mix 0 is dry, cheap")
+{
+    const auto ir = syntheticSpace (1.2f);
+    SpaceReverb rv;
+    rv.prepare (sr, 128);
+    auto shaped = SpaceReverb::shape (ir, sr, 0.5f, 10.0f, 16000.0f);
+    rv.load (std::move (shaped.buffer), sr);
+    settle (rv);
+
+    // An impulse with 40 ms pre-delay: nothing before, the space's decay after.
+    const int len = (int) sr * 3;
+    std::vector<float> l ((size_t) len, 0.0f), r ((size_t) len, 0.0f);
+    l[0] = r[0] = 1.0f;
+    for (int i = 0; i < len; i += 128)
+        rv.process (l.data() + i, r.data() + i, std::min (128, len - i), 40.0f, 1.0f);
+    int onset = -1;
+    for (int i = 1; i < len && onset < 0; ++i)
+        if (std::abs (l[(size_t) i]) > 1.0e-3f || std::abs (r[(size_t) i]) > 1.0e-3f)
+            onset = i;
+    INFO ("onset " << onset / sr * 1000.0 << " ms");
+    CHECK_NEAR (onset / sr * 1000.0, 40.0, 1.5);
+    CHECK_NEAR (responseRt60 (l, r, std::max (onset, 1)), 1.2, 0.15);
+    // Stereo: the two sides are different reflections.
+    double corr = 0.0, el = 0.0, er = 0.0;
+    for (int i = std::max (onset, 1); i < std::max (onset, 1) + 24000; ++i)
+    {
+        corr += (double) l[(size_t) i] * r[(size_t) i];
+        el += (double) l[(size_t) i] * l[(size_t) i];
+        er += (double) r[(size_t) i] * r[(size_t) i];
+    }
+    CHECK_LT (std::abs (corr) / std::sqrt (el * er + 1.0e-20), 0.3);
+
+    // Mix 0: exactly the input.
+    auto a = sine (220.0, sr, 4800, 0.3f), b = a;
+    const auto ref = a;
+    rv.process (a.data(), b.data(), 4800, 20.0f, 0.0f);
+    float maxDiff = 0.0f;
+    for (size_t i = 0; i < a.size(); ++i)
+        maxDiff = std::max ({ maxDiff, std::abs (a[i] - ref[i]), std::abs (b[i] - ref[i]) });
+    CHECK_LT (maxDiff, 1.0e-7f);
+
+    // CPU at the longest IR (6 s) in 128-sample blocks.
+    SpaceReverb big;
+    big.prepare (sr, 128);
+    auto longest = SpaceReverb::shape (syntheticSpace (5.0f, sr, 8.0f), sr, 0.5f, 20.0f, 16000.0f);
+    CHECK_NEAR (longest.seconds, SpaceReverb::maxSeconds, 0.01);
+    big.load (std::move (longest.buffer), sr);
+    settle (big);
+    auto x = sine (220.0, sr, (int) sr * 10, 0.3f), y = x;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (size_t i = 0; i + 128 <= x.size(); i += 128)
+        big.process (x.data() + i, y.data() + i, 128, 20.0f, 0.3f);
+    const double seconds = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+    INFO (seconds * 10.0 << " % of one core for a 6 s space");
+    CHECK_LT (seconds * 10.0, 5.0);
+    CHECK (finite (x.data(), (int) x.size()) && finite (y.data(), (int) y.size()));
+}
+
+TEST ("space reverb: wet level sits next to the algorithmic reverb at the same Mix")
+{
+    // Noise bursts through both at Mix 1 with a similar decay: the tails should be within a few dB.
+    const auto ir = syntheticSpace (1.5f);
+    SpaceReverb rv;
+    rv.prepare (sr, 128);
+    auto shaped = SpaceReverb::shape (ir, sr, 0.5f, 10.0f, 16000.0f);
+    rv.load (std::move (shaped.buffer), sr);
+    settle (rv);
+    Reverb algo;
+    algo.prepare (sr);
+
+    juce::Random rng (3);
+    const int len = (int) sr * 2;
+    std::vector<float> l1 ((size_t) len, 0.0f);
+    for (int i = 0; i < (int) sr / 2; ++i)
+        l1[(size_t) i] = 0.2f * (rng.nextFloat() * 2.0f - 1.0f);
+    auto r1 = l1, l2 = l1, r2 = l1;
+    for (int i = 0; i < len; i += 128)
+    {
+        rv.process (l1.data() + i, r1.data() + i, 128, 0.0f, 1.0f);
+        algo.process (l2.data() + i, r2.data() + i, 128, 0.5f, 1.5f, 0.0f, 16000.0f, 1.0f);
+    }
+    const float space = rms (l1, (int) sr / 2), synthetic = rms (l2, (int) sr / 2);
+    INFO ("tail: space " << db (space) << " dB, algorithmic " << db (synthetic) << " dB");
+    CHECK_NEAR (db (space), db (synthetic), 3.0);
 }

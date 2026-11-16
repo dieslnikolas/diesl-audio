@@ -90,6 +90,8 @@ namespace ids
     inline constexpr auto revMix = "rev_mix";
     inline constexpr auto revLowCut = "rev_lowcut";
     inline constexpr auto revHighCut = "rev_highcut";
+    // 0 = algorithmic, 1 = real space (convolution with an OpenAIR IR from the Spaces folder).
+    inline constexpr auto revMode = "rev_mode";
 
     inline constexpr auto bassOn = "bass_on";
     inline constexpr auto bassMode = "bass_mode";

@@ -116,6 +116,8 @@ juce::String parameterHelp (const juce::String& id)
         { ids::revMix, "How much reverb you hear." },
         { ids::revLowCut, "Removes low end from the reverb only, so the space does not muddy the guitar." },
         { ids::revHighCut, "Removes the top from the reverb only, for a darker, less splashy space." },
+        { ids::revMode, "Algorithmic: a smooth synthetic room you can shape freely. Real space: a measured room, hall or "
+                        "cathedral from the OpenAIR library (download them in the Sound kit)." },
         { ids::bassLevel, "Volume of the added bass." },
         { ids::bassTone, "Brightness of the bass: low for a round sub, higher for a growly bass." },
         { ids::bassDrive, "Adds grit to the bass so it is heard on small speakers." },
@@ -202,6 +204,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { ids::ampStep, 1 }, "Amp Gain Step", 1, maxPackSteps, 1));
     addBool (layout, ids::shiftSteps, "Shift Steps", true);
     addFloat (layout, ids::shiftGlide, "Shift Glide", skewed (0.0f, 1000.0f, 150.0f), 60.0f, formatMs);
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::revMode, 1 }, "Reverb Mode",
+                                                              juce::StringArray { "Algorithmic", "Real space" }, 0));
 
     return layout;
 }
