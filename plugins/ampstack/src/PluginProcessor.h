@@ -109,6 +109,11 @@ public:
     float getLimiterReduction() const { return limiter.reduction.load(); }
     float getDoubleDelayMs (int voice) const { return doubler.liveDelayMs[voice].load(); }
     double getCpuLoad() { return loadMeasurer.getLoadAsProportion(); }
+    // Low latency mode (a global setting, not in presets): captures run without their resampler.
+    void setLowLatency (bool on);
+    bool isLowLatency() const { return lowLatency.load(); }
+    // What the latency is made of, one line each, for the header's hover help.
+    juce::StringArray describeLatency() const;
     // Rough memory this instance holds: model weights, IR, delay / reverb buffers.
     size_t getMemoryEstimate() const;
 
@@ -144,6 +149,7 @@ private:
 
     struct Params;
     std::unique_ptr<Params> p;
+    std::atomic<bool> lowLatency { false };
 
     double sampleRate = 0.0;
     int maxBlock = 0;

@@ -2,6 +2,11 @@
 
 ## 2026-11-16
 
+- Latency in the header (LAT x ms, third line under CPU / RAM); hovering it lists what it is made of: a
+  resampled capture, Pitch Shift's settle time, the host buffer. Low latency mode (menu > Settings, global, not in
+  presets) runs captures at the host rate without the resampler: 0 ms from AmpStack, the tone shifts a little
+  when the host rate differs from the capture's. The resampler only adds about 0.6 ms, the host buffer is by far
+  the biggest part.
 - Bass Sim is now a mode of Pitch (Sub / Octaver / Shift / Bass): one tile less in the chain. Bass mode has the
   same controls (follow chords switch, bass level, tone, drive, guitar level). Old presets and projects with the
   Bass Sim on move over by themselves when they load and sound the same.

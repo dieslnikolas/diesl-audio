@@ -27,7 +27,8 @@ struct NamAmp::Resampler
 
 NamAmp::~NamAmp() = default;
 
-std::unique_ptr<NamAmp> NamAmp::load (const std::string& path, double sampleRate, int maxBlock, std::string& error)
+std::unique_ptr<NamAmp> NamAmp::load (const std::string& path, double sampleRate, int maxBlock, std::string& error,
+                                     bool allowResampling)
 {
     std::unique_ptr<NamAmp> amp (new NamAmp());
     amp->path = path;
@@ -57,7 +58,8 @@ std::unique_ptr<NamAmp> NamAmp::load (const std::string& path, double sampleRate
     // Captures without a rate in the file were trained at 48 kHz, the NAM standard.
     const double stated = amp->model->GetExpectedSampleRate();
     const double expected = stated > 0.0 ? stated : 48000.0;
-    const bool needsResampling = ! amp->model->SupportsArbitrarySampleRate() && std::abs (expected - sampleRate) > 0.5;
+    amp->trainedRate = expected;
+    const bool needsResampling = allowResampling && ! amp->model->SupportsArbitrarySampleRate() && std::abs (expected - sampleRate) > 0.5;
     amp->modelRate = needsResampling ? expected : sampleRate;
 
     if (needsResampling)

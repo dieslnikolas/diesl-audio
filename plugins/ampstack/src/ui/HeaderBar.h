@@ -65,7 +65,7 @@ private:
     IconButton saveButton { "Save", icons::save() };
     IconButton moreButton { "Menu: presets, settings, links, what's new", icons::hamburger() };
     GainControl input, output;
-    juce::String cpuText, ramText;
+    juce::String cpuText, ramText, latText;
     int kitCheckCountdown = 0;
     juce::Rectangle<int> cpuArea;
     std::unique_ptr<juce::AlertWindow> saveDialog;

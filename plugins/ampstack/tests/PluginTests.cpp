@@ -191,6 +191,37 @@ TEST ("processor: pitch modes add no reported latency")
     }
 }
 
+TEST ("processor: low latency mode runs captures without the resampler")
+{
+    AmpStackProcessor p;
+    p.setLowLatency (false);
+    p.prepareToPlay (44100.0, 512); // the example captures are 48 kHz
+    p.loadModel (exampleModel ("wavenet_a1_standard.nam"));
+    CHECK (p.waitForModel (10000));
+    pumpMessages (300);
+    const int normal = p.getLatencySamples();
+    INFO ("normal " << normal << ": " << p.describeLatency().joinIntoString (" | "));
+    CHECK (normal > 0);
+    CHECK (p.describeLatency()[0].contains ("resampled"));
+
+    p.setLowLatency (true);
+    CHECK (p.waitForModel (10000));
+    pumpMessages (300);
+    INFO (p.describeLatency().joinIntoString (" | "));
+    CHECK (p.getLatencySamples() == 0);
+    CHECK (p.describeLatency()[0].contains ("host rate"));
+
+    // It still plays.
+    juce::AudioBuffer<float> block (2, 512);
+    juce::MidiBuffer midi;
+    for (int i = 0; i < 512; ++i)
+        block.setSample (0, i, 0.3f * std::sin (0.05f * (float) i));
+    block.copyFrom (1, 0, block, 0, 0, 512);
+    p.processBlock (block, midi);
+    CHECK (std::isfinite (block.getMagnitude (0, 512)));
+    p.setLowLatency (false); // the setting is shared with other instances
+}
+
 TEST ("presets: parameters missing from an older preset fall back to defaults")
 {
     AmpStackProcessor p;

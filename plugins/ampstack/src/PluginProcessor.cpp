@@ -82,6 +82,7 @@ AmpStackProcessor::AmpStackProcessor()
     for (auto* m : { (EffectModule*) &gate, (EffectModule*) &comp, (EffectModule*) &eq })
         m->attach (apvts);
     presets.ensureFactoryPresets();
+    lowLatency = library->getSetting ("low_latency", false);
     // Program 0 is "no preset", so a fresh instance does not look as if the first preset were loaded.
     programNames = presets.getPresetNames();
     programNames.insert (0, noPresetName);
@@ -122,7 +123,7 @@ void AmpStackProcessor::prepareToPlay (double sr, int samplesPerBlock)
             auto& s = slots[(size_t) slot];
             ++s.generation;
             std::string error;
-            auto fresh = NamAmp::load (status.file.getFullPathName().toStdString(), sampleRate, maxBlock, error);
+            auto fresh = NamAmp::load (status.file.getFullPathName().toStdString(), sampleRate, maxBlock, error, ! lowLatency.load());
             const bool ok = fresh != nullptr;
             {
                 const juce::SpinLock::ScopedLockType lock (s.lock);
@@ -170,6 +171,41 @@ void AmpStackProcessor::prepareDsp()
     bassGain.setCurrentAndTargetValue (dbToGain (val (p->bassLevel)));
     wasOn.fill (false);
     octaverRunning = subRunning = false;
+}
+
+void AmpStackProcessor::setLowLatency (bool on)
+{
+    if (lowLatency.exchange (on) == on)
+        return;
+    library->setSetting ("low_latency", on);
+    // Captures are built with or without their resampler: load them again.
+    for (int slot = 0; slot < (int) slots.size(); ++slot)
+        if (const auto st = getNamStatus (slot); st.file != juce::File() && st.state != LoadState::failed)
+            loadNam (slot, st.file);
+}
+
+juce::StringArray AmpStackProcessor::describeLatency() const
+{
+    juce::StringArray lines;
+    const double rate = sampleRate > 0.0 ? sampleRate : 48000.0;
+    auto ms = [rate] (double samples) { return juce::String (samples * 1000.0 / rate, 1) + " ms"; };
+    const char* names[] { "Amp", "Pedal" };
+    for (int slot = 0; slot < (int) slots.size(); ++slot)
+    {
+        auto& s = const_cast<NamSlot&> (slots[(size_t) slot]);
+        const juce::SpinLock::ScopedLockType lock (s.lock);
+        if (s.model == nullptr)
+            continue;
+        const auto trained = juce::String (s.model->getTrainedSampleRate() / 1000.0, 1) + " kHz";
+        if (s.model->getLatency() > 0)
+            lines.add (juce::String (names[slot]) + ": resampled from " + trained + ", " + ms (s.model->getLatency()));
+        else if (std::abs (s.model->getModelSampleRate() - s.model->getTrainedSampleRate()) > 0.5)
+            lines.add (juce::String (names[slot]) + ": trained at " + trained + ", runs at the host rate (tone shifts a little)");
+    }
+    if (on (p->pitchOn) && juce::roundToInt (val (p->pitchMode)) == 1)
+        lines.add ("Pitch Shift: about 8 ms until a new note settles (not reported to the host)");
+    lines.add ("Host buffer: " + juce::String (maxBlock) + " samples, " + ms (maxBlock) + " (set in the host's audio settings)");
+    return lines;
 }
 
 int AmpStackProcessor::computeLatency() const
@@ -546,10 +582,11 @@ void AmpStackProcessor::loadNam (int slot, const juce::File& file)
     const double rate = sampleRate > 0.0 ? sampleRate : 48000.0;
     const int block = maxBlock > 0 ? maxBlock : 1024;
 
-    loader.addJob ([this, slot, file, generation, rate, block] {
+    const bool resample = ! lowLatency.load();
+    loader.addJob ([this, slot, file, generation, rate, block, resample] {
         auto& s = slots[(size_t) slot];
         std::string error;
-        auto fresh = NamAmp::load (file.getFullPathName().toStdString(), rate, block, error);
+        auto fresh = NamAmp::load (file.getFullPathName().toStdString(), rate, block, error, resample);
         if (generation != s.generation.load())
             return; // a newer request superseded this one
 

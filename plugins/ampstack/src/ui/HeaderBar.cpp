@@ -284,6 +284,7 @@ void HeaderBar::showMainMenu()
     settings.addItem (10, "Ask before leaving a preset with unsaved changes", true, lib.getSetting ("ask_unsaved", true));
     settings.addItem (11, "Tuner mutes the output", true, lib.getSetting ("tuner_mute", true));
     settings.addItem (12, "Show the library panel", true, lib.getSetting ("library_open", true));
+    settings.addItem (13, "Low latency mode (captures without resampling)", true, processor.isLowLatency());
 
     juce::PopupMenu menu;
     menu.addSubMenu ("Presets", presetsMenu);
@@ -318,6 +319,7 @@ void HeaderBar::showMainMenu()
                 if (onLibraryToggled)
                     onLibraryToggled();
                 break;
+            case 13: processor.setLowLatency (! processor.isLowLatency()); break;
             case 40: if (onOpenKit) onOpenKit(); break;
             case 30: juce::URL ("https://www.tone3000.com").launchInDefaultBrowser(); break;
             case 31: Library::dataDirectory().startAsProcess(); break;
@@ -359,10 +361,14 @@ void HeaderBar::timerCallback()
 
     const auto text = "CPU " + juce::String (juce::roundToInt (processor.getCpuLoad() * 100.0)) + " %";
     const auto ram = "RAM " + juce::String (juce::jmax (1, (int) (processor.getMemoryEstimate() / (1024 * 1024)))) + " MB";
-    if (text != cpuText || ram != ramText)
+    const double rate = processor.getSampleRate() > 0.0 ? processor.getSampleRate() : 48000.0;
+    const auto lat = juce::String (processor.isLowLatency() ? "LOW LAT " : "LAT ")
+                     + juce::String (processor.getLatencySamples() * 1000.0 / rate, 1) + " ms";
+    if (text != cpuText || ram != ramText || lat != latText)
     {
         cpuText = text;
         ramText = ram;
+        latText = lat;
         repaint (cpuArea);
     }
 }
@@ -371,7 +377,10 @@ juce::String HeaderBar::getTooltip()
 {
     if (cpuArea.contains (getMouseXYRelative()))
         return "CPU: how much of each audio buffer AmpStack itself needs (this instance only, not the whole computer). "
-               "RAM: roughly what this instance holds - captures, cabinet IRs, delay and reverb memory.";
+               "RAM: roughly what this instance holds - captures, cabinet IRs, delay and reverb memory.\n"
+               "LAT: delay AmpStack adds and reports to the host. Made of:\n- "
+               + processor.describeLatency().joinIntoString ("\n- ")
+               + "\nLow latency mode (menu > Settings) runs captures without resampling.";
     return {};
 }
 
@@ -399,9 +408,13 @@ void HeaderBar::paint (juce::Graphics& g)
 
     g.setColour (palette::textDim);
     g.setFont (DieslLookAndFeel::font (13.0f, true));
-    auto usage = cpuArea.reduced (0, 8);
-    g.drawText (cpuText, usage.removeFromTop (usage.getHeight() / 2), juce::Justification::bottomRight);
-    g.drawText (ramText, usage, juce::Justification::topRight);
+    g.setFont (DieslLookAndFeel::font (12.0f, true));
+    auto usage = cpuArea.reduced (0, 6);
+    const int line = usage.getHeight() / 3;
+    g.drawText (cpuText, usage.removeFromTop (line), juce::Justification::centredRight);
+    g.drawText (ramText, usage.removeFromTop (line), juce::Justification::centredRight);
+    g.setColour (processor.isLowLatency() ? palette::on : palette::textDim);
+    g.drawText (latText, usage, juce::Justification::centredRight);
 
 }
 
