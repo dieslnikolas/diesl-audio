@@ -129,3 +129,33 @@ TEST ("block presets: the bar names the matching preset and marks an edit")
     CHECK (bar.getShownText() == "Funk clean");
     root.deleteRecursively();
 }
+
+TEST ("block presets: grouped by source (Guitar, Vox), each factory preset has a hint")
+{
+    const auto root = freshRoot();
+    for (int m = 0; m < 3; ++m)
+    {
+        ModuleProcessor p (m == 0 ? std::unique_ptr<EffectModule> (std::make_unique<EqModule>())
+                           : m == 1 ? std::unique_ptr<EffectModule> (std::make_unique<CompModule>())
+                                    : std::unique_ptr<EffectModule> (std::make_unique<GateModule>()));
+        BlockPresets presets (p.getState(), BlockPresetSpec::forModule (p.getModule()), root);
+        INFO (presets.getSpec().folder.toStdString());
+        CHECK (presets.getSources()[0] == "Guitar");
+        CHECK (presets.getSources().contains ("Vox"));
+        CHECK (! presets.getFactoryNames ("Vox").isEmpty());
+        for (const auto& name : presets.getFactoryNames())
+        {
+            INFO (name.toStdString());
+            CHECK (presets.hintOf (name).isNotEmpty());
+            CHECK (presets.hintOf (name).length() <= 32); // shown next to the name in the menu
+        }
+        // The menu and the arrows: all Guitar presets first, then Vox.
+        const auto all = presets.getAllNames();
+        CHECK (all.indexOf (presets.getFactoryNames ("Vox")[0]) > all.indexOf (presets.getFactoryNames ("Guitar").strings.getLast()));
+
+        CHECK (presets.save ("Mine"));
+        CHECK (presets.sourceOf ("Mine").isEmpty());
+        CHECK (presets.getAllNames().strings.getLast() == "Mine");
+    }
+    root.deleteRecursively();
+}

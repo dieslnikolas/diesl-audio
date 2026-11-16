@@ -37,29 +37,39 @@ std::optional<diesl::BlockPresetSpec> blockPresetSpec (Module m)
         case Module::delay:
             // Division index: 0 1/4, 1 1/8 dotted, 2 1/8, 3 1/8 triplet, 4 1/16, 5 1/4 dotted.
             return diesl::BlockPresetSpec { "Delay", "dly_", ids::dlyOn, {
-                { "Slapback", { { ids::dlySync, 0 }, { ids::dlyTime, 110 }, { ids::dlyFeedback, 0.1f }, { ids::dlyMix, 0.25f }, { ids::dlyTone, 3500 } } },
-                { "Dotted eighth", { { ids::dlySync, 1 }, { ids::dlyDivision, 1 }, { ids::dlyFeedback, 0.35f }, { ids::dlyMix, 0.25f }, { ids::dlyTone, 4500 } } },
+                { "Slapback", { { ids::dlySync, 0 }, { ids::dlyTime, 110 }, { ids::dlyFeedback, 0.1f }, { ids::dlyMix, 0.25f }, { ids::dlyTone, 3500 } }, "Guitar", "rockabilly, blues" },
+                { "Dotted eighth", { { ids::dlySync, 1 }, { ids::dlyDivision, 1 }, { ids::dlyFeedback, 0.35f }, { ids::dlyMix, 0.25f }, { ids::dlyTone, 4500 } }, "Guitar", "U2-style rhythm echo" },
                 { "Quarter ping-pong", { { ids::dlySync, 1 }, { ids::dlyDivision, 0 }, { ids::dlyFeedback, 0.4f }, { ids::dlyMix, 0.25f },
-                                         { ids::dlyPingPong, 1 } } },
+                                         { ids::dlyPingPong, 1 } }, "Guitar", "wide leads" },
                 { "Ambient trail", { { ids::dlySync, 1 }, { ids::dlyDivision, 5 }, { ids::dlyFeedback, 0.6f }, { ids::dlyMix, 0.3f },
-                                     { ids::dlyTone, 2500 }, { ids::dlyPingPong, 1 } } },
+                                     { ids::dlyTone, 2500 }, { ids::dlyPingPong, 1 } }, "Guitar", "post-rock, pads" },
+                { "Vocal slap", { { ids::dlySync, 0 }, { ids::dlyTime, 95 }, { ids::dlyFeedback, 0.05f }, { ids::dlyMix, 0.15f }, { ids::dlyTone, 3000 } },
+                  "Vox", "rock and punk vocals" },
+                { "Vocal throw quarter", { { ids::dlySync, 1 }, { ids::dlyDivision, 0 }, { ids::dlyFeedback, 0.3f }, { ids::dlyMix, 0.18f },
+                                       { ids::dlyTone, 3000 }, { ids::dlyPingPong, 1 } }, "Vox", "ends of lines, ballads" },
             } };
 
         case Module::reverb:
             return diesl::BlockPresetSpec { "Reverb", "rev_", ids::revOn, {
-                { "Small room", { { ids::revSize, 0.2f }, { ids::revDecay, 0.6f }, { ids::revPredelay, 5 }, { ids::revTone, 7000 }, { ids::revMix, 0.18f } } },
+                { "Small room", { { ids::revSize, 0.2f }, { ids::revDecay, 0.6f }, { ids::revPredelay, 5 }, { ids::revTone, 7000 }, { ids::revMix, 0.18f } }, "Guitar", "rhythm, natural space" },
                 { "Plate", { { ids::revSize, 0.45f }, { ids::revDecay, 1.8f }, { ids::revPredelay, 20 }, { ids::revTone, 9000 },
-                             { ids::revLowCut, 250 }, { ids::revHighCut, 12000 }, { ids::revMix, 0.22f } } },
-                { "Hall", { { ids::revSize, 0.8f }, { ids::revDecay, 3.0f }, { ids::revPredelay, 30 }, { ids::revTone, 5500 }, { ids::revMix, 0.25f } } },
+                             { ids::revLowCut, 250 }, { ids::revHighCut, 12000 }, { ids::revMix, 0.22f } }, "Guitar", "cleans, leads" },
+                { "Hall", { { ids::revSize, 0.8f }, { ids::revDecay, 3.0f }, { ids::revPredelay, 30 }, { ids::revTone, 5500 }, { ids::revMix, 0.25f } }, "Guitar", "ballads, big leads" },
                 { "Ambient wash", { { ids::revSize, 1.0f }, { ids::revDecay, 7.0f }, { ids::revPredelay, 60 }, { ids::revTone, 4000 },
-                                    { ids::revLowCut, 300 }, { ids::revHighCut, 7000 }, { ids::revMix, 0.4f } } },
+                                    { ids::revLowCut, 300 }, { ids::revHighCut, 7000 }, { ids::revMix, 0.4f } }, "Guitar", "ambient, swells" },
+                { "Vocal plate", { { ids::revSize, 0.4f }, { ids::revDecay, 1.6f }, { ids::revPredelay, 40 }, { ids::revTone, 8000 },
+                                   { ids::revLowCut, 300 }, { ids::revHighCut, 10000 }, { ids::revMix, 0.15f } }, "Vox", "most lead vocals" },
+                { "Vocal room", { { ids::revSize, 0.25f }, { ids::revDecay, 0.7f }, { ids::revPredelay, 10 }, { ids::revTone, 7000 },
+                                  { ids::revLowCut, 250 }, { ids::revMix, 0.12f } }, "Vox", "dry, close, punk" },
             } };
 
         case Module::doubler:
             return diesl::BlockPresetSpec { "Doubler", "dbl_", ids::dblOn, {
-                { "Tight double", { { ids::dblMix, 0.8f }, { ids::dblWidth, 1.0f }, { ids::dblSpread, 10 }, { ids::dblHumanize, 0.25f } } },
-                { "Loose double", { { ids::dblMix, 0.7f }, { ids::dblWidth, 1.0f }, { ids::dblSpread, 25 }, { ids::dblHumanize, 0.8f } } },
-                { "Subtle widen", { { ids::dblMix, 0.4f }, { ids::dblWidth, 0.6f }, { ids::dblSpread, 14 }, { ids::dblHumanize, 0.4f } } },
+                { "Tight double", { { ids::dblMix, 0.8f }, { ids::dblWidth, 1.0f }, { ids::dblSpread, 10 }, { ids::dblHumanize, 0.25f } }, "Guitar", "rhythm, punk walls" },
+                { "Loose double", { { ids::dblMix, 0.7f }, { ids::dblWidth, 1.0f }, { ids::dblSpread, 25 }, { ids::dblHumanize, 0.8f } }, "Guitar", "big indie chords" },
+                { "Subtle widen", { { ids::dblMix, 0.4f }, { ids::dblWidth, 0.6f }, { ids::dblSpread, 14 }, { ids::dblHumanize, 0.4f } }, "Guitar", "cleans, a touch of width" },
+                { "Vocal double", { { ids::dblMix, 0.5f }, { ids::dblWidth, 0.8f }, { ids::dblSpread, 18 }, { ids::dblHumanize, 0.6f } },
+                  "Vox", "choruses, backing vocals" },
             } };
 
         default: return std::nullopt;

@@ -79,10 +79,16 @@ std::unique_ptr<juce::Component> CompModule::createPage (juce::AudioProcessorVal
 std::vector<FactoryBlockPreset> CompModule::getFactoryPresets() const
 {
     return {
-        { "Gentle leveling", { { ids::threshold, -18.0f }, { ids::ratio, 2.0f }, { ids::attack, 15.0f }, { ids::release, 200.0f }, { ids::makeup, 3.0f } } },
-        { "Country squash", { { ids::threshold, -30.0f }, { ids::ratio, 8.0f }, { ids::attack, 2.0f }, { ids::release, 100.0f }, { ids::makeup, 9.0f } } },
-        { "Sustain for leads", { { ids::threshold, -32.0f }, { ids::ratio, 6.0f }, { ids::attack, 20.0f }, { ids::release, 400.0f }, { ids::makeup, 9.0f } } },
-        { "Funk clean", { { ids::threshold, -26.0f }, { ids::ratio, 4.0f }, { ids::attack, 5.0f }, { ids::release, 80.0f }, { ids::makeup, 6.0f } } },
+        { "Gentle leveling", { { ids::threshold, -18.0f }, { ids::ratio, 2.0f }, { ids::attack, 15.0f }, { ids::release, 200.0f }, { ids::makeup, 3.0f } }, "Guitar", "cleans, even dynamics" },
+        { "Country squash", { { ids::threshold, -30.0f }, { ids::ratio, 8.0f }, { ids::attack, 2.0f }, { ids::release, 100.0f }, { ids::makeup, 9.0f } }, "Guitar", "chicken picking, clean leads" },
+        { "Sustain for leads", { { ids::threshold, -32.0f }, { ids::ratio, 6.0f }, { ids::attack, 20.0f }, { ids::release, 400.0f }, { ids::makeup, 9.0f } }, "Guitar", "solos, long notes" },
+        { "Funk clean", { { ids::threshold, -26.0f }, { ids::ratio, 4.0f }, { ids::attack, 5.0f }, { ids::release, 80.0f }, { ids::makeup, 6.0f } }, "Guitar", "funk strumming" },
+        { "Vocal leveler", { { ids::threshold, -22.0f }, { ids::ratio, 3.0f }, { ids::attack, 10.0f }, { ids::release, 150.0f }, { ids::makeup, 4.0f } },
+          "Vox", "even lead vocal" },
+        { "Vocal upfront", { { ids::threshold, -28.0f }, { ids::ratio, 5.0f }, { ids::attack, 4.0f }, { ids::release, 90.0f }, { ids::makeup, 8.0f } },
+          "Vox", "punk, rock, loud mixes" },
+        { "Vocal gentle", { { ids::threshold, -14.0f }, { ids::ratio, 1.8f }, { ids::attack, 20.0f }, { ids::release, 250.0f }, { ids::makeup, 2.0f } },
+          "Vox", "soft singing, acoustic" },
     };
 }
 

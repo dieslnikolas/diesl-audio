@@ -11,12 +11,22 @@ namespace diesl
 class EffectModule;
 
 // A shipped block preset: the values it sets (plain values, as the knobs show them). Parameters of the block
-// that are not listed go to their defaults.
+// that are not listed go to their defaults. source groups the menu (what the preset is for: Guitar, Vox, later
+// Bus, Drums, Instruments), hint is a few words on what it suits, shown next to it in the menu.
 struct FactoryBlockPreset
 {
     const char* name;
     std::vector<std::pair<const char*, float>> values;
+    const char* source = "Guitar";
+    const char* hint = "";
 };
+
+// Menu order of the sources; anything else comes after these.
+inline const juce::StringArray& blockPresetSources()
+{
+    static const juce::StringArray sources { "Guitar", "Vox", "Bus", "Drums", "Instruments" };
+    return sources;
+}
 
 // What a block's presets cover: the folder under Presets, the parameters (every id with the prefix except the
 // on/off switch) and the shipped presets.
@@ -51,7 +61,12 @@ public:
     const BlockPresetSpec& getSpec() const { return spec; }
     juce::StringArray getFactoryNames() const { return factoryNames; }
     juce::StringArray getUserNames() const { return userNames; }
-    juce::StringArray getAllNames() const; // factory first, then user: the menu and prev / next order
+    juce::StringArray getAllNames() const; // factory by source, then user: the menu and prev / next order
+    // Factory presets of one source, in menu order; the sources that have presets, in menu order.
+    juce::StringArray getFactoryNames (const juce::String& source) const;
+    juce::StringArray getSources() const;
+    juce::String sourceOf (const juce::String& name) const; // empty for user presets
+    juce::String hintOf (const juce::String& name) const;
     bool isFactory (const juce::String& name) const { return factoryNames.contains (name) && ! userNames.contains (name); }
     juce::File getUserDirectory() const { return userDir; }
     juce::File getFactoryDirectory() const { return factoryDir; }

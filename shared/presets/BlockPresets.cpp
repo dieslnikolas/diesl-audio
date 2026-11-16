@@ -88,9 +88,53 @@ void BlockPresets::refresh()
     scan (userDir, userNames);
 }
 
+juce::String BlockPresets::sourceOf (const juce::String& name) const
+{
+    if (userNames.contains (name))
+        return {};
+    for (const auto& p : spec.factory)
+        if (name == p.name)
+            return p.source;
+    return factoryNames.contains (name) ? "Guitar" : juce::String(); // a factory file from an older version
+}
+
+juce::String BlockPresets::hintOf (const juce::String& name) const
+{
+    for (const auto& p : spec.factory)
+        if (name == p.name && ! userNames.contains (name))
+            return p.hint;
+    return {};
+}
+
+juce::StringArray BlockPresets::getSources() const
+{
+    juce::StringArray sources;
+    for (const auto& n : factoryNames)
+        if (const auto s = sourceOf (n); s.isNotEmpty())
+            sources.addIfNotAlreadyThere (s);
+    juce::StringArray ordered;
+    for (const auto& s : blockPresetSources())
+        if (sources.contains (s))
+            ordered.add (s);
+    for (const auto& s : sources)
+        ordered.addIfNotAlreadyThere (s);
+    return ordered;
+}
+
+juce::StringArray BlockPresets::getFactoryNames (const juce::String& source) const
+{
+    juce::StringArray names;
+    for (const auto& n : factoryNames)
+        if (sourceOf (n) == source)
+            names.add (n);
+    return names;
+}
+
 juce::StringArray BlockPresets::getAllNames() const
 {
-    auto names = factoryNames;
+    juce::StringArray names;
+    for (const auto& s : getSources())
+        names.addArray (getFactoryNames (s));
     for (const auto& n : userNames)
         names.addIfNotAlreadyThere (n);
     return names;

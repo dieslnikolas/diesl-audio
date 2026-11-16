@@ -2,6 +2,11 @@
 
 ## 2026-11-16
 
+- Block presets grouped by what they are for: the menu shows **Guitar** and **Vox** sections (Bus, Drums and
+  Instruments can follow), each factory preset with a few words on what it suits next to its name and in the
+  tooltip. New Vox presets: EQ (Vocal clarity, Vocal de-mud, Vocal air, Backing vocals thin), Comp (Vocal
+  leveler, Vocal upfront, Vocal gentle), Gate (Vocal breaths down), Delay (Vocal slap, Vocal throw quarter),
+  Reverb (Vocal plate, Vocal room), Doubler (Vocal double). Your own presets stay under "Your presets".
 - Reverb: a Real space mode next to the algorithmic one (switch on the Reverb page; new Reverb Mode parameter,
   appended, default Algorithmic, so every existing preset and project sounds exactly as before, tested
   bit-identical). Real space convolves with a measured impulse response: Size stretches it (0.6x to 1.6x, 50 % =

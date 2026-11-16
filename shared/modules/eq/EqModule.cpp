@@ -399,15 +399,21 @@ std::unique_ptr<juce::Component> EqModule::createPage (juce::AudioProcessorValue
 std::vector<FactoryBlockPreset> EqModule::getFactoryPresets() const
 {
     return {
-        { "Flat", { { ids::lowCut, 20.0f }, { ids::highCut, 20000.0f } } },
-        { "Tighten low end", { { ids::lowCut, 110.0f }, { ids::low, -2.0f } } },
-        { "Cut mud 300 Hz", { { ids::mid1, -4.0f }, { ids::mid1Freq, 300.0f } } },
-        { "Presence for the mix", { { ids::lowCut, 90.0f }, { ids::mid2, 2.5f }, { ids::mid2Freq, 2500.0f }, { ids::high, 1.5f } } },
-        { "Scoop", { { ids::low, 2.0f }, { ids::mid1, -5.0f }, { ids::mid1Freq, 500.0f }, { ids::high, 2.0f } } },
-        { "Dark and warm", { { ids::low, 1.5f }, { ids::high, -3.5f }, { ids::highCut, 6000.0f } } },
-        { "Tame high-gain fizz", { { ids::mid2, -3.0f }, { ids::mid2Freq, 4500.0f }, { ids::highCut, 7000.0f } } },
+        { "Flat", { { ids::lowCut, 20.0f }, { ids::highCut, 20000.0f } }, "Guitar", "start from zero" },
+        { "Tighten low end", { { ids::lowCut, 110.0f }, { ids::low, -2.0f } }, "Guitar", "high gain, busy mixes" },
+        { "Cut mud 300 Hz", { { ids::mid1, -4.0f }, { ids::mid1Freq, 300.0f } }, "Guitar", "boomy cabs, dark amps" },
+        { "Presence for the mix", { { ids::lowCut, 90.0f }, { ids::mid2, 2.5f }, { ids::mid2Freq, 2500.0f }, { ids::high, 1.5f } }, "Guitar", "guitar that cuts through" },
+        { "Scoop", { { ids::low, 2.0f }, { ids::mid1, -5.0f }, { ids::mid1Freq, 500.0f }, { ids::high, 2.0f } }, "Guitar", "metal, pop punk rhythm" },
+        { "Dark and warm", { { ids::low, 1.5f }, { ids::high, -3.5f }, { ids::highCut, 6000.0f } }, "Guitar", "jazz, soft cleans" },
+        { "Tame high-gain fizz", { { ids::mid2, -3.0f }, { ids::mid2Freq, 4500.0f }, { ids::highCut, 7000.0f } }, "Guitar", "harsh distortion" },
         { "Telephone", { { ids::lowCut, 400.0f }, { ids::low, -6.0f }, { ids::mid2, 4.0f }, { ids::mid2Freq, 1500.0f },
-                         { ids::high, -6.0f }, { ids::highCut, 3500.0f } } },
+                         { ids::high, -6.0f }, { ids::highCut, 3500.0f } }, "Guitar", "effect, intros" },
+        { "Vocal clarity", { { ids::lowCut, 100.0f }, { ids::mid1, -2.5f }, { ids::mid1Freq, 300.0f }, { ids::mid2, 2.0f },
+                             { ids::mid2Freq, 3500.0f }, { ids::high, 2.0f } }, "Vox", "most lead vocals" },
+        { "Vocal de-mud", { { ids::lowCut, 120.0f }, { ids::mid1, -4.0f }, { ids::mid1Freq, 350.0f } }, "Vox", "boxy rooms, close mics" },
+        { "Vocal air", { { ids::lowCut, 90.0f }, { ids::high, 3.5f }, { ids::highCut, 20000.0f } }, "Vox", "breathy, pop, ballads" },
+        { "Backing vocals thin", { { ids::lowCut, 200.0f }, { ids::low, -3.0f }, { ids::mid2, -1.5f }, { ids::mid2Freq, 2500.0f } },
+          "Vox", "stacks behind the lead" },
     };
 }
 

@@ -58,7 +58,15 @@ void BlockPresetBar::updateName()
     else
         text = current.isNotEmpty() ? current + "  *" : juce::String ("- " + presets.getSpec().folder + " presets -");
     if (text != nameButton.getButtonText())
+    {
         nameButton.setButtonText (text);
+        // What the current preset is for, in front of the general help.
+        const auto block = presets.getSpec().folder;
+        const auto source = presets.sourceOf (current), hint = presets.hintOf (current);
+        nameButton.setTooltip ((source.isNotEmpty() ? source + (hint.isNotEmpty() ? ": " + hint : juce::String()) + ". " : juce::String())
+                               + block + " presets: only this block changes, the rest of the chain stays. "
+                               "Shared with the Diesl " + block + " plugin.");
+    }
 }
 
 void BlockPresetBar::load (const juce::String& name)
@@ -71,13 +79,24 @@ void BlockPresetBar::load (const juce::String& name)
 void BlockPresetBar::showMenu()
 {
     presets.refresh(); // files may have been added in the other plugin or by hand
-    const auto factory = presets.getFactoryNames(), user = presets.getUserNames();
+    juce::StringArray factory;
+    for (const auto& s : presets.getSources())
+        factory.addArray (presets.getFactoryNames (s));
+    const auto user = presets.getUserNames();
     const auto shown = presets.findMatch (current);
 
+    // Factory presets grouped by what they are for, each with a few words on what it suits.
     juce::PopupMenu menu;
-    menu.addSectionHeader ("Factory");
+    juce::String section;
     for (int i = 0; i < factory.size(); ++i)
-        menu.addItem (1 + i, factory[i], true, factory[i] == shown);
+    {
+        if (const auto s = presets.sourceOf (factory[i]); s != section)
+            menu.addSectionHeader (section = s);
+        juce::PopupMenu::Item item (factory[i]);
+        item.setID (1 + i).setTicked (factory[i] == shown);
+        item.shortcutKeyDescription = presets.hintOf (factory[i]);
+        menu.addItem (item);
+    }
     menu.addSectionHeader ("Your presets");
     if (user.isEmpty())
         menu.addItem (-1, "Nothing saved yet - set the knobs and press Save", false);
