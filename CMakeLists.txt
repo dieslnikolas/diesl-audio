@@ -1,4 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
+# macOS: std::filesystem (NAM) needs 10.15, arm64 starts at 11. Ignored elsewhere.
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 project(DieslAudio VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -21,6 +23,14 @@ endif()
 set(DIESL_ARCH_FLAGS "${_diesl_arch}" CACHE STRING "Architecture flags for DSP code")
 # -O3 / -w for GCC and Clang; MSVC gets /O2 from the Release configuration.
 set(DIESL_OPT_FLAGS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O3>")
+# MSVC: the sources are UTF-8, and the Eigen-heavy files need more object sections than the default.
+set(DIESL_MSVC_FLAGS "$<$<CXX_COMPILER_ID:MSVC>:/utf-8;/bigobj>")
+
+# Plugin formats; Audio Unit only exists on macOS.
+set(DIESL_PLUGIN_FORMATS VST3 LV2 Standalone)
+if(APPLE)
+  list(APPEND DIESL_PLUGIN_FORMATS AU)
+endif()
 
 option(DIESL_BUILD_TESTS "Build the test runners" ON)
 
@@ -47,7 +57,7 @@ target_include_directories(nam_headers SYSTEM INTERFACE
   "${DIESL_EXTERNAL}/nam-core/Dependencies/AudioDSPTools/dsp/ResamplingContainer")
 target_compile_definitions(nam_headers INTERFACE NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST)
 target_link_libraries(nam_core PUBLIC nam_headers)
-target_compile_options(nam_core PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS} $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
+target_compile_options(nam_core PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS} ${DIESL_MSVC_FLAGS} $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
 
 include(shared/DieslShared.cmake)
 

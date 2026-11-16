@@ -1,0 +1,173 @@
+# Builds all plugins on Linux, Windows (MSVC) and macOS (universal arm64 + x86_64), runs the test suite and
+# pluginval, and uploads one zip per OS. Manual only (Actions > Build > Run workflow) or on a pushed v* tag:
+# the repo is private and macOS minutes count ten times, so it does not run on every push.
+# A tag also creates a draft GitHub release with the three zips attached.
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PLUGINVAL_VERSION: v1.0.4
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-24.04
+          - name: Windows
+            os: windows-2022
+          - name: macOS
+            os: macos-15
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # nam-core brings Eigen and AudioDSPTools as submodules of its own.
+          submodules: recursive
+
+      - name: Install Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build xvfb xauth \
+            libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libglu1-mesa-dev mesa-common-dev
+
+      - name: Install macOS packages
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Install Ninja (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja -y --no-progress }
+
+      - name: MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ matrix.name }}
+          max-size: 1G
+
+      - name: Configure
+        run: |
+          args=(-G Ninja -DCMAKE_BUILD_TYPE=Release
+                -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+          case "$RUNNER_OS" in
+            Windows) args+=(-DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl) ;;
+            macOS)   args+=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64") ;;
+          esac
+          cmake -S . -B build "${args[@]}"
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Tests
+        run: |
+          tests=build/plugins/ampstack/AmpStackTests_artefacts/Release/AmpStackTests
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a "$tests"
+          else
+            "$tests"
+          fi
+
+      - name: pluginval (VST3, strictness 8)
+        env:
+          # Keep the plugins' library and presets inside the runner's temp folder.
+          AMPSTACK_HOME: ${{ runner.temp }}/ampstack-home
+        run: |
+          tmp="$RUNNER_TEMP"
+          if [[ "$RUNNER_OS" == Windows ]]; then tmp="$(cygpath -u "$tmp")"; fi
+          mkdir -p "$tmp/pluginval"
+          curl -fsSL -o "$tmp/pluginval.zip" \
+            "https://github.com/Tracktion/pluginval/releases/download/$PLUGINVAL_VERSION/pluginval_$RUNNER_OS.zip"
+          unzip -q "$tmp/pluginval.zip" -d "$tmp/pluginval"
+          case "$RUNNER_OS" in
+            Linux)   chmod +x "$tmp/pluginval/pluginval"
+                     pluginval=("xvfb-run" "-a" "$tmp/pluginval/pluginval") ;;
+            Windows) pluginval=("$tmp/pluginval/pluginval.exe") ;;
+            macOS)   pluginval=("$tmp/pluginval/pluginval.app/Contents/MacOS/pluginval") ;;
+          esac
+          for bundle in "build/plugins/ampstack/AmpStack_artefacts/Release/VST3/AmpStack.vst3" \
+                        "build/plugins/modules/DieslGate_artefacts/Release/VST3/Diesl Gate.vst3" \
+                        "build/plugins/modules/DieslComp_artefacts/Release/VST3/Diesl Comp.vst3" \
+                        "build/plugins/modules/DieslEQ_artefacts/Release/VST3/Diesl EQ.vst3"; do
+            echo "::group::pluginval $bundle"
+            "${pluginval[@]}" --strictness-level 8 --validate "$bundle"
+            echo "::endgroup::"
+          done
+
+      - name: Package
+        id: package
+        run: |
+          zip_name="DieslAudio-${GITHUB_REF_NAME//\//-}-$RUNNER_OS.zip"
+          mkdir -p dist
+          for dir in build/plugins/ampstack/AmpStack_artefacts/Release \
+                     build/plugins/modules/DieslGate_artefacts/Release \
+                     build/plugins/modules/DieslComp_artefacts/Release \
+                     build/plugins/modules/DieslEQ_artefacts/Release; do
+            for format in VST3 LV2 AU Standalone; do
+              if [[ -d "$dir/$format" ]]; then
+                mkdir -p "dist/$format"
+                cp -R "$dir/$format/." "dist/$format/"
+              fi
+            done
+          done
+          cd dist
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            7z a -tzip "../$zip_name" . > /dev/null
+          else
+            zip -qry "../$zip_name" .
+          fi
+          echo "zip=$zip_name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.package.outputs.zip }}
+          archive: false
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          # The artefacts are the zips themselves; keep them as they are.
+          skip-decompress: true
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+          fail_on_unmatched_files: true
+          files: dist/**/*.zip

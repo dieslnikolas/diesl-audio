@@ -34,7 +34,7 @@ set(DIESL_JUCE_MODULES
   juce::juce_dsp
   juce::juce_gui_extra)
 
-# Wraps one shared module into a plugin of its own (VST3, LV2, standalone):
+# Wraps one shared module into a plugin of its own (VST3, LV2, standalone, AU on macOS):
 #   diesl_add_module_plugin(DieslEQ NAME "Diesl EQ" MODULE diesl::EqModule HEADER modules/eq/EqModule.h
 #                           CODE Deqz CATEGORIES Fx EQ)
 function(diesl_add_module_plugin target)
@@ -49,7 +49,7 @@ function(diesl_add_module_plugin target)
     BUNDLE_ID "cz.dieslnikolas.${_lower}"
     PLUGIN_MANUFACTURER_CODE Dsla
     PLUGIN_CODE ${ARG_CODE}
-    FORMATS VST3 LV2 Standalone
+    FORMATS ${DIESL_PLUGIN_FORMATS}
     LV2URI "https://music.dieslnikolas.cz/plugins/${_lower}"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
@@ -67,7 +67,7 @@ function(diesl_add_module_plugin target)
   target_sources(${target} PRIVATE ${DIESL_SHARED_SOURCES} ${DIESL_SHARED_PLUGIN_SOURCES} "${_entry}")
   target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}")
   target_compile_definitions(${target} PUBLIC ${DIESL_COMMON_DEFINITIONS} JUCE_MODAL_LOOPS_PERMITTED=0)
-  target_compile_options(${target} PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS})
+  target_compile_options(${target} PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS} ${DIESL_MSVC_FLAGS})
   target_link_libraries(${target}
     PRIVATE ${DIESL_JUCE_MODULES}
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
