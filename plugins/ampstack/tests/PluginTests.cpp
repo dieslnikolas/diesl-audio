@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "shared/plugin/ModuleProcessor.h"
 #include "SoundKit.h"
+#include "ui/UnsavedPanel.h"
 #include "shared/core/Spectrum.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -244,6 +245,27 @@ TEST ("presets: factory set exists, save, load, dirty flag, delete")
     CHECK (presets.getCurrentName() != "My Test Tone");
     CHECK (presets.remove ("My Test Tone"));
     CHECK (! presets.getPresetNames().contains ("My Test Tone"));
+}
+
+TEST ("presets: the unsaved-changes question says what changed, per block")
+{
+    AmpStackProcessor p;
+    CHECK (p.getPresets().load ("General - Guitar + Bass"));
+    CHECK (p.describeUnsavedChanges().isEmpty());
+
+    set (p, ids::eqLow, 4.0f);
+    set (p, ids::eqHigh, -3.0f);
+    set (p, ids::ampInput, 3.0f);
+    set (p, ids::outGain, -2.0f);
+    const auto text = p.describeUnsavedChanges();
+    INFO (text);
+    CHECK (text.startsWith ("4 changes: "));
+    CHECK (text.contains ("EQ (2)"));
+    CHECK (text.contains ("Amp"));
+    CHECK (text.contains ("Levels"));
+
+    p.markPresetClean();
+    CHECK (p.describeUnsavedChanges().isEmpty());
 }
 
 // A realistic guitar DI: plucked strings (Karplus-Strong) playing a power chord, a single-note riff and an
@@ -781,6 +803,15 @@ TEST ("editor: opens, renders, survives switching every module")
             juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), ks);
         }
         e->setKitOpen (false);
+        {
+            UnsavedPanel question;
+            question.ask (*e, "Pop Punk - Rhythm L", "3 changes: EQ (2), Amp", false, {});
+            const auto askShot = juce::File (shotDir).getChildFile ("ampstack-UNSAVED.png");
+            askShot.deleteFile();
+            juce::FileOutputStream as (askShot);
+            juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), as);
+            e->removeChildComponent (&question);
+        }
         e->setTunerOpen (true);
         const auto file = juce::File (shotDir).getChildFile ("ampstack-TUNER.png");
         file.deleteFile();

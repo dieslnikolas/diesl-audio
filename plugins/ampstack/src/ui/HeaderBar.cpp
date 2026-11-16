@@ -205,25 +205,27 @@ void HeaderBar::guardPresetChange (std::function<void()> change)
         return;
     }
 
+    auto* parent = getParentComponent();
+    if (parent == nullptr)
+    {
+        change();
+        return;
+    }
     const auto name = presets.getCurrentName();
-    askDialog = std::make_unique<juce::AlertWindow> ("Unsaved changes", "\"" + name + "\" has changes that are not saved.",
-                                                     juce::MessageBoxIconType::NoIcon, this);
-    askDialog->addButton (presets.isFactory (name) ? "Save as my preset" : "Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    askDialog->addButton ("Discard", 2);
-    askDialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    askDialog->enterModalState (true, juce::ModalCallbackFunction::create ([this, change, name] (int result) {
-        askDialog.reset();
-        auto& pm = processor.getPresets();
-        if (result == 1)
-        {
-            if (pm.isFactory (name))
-                showSaveAs (change);
-            else if (pm.save (name))
-                change();
-        }
-        else if (result == 2)
-            change();
-    }), false);
+    unsavedPanel.ask (*parent, name, processor.describeUnsavedChanges(), presets.isFactory (name),
+                      [this, change, name] (UnsavedPanel::Choice choice) {
+                          auto& pm = processor.getPresets();
+                          switch (choice)
+                          {
+                              case UnsavedPanel::Choice::discard: change(); break;
+                              case UnsavedPanel::Choice::save:
+                                  if (pm.save (name))
+                                      change();
+                                  break;
+                              case UnsavedPanel::Choice::saveAsNew: showSaveAs (change); break;
+                              case UnsavedPanel::Choice::cancel: break;
+                          }
+                      });
 }
 
 void HeaderBar::showSaveAs (std::function<void()> after)

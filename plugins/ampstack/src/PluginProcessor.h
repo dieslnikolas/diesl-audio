@@ -97,6 +97,9 @@ public:
 
     // Takes the current settings as the saved state of the loaded preset.
     void markPresetClean();
+    // What differs from the loaded preset, for the unsaved-changes question: "3 changes: EQ (2), Amp" or
+    // empty when nothing changed. A new capture or IR counts as a change of its block.
+    juce::String describeUnsavedChanges() const;
 
     // Blocks until pending model loads have finished; used by tests.
     bool waitForModel (int timeoutMs);

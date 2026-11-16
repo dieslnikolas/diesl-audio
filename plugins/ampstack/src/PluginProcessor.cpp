@@ -2,6 +2,8 @@
 
 #include "PluginEditor.h"
 
+#include <map>
+
 namespace ampstack
 {
 
@@ -733,6 +735,54 @@ void AmpStackProcessor::setCurrentProgram (int index)
 }
 
 void AmpStackProcessor::markPresetClean() { presetSnapshot = snapshotValues(); }
+
+juce::String AmpStackProcessor::describeUnsavedChanges() const
+{
+    // Block of a parameter by its id prefix; the level controls around the chain count as "Levels".
+    static const std::pair<const char*, const char*> prefixes[] {
+        { "gate_", "Gate" }, { "comp_", "Comp" }, { "pitch_", "Pitch" }, { "oct_", "Pitch" }, { "shift_", "Pitch" },
+        { "pedal_", "Pedal" }, { "amp_", "Amp" }, { "cab_", "Cab" }, { "eq_", "EQ" }, { "dbl_", "Doubler" },
+        { "dly_", "Delay" }, { "rev_", "Reverb" }, { "bass_", "Bass" }, { "guitar_", "Bass" },
+    };
+    const auto now = snapshotValues();
+    if (now.size() != presetSnapshot.size())
+        return {};
+
+    juce::StringArray blocks;
+    std::map<juce::String, int> counts;
+    auto add = [&] (const juce::String& block) {
+        blocks.addIfNotAlreadyThere (block);
+        ++counts[block];
+    };
+    const auto& params = getParameters();
+    for (int i = 0; i < params.size(); ++i)
+    {
+        if (now[(size_t) i] == presetSnapshot[(size_t) i])
+            continue;
+        juce::String block = "Levels";
+        if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*> (params[i]))
+            for (auto [prefix, name] : prefixes)
+                if (withId->paramID.startsWith (prefix))
+                    block = name;
+        add (block);
+    }
+    const auto files = (size_t) params.size();
+    const char* fileBlocks[] { "Amp", "Pedal", "Cab" };
+    for (size_t k = 0; k < 3; ++k)
+        if (now[files + k] != presetSnapshot[files + k])
+            add (fileBlocks[k]);
+
+    int total = 0;
+    juce::StringArray parts;
+    for (const auto& b : blocks)
+    {
+        total += counts[b];
+        parts.add (counts[b] > 1 ? b + " (" + juce::String (counts[b]) + ")" : b);
+    }
+    if (total == 0)
+        return {};
+    return juce::String (total) + (total == 1 ? " change: " : " changes: ") + parts.joinIntoString (", ");
+}
 
 void AmpStackProcessor::getStateInformation (juce::MemoryBlock& destData)
 {

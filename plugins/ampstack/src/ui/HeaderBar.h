@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../PluginProcessor.h"
+#include "UnsavedPanel.h"
 #include "shared/ui/Widgets.h"
 
 namespace ampstack
@@ -67,7 +68,8 @@ private:
     juce::String cpuText, ramText;
     int kitCheckCountdown = 0;
     juce::Rectangle<int> cpuArea;
-    std::unique_ptr<juce::AlertWindow> saveDialog, askDialog;
+    std::unique_ptr<juce::AlertWindow> saveDialog;
+    UnsavedPanel unsavedPanel;
 };
 
 } // namespace ampstack

@@ -2,6 +2,10 @@
 
 ## 2026-11-16
 
+- Unsaved changes: switching presets (arrows, menu) with edits now asks in a panel inside the plugin window
+  that says what changed ("4 changes: EQ (2), Amp, Levels") with Discard (red), Save (green, own presets),
+  Save as new / Save as my preset, Cancel. Enter saves, Esc or a click outside cancels. Host program changes
+  still switch right away (the host decides), the question can be turned off in Settings as before.
 - EQ picture shows what the EQ does: the gap between the before (blue) and after (green) spectrum is filled red
   where the EQ removes and green where it adds, the spectrum scale follows the input level (60 dB range, so a
   12 dB cut is clearly visible), the curve has 0 dB / -12 labels and a legend. With Delta on, the after spectrum
