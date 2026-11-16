@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "shared/plugin/ModuleProcessor.h"
 #include "SoundKit.h"
+#include "ui/KitPanel.h"
 #include "ui/UnsavedPanel.h"
 #include "shared/core/Spectrum.h"
 
@@ -419,6 +420,44 @@ TEST ("presets: every factory preset points into the sound kit, at a concrete fi
     }
     INFO (checked << " references checked, " << resolved << " resolved to downloaded files");
     CHECK_GT (checked, 30);
+}
+
+TEST ("sound kit: dropped downloads land in the right folder")
+{
+    auto byName = [] (const char* name) {
+        const auto* item = kitItemForFile (juce::File::getCurrentWorkingDirectory().getChildFile (name));
+        return item != nullptr ? juce::String (item->id) : juce::String ("none");
+    };
+    CHECK (byName ("ac30s1-head-only-10-pack-eq-neutral.zip") == "ac30");
+    CHECK (byName ("Marshall 2203 no cab.nam") == "jcm800");
+    CHECK (byName ("AMP Orange Nasty.nam") == "orange");
+    CHECK (byName ("EVH 5150 III Red Bright.nam") == "5150");
+    CHECK (byName ("1966 Bassman Cabinet with Jensen C12NA - C414 - Cap.wav") == "bassman");
+    CHECK (byName ("Celestion Greenback Marshall 1960TV SM57.wav") == "greenback");
+    CHECK (byName ("Mesa OS 4x12 V30 SM57.wav") == "v30");
+    CHECK (byName ("02. Historic Chime - Gain 2.nam") == "none"); // the pack's captures do not say AC30
+    CHECK (byName ("EVH 5150 III Red Bright.wav") == "none");      // an IR is never an amp
+
+    AmpStackProcessor p;
+    KitPanel panel (p);
+    const auto src = juce::File::createTempFile ("kitdrop");
+    src.createDirectory();
+    const auto capture = src.getChildFile ("Marshall 2203 no cab.nam");
+    const auto chime = src.getChildFile ("02. Historic Chime - Gain 2.nam");
+    capture.replaceWithText ("{}");
+    chime.replaceWithText ("{}");
+    const auto lib = Library::dataDirectory();
+
+    INFO (panel.addFiles ({ capture.getFullPathName() }, -1));
+    CHECK (lib.getChildFile ("Amps/Marshall JCM800/Marshall 2203 no cab.nam").existsAsFile());
+    CHECK (panel.addFiles ({ chime.getFullPathName() }, -1).contains ("drop it onto its row"));
+    panel.addFiles ({ chime.getFullPathName() }, 0); // row 0 = the AC30 pack
+    CHECK (lib.getChildFile ("Amps/Vox AC30/02. Historic Chime - Gain 2.nam").existsAsFile());
+    CHECK (panel.addFiles ({ chime.getFullPathName() }, 4).contains ("wrong kind")); // row 4 is a cabinet
+
+    lib.getChildFile ("Amps/Marshall JCM800/Marshall 2203 no cab.nam").deleteFile();
+    lib.getChildFile ("Amps/Vox AC30/02. Historic Chime - Gain 2.nam").deleteFile();
+    src.deleteRecursively();
 }
 
 TEST ("state: a missing sound-kit file is reported and its reference survives saving")

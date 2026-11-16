@@ -68,6 +68,7 @@ void KitPanel::setOpen (bool open)
         for (const auto& item : soundKit())
             Library::dataDirectory().getChildFile (item.folder).createDirectory();
         wasComplete = isComplete();
+        dropMessage.clear();
         refresh();
         toFront (false);
         startTimer (1500);
@@ -152,6 +153,93 @@ void KitPanel::check (Row& row)
     repaint();
 }
 
+int KitPanel::rowAt (int y) const
+{
+    const int i = (y - top) / rowHeight;
+    return y >= top && i < rows.size() ? i : -1;
+}
+
+int KitPanel::nextMissing() const
+{
+    for (int i = 0; i < rows.size(); ++i)
+        if (rows[i]->state == Row::State::missing)
+            return i;
+    return -1;
+}
+
+bool KitPanel::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (const auto& f : files)
+        if (juce::File (f).hasFileExtension ("zip;nam;wav;aif;aiff;flac"))
+            return true;
+    return false;
+}
+
+void KitPanel::fileDragMove (const juce::StringArray&, int, int y)
+{
+    if (const int row = rowAt (y); row != dragRow)
+    {
+        dragRow = row;
+        repaint();
+    }
+}
+
+void KitPanel::fileDragExit (const juce::StringArray&)
+{
+    dragRow = -2;
+    repaint();
+}
+
+void KitPanel::filesDropped (const juce::StringArray& files, int, int y)
+{
+    dragRow = -2;
+    dropMessage = addFiles (files, rowAt (y));
+    refresh();
+}
+
+juce::String KitPanel::addFiles (const juce::StringArray& files, int row)
+{
+    int copied = 0;
+    juce::StringArray unknown, wrongKind, folders;
+    for (const auto& path : files)
+    {
+        const juce::File file (path);
+        if (! file.existsAsFile() || ! file.hasFileExtension ("zip;nam;wav;aif;aiff;flac"))
+            continue;
+        const KitItem* item = row >= 0 ? rows[row]->item : kitItemForFile (file);
+        if (item == nullptr)
+        {
+            unknown.add (file.getFileName());
+            continue;
+        }
+        const bool isIr = file.hasFileExtension ("wav;aif;aiff;flac"), isCapture = file.hasFileExtension ("nam");
+        if ((isIr && item->kind != Library::Kind::cab) || (isCapture && item->kind == Library::Kind::cab))
+        {
+            wrongKind.add (file.getFileName());
+            continue;
+        }
+        const auto dir = Library::dataDirectory().getChildFile (item->folder);
+        dir.createDirectory();
+        const auto target = dir.getChildFile (file.getFileName());
+        if (target != file && (target.existsAsFile() || file.copyFileTo (target)))
+        {
+            ++copied;
+            folders.addIfNotAlreadyThere (item->title);
+        }
+    }
+
+    dropProblem = ! unknown.isEmpty() || ! wrongKind.isEmpty();
+    juce::StringArray parts;
+    if (copied > 0)
+        parts.add ("Added " + juce::String (copied) + (copied == 1 ? " file to " : " files to ") + folders.joinIntoString (", ") + ".");
+    if (! unknown.isEmpty())
+        parts.add ("Not sure where " + unknown[0] + (unknown.size() > 1 ? " and " + juce::String (unknown.size() - 1) + " more" : juce::String())
+                   + " belongs: drop it onto its row.");
+    if (! wrongKind.isEmpty())
+        parts.add (wrongKind[0] + " is the wrong kind for that row (captures are .nam, cabinet IRs .wav).");
+    return parts.joinIntoString ("  ");
+}
+
 void KitPanel::timerCallback()
 {
     refresh();
@@ -186,12 +274,27 @@ void KitPanel::paint (juce::Graphics& g)
         ready += row->state == Row::State::ok ? 1 : 0;
     g.setFont (DieslLookAndFeel::font (14.5f));
     g.setColour (palette::textDim);
+    const int next = nextMissing();
     const juce::String steps = ready == rows.size()
         ? "All set. Every factory preset has its amp and cabinet - pick one and play."
         : "The factory presets use these free amps and cabinets (" + juce::String (ready) + " of " + juce::String (rows.size())
-              + " in place).\n1. Download page: sign in on TONE3000 (free) and press Download.   "
-                "2. Open folder and put the files (or the zip) in.   3. The mark turns green by itself.";
+              + " in place)" + (next >= 0 ? ". Next: " + juce::String (rows[next]->item->title) : juce::String()) + ".\n"
+              "1. Download page: sign in on TONE3000 (free) and press Download.   2. Drag the zip or files onto the row "
+              "(or Open folder and put them in).   3. The mark turns green by itself.";
     g.drawFittedText (steps, area.removeFromTop (64), juce::Justification::topLeft, 3);
+
+    if (dragRow == -1)
+    {
+        g.setColour (palette::accent.withAlpha (0.8f));
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (3.0f), 12.0f, 2.0f);
+    }
+    if (dropMessage.isNotEmpty())
+    {
+        g.setFont (DieslLookAndFeel::font (13.0f));
+        g.setColour (dropProblem ? palette::off : palette::on);
+        g.drawFittedText (dropMessage, juce::Rectangle<int> (40, top + rows.size() * rowHeight + 4, getWidth() - 80, 36),
+                          juce::Justification::topLeft, 2);
+    }
 
     for (int i = 0; i < rows.size(); ++i)
     {
@@ -199,6 +302,12 @@ void KitPanel::paint (juce::Graphics& g)
         auto line = juce::Rectangle<int> (40, top + i * rowHeight, getWidth() - 80, rowHeight - 6);
         g.setColour (palette::panel);
         g.fillRoundedRectangle (line.toFloat(), 8.0f);
+        // The row a drag would drop into, or else the next item to get.
+        if (dragRow == i || (dragRow == -2 && i == nextMissing()))
+        {
+            g.setColour (palette::accent.withAlpha (dragRow == i ? 0.9f : 0.55f));
+            g.drawRoundedRectangle (line.toFloat().reduced (0.5f), 8.0f, dragRow == i ? 2.0f : 1.2f);
+        }
 
         const bool ok = row->state == Row::State::ok || row->state == Row::State::unchecked;
         auto mark = line.removeFromLeft (44).toFloat().withSizeKeepingCentre (22.0f, 22.0f);

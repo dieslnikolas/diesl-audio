@@ -40,6 +40,46 @@ inline const std::array<KitItem, 7>& soundKit()
     return items;
 }
 
+// The kit item a downloaded file (or zip) belongs to, judged by its name; nullptr when no item or more than one
+// matches. Captures inside packs often do not name the amp (the AC30 pack: "02. Historic Chime ..."), so a drop
+// onto the item's own row is the sure way, this is the guess for a drop anywhere else.
+inline const KitItem* kitItemForFile (const juce::File& file)
+{
+    static const std::pair<const char*, juce::StringArray> keywords[] {
+        { "ac30", { "ac30", "vox" } },
+        { "jcm800", { "2203", "jcm" } },
+        { "orange", { "orange", "rockerverb" } },
+        { "5150", { "5150", "evh" } },
+        { "bassman", { "bassman", "c12na" } },
+        { "greenback", { "greenback", "1960" } },
+        { "v30", { "v30", "mesa", "vintage 30" } },
+    };
+    const auto name = file.getFileName().toLowerCase();
+    const KitItem* found = nullptr;
+    for (const auto& [id, words] : keywords)
+        for (const auto& w : words)
+            if (name.contains (w))
+            {
+                for (const auto& item : soundKit())
+                    if (juce::String (item.id) == id)
+                    {
+                        if (found != nullptr && found != &item)
+                            return nullptr;
+                        found = &item;
+                    }
+                break;
+            }
+    if (found == nullptr)
+        return nullptr;
+    // An amp keyword on an IR (or the other way round) is not this item.
+    const auto ext = file.getFileExtension().toLowerCase();
+    const bool isIr = ext == ".wav" || ext == ".aif" || ext == ".aiff" || ext == ".flac";
+    const bool isCapture = ext == ".nam";
+    if ((isIr && found->kind != Library::Kind::cab) || (isCapture && found->kind == Library::Kind::cab))
+        return nullptr;
+    return found;
+}
+
 // Files of a kit item that are already in its folder (any depth).
 inline juce::Array<juce::File> kitFiles (const KitItem& item)
 {

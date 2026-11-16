@@ -10,7 +10,9 @@ namespace ampstack
 // Guided setup for the free sound kit: one row per amp / cabinet the factory presets use, with a tick
 // once its files are in place, a button to the download page and one to the folder they belong in.
 // Watches the folders while open (zips are unpacked), and reloads the current preset once all is there.
-class KitPanel : public juce::Component, private juce::Timer
+// Downloads can be dropped straight onto the window: onto a row they go into that item's folder, anywhere
+// else into the folder their name points to. The next missing item is highlighted.
+class KitPanel : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
     explicit KitPanel (AmpStackProcessor& p);
@@ -22,6 +24,13 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void fileDragMove (const juce::StringArray&, int x, int y) override;
+    void fileDragExit (const juce::StringArray&) override;
+    void filesDropped (const juce::StringArray& files, int x, int y) override;
+    // Copies the files into the kit folders; row (or -1: judged by name). Returns what happened, for the window.
+    juce::String addFiles (const juce::StringArray& files, int row);
 
 private:
     struct Row
@@ -44,6 +53,12 @@ private:
     juce::TextButton closeButton { "Done" }, recheckAll { "Recheck all" };
     OnOffButton showAtStart { "Show at start while something is missing" };
     bool wasComplete = false;
+    int dragRow = -2;          // row under a file drag, -1 = elsewhere on the window, -2 = no drag
+    juce::String dropMessage;  // result of the last drop
+    bool dropProblem = false;
+
+    int rowAt (int y) const;
+    int nextMissing() const;
 };
 
 } // namespace ampstack

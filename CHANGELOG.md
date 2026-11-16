@@ -2,6 +2,10 @@
 
 ## 2026-11-16
 
+- Sound kit: drag a downloaded zip or .nam / .wav files onto the window. Onto a row they go into that item's
+  folder, anywhere else into the folder their name points to (the AC30 pack's captures do not name the amp, so
+  those go onto their row). A wrong kind (an IR on an amp row) is refused with a message. The next missing item
+  is outlined and named in the instructions.
 - Unsaved changes: switching presets (arrows, menu) with edits now asks in a panel inside the plugin window
   that says what changed ("4 changes: EQ (2), Amp, Levels") with Discard (red), Save (green, own presets),
   Save as new / Save as my preset, Cancel. Enter saves, Esc or a click outside cancels. Host program changes
