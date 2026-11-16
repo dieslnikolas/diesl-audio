@@ -8,6 +8,7 @@ namespace ampstack
 
 // Browser for amp captures and cabinet IRs. Built for auditioning: a click or an arrow key loads
 // the file right away while you keep playing; search, favourites and recent narrow the list.
+// A capture pack is one row ("Vox AC30S1 - 10 steps"); the Amp page's Gain knob steps through it.
 class LibraryPanel : public juce::Component,
                      private juce::ListBoxModel,
                      private juce::ChangeListener
@@ -43,6 +44,8 @@ private:
     void load (int row);
     void showFolderMenu();
     juce::File currentFile() const;
+    // A pack entry is a favourite when one of its steps is.
+    bool isFavourite (const Library::Item& item) const;
 
     AmpStackProcessor& processor;
     Library& library;

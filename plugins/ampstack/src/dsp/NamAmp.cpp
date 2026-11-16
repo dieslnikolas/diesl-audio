@@ -75,7 +75,12 @@ std::unique_ptr<NamAmp> NamAmp::load (const std::string& path, double sampleRate
     }
 
     if (amp->model->HasLoudness())
-        amp->normalisation = (float) std::pow (10.0, (-18.0 - amp->model->GetLoudness()) / 20.0);
+    {
+        amp->loudness = amp->model->GetLoudness();
+        amp->normalisation = (float) std::pow (10.0, (-18.0 - amp->loudness) / 20.0);
+    }
+    if (amp->model->HasInputLevel())
+        amp->inputLevel = amp->model->GetInputLevel();
 
     amp->scratch.assign ((size_t) maxBlock, 0.0f);
     return amp;

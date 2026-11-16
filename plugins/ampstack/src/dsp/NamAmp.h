@@ -1,5 +1,6 @@
 #pragma once
 
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -36,6 +37,10 @@ public:
     // The rate the capture was trained at (it may run at another one, see load).
     double getTrainedSampleRate() const { return trainedRate; }
     const std::string& getPath() const { return path; }
+    // What the file says about itself (for the Amp page): its loudness in dB and the input level in dBu that
+    // reads 0 dBFS at the capture's input. NaN when the file does not store it.
+    double getLoudness() const { return loudness; }
+    double getInputLevelDbu() const { return inputLevel; }
 
 private:
     NamAmp() = default;
@@ -49,6 +54,7 @@ private:
     double modelRate = 48000.0, trainedRate = 48000.0;
     int maxBlock = 0;
     float normalisation = 1.0f;
+    double loudness = std::numeric_limits<double>::quiet_NaN(), inputLevel = std::numeric_limits<double>::quiet_NaN();
 };
 
 } // namespace ampstack

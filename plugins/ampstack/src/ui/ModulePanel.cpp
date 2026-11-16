@@ -244,6 +244,253 @@ private:
     int pos = 0;
 };
 
+// --- Amp capture info ------------------------------------------------------------------------------
+
+// What the loaded capture is: its place in a pack, the rate it was trained at, its stored loudness (what
+// Normalise does with it), its input calibration, and a meter of how hard the guitar hits it.
+class ModulePanel::AmpInfo : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+{
+public:
+    AmpInfo (AmpStackProcessor& p, juce::Colour c) : processor (p), colour (c)
+    {
+        setTooltip ("About the loaded capture. The bar is the level going into it (after Input): "
+                    "a hotter signal drives the capture harder, like turning up the guitar into a real amp.");
+        startTimerHz (20);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto info = processor.getAmpInfo();
+        const auto pack = processor.getAmpPack();
+        const auto file = processor.getModelStatus().file;
+        const bool normalise = processor.getState().getRawParameterValue (ids::ampNormalise)->load() > 0.5f;
+
+        auto r = getLocalBounds().toFloat();
+        g.setColour (palette::background);
+        g.fillRoundedRectangle (r, 8.0f);
+        auto area = r.reduced (16.0f, 12.0f);
+        auto meterArea = area.removeFromBottom (34.0f);
+        area.removeFromBottom (8.0f);
+
+        auto khz = [] (double hz) {
+            const bool whole = std::abs (hz - std::round (hz / 1000.0) * 1000.0) < 1.0;
+            return juce::String (hz / 1000.0, whole ? 0 : 1) + " kHz";
+        };
+        struct Cell
+        {
+            juce::String title, value, detail;
+        };
+        Cell cells[4] { { "GAIN STEP", "Single capture", "no pack of gain steps" }, { "TRAINED AT", "-", {} },
+                        { "LOUDNESS", "-", {} }, { "INPUT CALIBRATION", "-", {} } };
+        if (pack.isPack())
+            cells[0] = { "GAIN STEP", juce::String (pack.index + 1) + " of " + juce::String (pack.files.size()),
+                         Library::packStepName (file.getFileNameWithoutExtension()) };
+        if (info.loaded)
+        {
+            const double host = processor.getSampleRate();
+            cells[1].value = khz (info.trainedRate);
+            if (host <= 0.0 || std::abs (host - info.trainedRate) < 0.5)
+                cells[1].detail = "same as the session";
+            else if (std::abs (info.runRate - info.trainedRate) < 0.5)
+                cells[1].detail = "resampled to " + khz (host);
+            else
+                cells[1].detail = "runs at " + khz (host) + " (low latency)";
+
+            const bool hasLoudness = ! std::isnan (info.loudnessDb);
+            cells[2].value = hasLoudness ? juce::String (info.loudnessDb, 1) + " dB" : juce::String ("not in the file");
+            if (! normalise)
+                cells[2].detail = "Normalise is off";
+            else if (! hasLoudness)
+                cells[2].detail = "Normalise leaves it";
+            else
+                cells[2].detail = "Normalise: " + juce::String (info.normalisationDb >= 0.0f ? "+" : "") + juce::String (info.normalisationDb, 1) + " dB";
+
+            const bool calibrated = ! std::isnan (info.inputLevelDbu);
+            cells[3].value = calibrated ? "0 dBFS = " + juce::String (info.inputLevelDbu, 1) + " dBu" : juce::String ("not calibrated");
+            cells[3].detail = calibrated ? "interface level of the capture" : "the file does not say";
+        }
+
+        const float cellW = area.getWidth() / 4.0f;
+        for (int i = 0; i < 4; ++i)
+        {
+            auto cell = area.removeFromLeft (cellW).withTrimmedLeft (i == 0 ? 0.0f : 12.0f).withTrimmedRight (4.0f);
+            if (i > 0)
+            {
+                g.setColour (palette::outline);
+                g.drawVerticalLine ((int) cell.getX() - 8, cell.getY() + 4.0f, cell.getBottom() - 4.0f);
+            }
+            g.setColour (palette::textDim);
+            g.setFont (DieslLookAndFeel::font (11.5f, true));
+            g.drawText (cells[i].title, cell.removeFromTop (16.0f), juce::Justification::left, true);
+            g.setColour (info.loaded ? palette::text : palette::textDim);
+            g.setFont (DieslLookAndFeel::font (17.0f, true));
+            g.drawText (cells[i].value, cell.removeFromTop (24.0f), juce::Justification::left, true);
+            g.setColour (palette::textDim);
+            g.setFont (DieslLookAndFeel::font (12.5f));
+            g.drawText (cells[i].detail, cell.removeFromTop (17.0f), juce::Justification::left, true);
+            // The pack as a row of dots, the playing step lit.
+            if (i == 0 && pack.isPack())
+            {
+                const int n = pack.files.size();
+                const float dot = juce::jlimit (3.0f, 8.0f, (cell.getWidth() - 4.0f) / (float) n - 3.0f);
+                for (int k = 0; k < n; ++k)
+                {
+                    g.setColour (k == pack.index ? colour : palette::outline.brighter (0.3f));
+                    g.fillEllipse (cell.getX() + (float) k * (dot + 3.0f), cell.getY() + 4.0f, dot, dot);
+                }
+            }
+        }
+
+        // Level into the capture, -60 ... 0 dBFS.
+        g.setColour (palette::textDim);
+        g.setFont (DieslLookAndFeel::font (11.5f, true));
+        auto label = meterArea.removeFromLeft (150.0f);
+        g.drawText ("LEVEL INTO THE AMP", label.removeFromTop (16.0f), juce::Justification::left);
+        g.setFont (DieslLookAndFeel::font (12.5f));
+        g.drawText (level > -59.0f ? juce::String (level, 1) + " dBFS peak" : juce::String ("no signal"), label, juce::Justification::left);
+        const auto bar = meterArea.withTrimmedRight (8.0f).withHeight (10.0f).translated (0.0f, 5.0f);
+        g.setColour (palette::panelRaised);
+        g.fillRoundedRectangle (bar, 5.0f);
+        auto xFor = [&bar] (float db) { return bar.getX() + bar.getWidth() * (juce::jlimit (-60.0f, 0.0f, db) + 60.0f) / 60.0f; };
+        if (level > -60.0f)
+        {
+            g.setColour (level > -3.0f ? palette::danger : colour);
+            g.fillRoundedRectangle (bar.withRight (xFor (level)), 5.0f);
+        }
+        if (hold > -60.0f)
+        {
+            g.setColour (palette::text);
+            g.fillRect (juce::Rectangle<float> (2.0f, bar.getHeight() + 4.0f).withCentre ({ xFor (hold), bar.getCentreY() }));
+        }
+        g.setFont (DieslLookAndFeel::font (10.5f));
+        g.setColour (palette::textDim.withAlpha (0.8f));
+        for (float db : { -48.0f, -36.0f, -24.0f, -12.0f, 0.0f })
+            g.drawText (juce::String ((int) db) + (db == 0.0f ? " dB" : ""),
+                        juce::Rectangle<float> (40.0f, 12.0f).withCentre ({ xFor (db) - (db == 0.0f ? 18.0f : 0.0f), bar.getBottom() + 9.0f }),
+                        juce::Justification::centred);
+    }
+
+private:
+    void timerCallback() override
+    {
+        const float peak = juce::Decibels::gainToDecibels (processor.ampInputPeak.exchange (0.0f), -100.0f);
+        level = std::max (peak, level - 1.5f); // falls about 30 dB a second
+        if (peak >= hold || ++holdAge > 30)
+        {
+            hold = peak;
+            holdAge = 0;
+        }
+        repaint();
+    }
+
+    AmpStackProcessor& processor;
+    juce::Colour colour;
+    float level = -100.0f, hold = -100.0f;
+    int holdAge = 0;
+};
+
+// --- Cabinet IR picture -----------------------------------------------------------------------------
+
+// The loaded IR's frequency response (what the cabinet does to the tone), with its length and rate.
+class ModulePanel::CabPicture : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    CabPicture (AmpStackProcessor& p, juce::Colour c) : processor (p), colour (c)
+    {
+        setTooltip ("The cabinet's frequency response: how much of each frequency the IR keeps (0 dB = its loudest point). "
+                    "Most guitar cabinets fall off steeply above about 5 kHz and below about 80 Hz.");
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto status = processor.getImpulseStatus();
+        const auto info = processor.getImpulseInfo();
+        auto r = getLocalBounds().toFloat();
+        g.setColour (palette::background);
+        g.fillRoundedRectangle (r, 8.0f);
+        auto area = r.reduced (14.0f, 10.0f);
+        auto top = area.removeFromTop (18.0f);
+        g.setColour (palette::textDim);
+        g.setFont (DieslLookAndFeel::font (11.5f, true));
+        g.drawText ("FREQUENCY RESPONSE", top, juce::Justification::left);
+        if (info.length > 0)
+        {
+            g.setFont (DieslLookAndFeel::font (12.5f));
+            g.drawText (juce::String (info.lengthMs(), 1) + " ms (" + juce::String (info.length) + " samples)   "
+                            + juce::String (info.sampleRate / 1000.0, 1) + " kHz   "
+                            + (info.channels > 1 ? juce::String (info.channels) + " channels, first used" : juce::String ("mono")),
+                        top.withTrimmedLeft (140.0f), juce::Justification::right, true);
+        }
+        area.removeFromTop (6.0f);
+        auto labels = area.removeFromBottom (14.0f);
+        auto plot = area.withTrimmedLeft (34.0f).withTrimmedRight (6.0f);
+
+        constexpr float floorDb = -48.0f;
+        auto xFor = [&plot] (float hz) { return plot.getX() + plot.getWidth() * std::log (hz / 20.0f) / std::log (1000.0f); };
+        auto yFor = [&plot] (float db) { return plot.getY() + plot.getHeight() * juce::jlimit (0.0f, 1.0f, db / floorDb); };
+        g.setFont (DieslLookAndFeel::font (10.5f));
+        for (float db : { 0.0f, -12.0f, -24.0f, -36.0f, -48.0f })
+        {
+            g.setColour (palette::outline.withAlpha (0.6f));
+            g.drawHorizontalLine ((int) yFor (db), plot.getX(), plot.getRight());
+            g.setColour (palette::textDim.withAlpha (0.8f));
+            g.drawText (juce::String ((int) db), juce::Rectangle<float> (area.getX(), yFor (db) - 6.0f, 30.0f, 12.0f), juce::Justification::right);
+        }
+        for (float hz : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f, 20000.0f })
+        {
+            g.setColour (palette::outline.withAlpha (0.6f));
+            g.drawVerticalLine ((int) xFor (hz), plot.getY(), plot.getBottom());
+            g.setColour (palette::textDim.withAlpha (0.8f));
+            const auto text = hz >= 1000.0f ? juce::String ((int) (hz / 1000.0f)) + "k" : juce::String ((int) hz);
+            g.drawText (text, juce::Rectangle<float> (40.0f, 14.0f).withCentre ({ juce::jmin (xFor (hz), plot.getRight() - 10.0f), labels.getCentreY() }),
+                        juce::Justification::centred);
+        }
+
+        if (info.responseDb.empty())
+        {
+            g.setColour (palette::textDim);
+            g.setFont (DieslLookAndFeel::font (14.0f));
+            const bool none = status.file == juce::File();
+            g.drawText (none ? "No IR loaded" : (status.state == AmpStackProcessor::LoadState::failed ? "Could not read the IR" : "Measuring..."),
+                        plot, juce::Justification::centred);
+            return;
+        }
+        juce::Path curve;
+        for (int i = 0; i < ImpulseInfo::responsePoints; ++i)
+        {
+            const juce::Point<float> pt { xFor (ImpulseInfo::frequencyAt (i)), yFor (info.responseDb[(size_t) i]) };
+            if (i == 0)
+                curve.startNewSubPath (pt);
+            else
+                curve.lineTo (pt);
+        }
+        auto fill = curve;
+        fill.lineTo (plot.getRight(), plot.getBottom());
+        fill.lineTo (plot.getX(), plot.getBottom());
+        fill.closeSubPath();
+        g.setGradientFill (juce::ColourGradient (colour.withAlpha (0.35f), 0.0f, plot.getY(), colour.withAlpha (0.02f), 0.0f, plot.getBottom(), false));
+        g.fillPath (fill);
+        g.setColour (colour);
+        g.strokePath (curve, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+private:
+    AmpStackProcessor& processor;
+    juce::Colour colour;
+};
+
+// The playing pack step under the Gain knob, cut short with "..." when it does not fit.
+class ModulePanel::StepLabel : public juce::Label
+{
+public:
+    void paint (juce::Graphics& g) override
+    {
+        g.setColour (palette::textDim);
+        g.setFont (DieslLookAndFeel::font (12.5f));
+        g.drawText (getText(), getLocalBounds(), juce::Justification::centredTop, true);
+    }
+};
+
 // --- Current model / IR with prev/next ----------------------------------------------------------
 
 class ModulePanel::FileSlot : public juce::Component
@@ -454,6 +701,9 @@ void ModulePanel::rebuild()
     divisionBox.reset();
     fileSlot.reset();
     builtPackSize = 0;
+    ampInfo.reset();
+    cabPicture.reset();
+    stepLabel.reset();
     reverbPicture.reset();
     doublerPicture.reset();
     normaliseAttachment.reset();
@@ -512,19 +762,35 @@ void ModulePanel::rebuild()
             fileSlot = std::make_unique<FileSlot> (*this, processor, Library::Kind::amp, colour);
             fileSlot->browse.onClick = [this] { if (onBrowse) onBrowse (Library::Kind::amp); };
             addAndMakeVisible (*fileSlot);
+            ampInfo = std::make_unique<AmpInfo> (processor, colour);
+            addAndMakeVisible (*ampInfo);
             // A pack of captures (gain 1 ... 10): Gain steps through them, Input becomes the fine trim on top.
+            // Without a pack the knob stays, greyed, and says why.
             builtPackSize = processor.getAmpPack().isPack() ? processor.getAmpPack().files.size() : 0;
-            if (builtPackSize > 0)
             {
                 auto* stepKnob = addKnob (ids::ampStep, "Gain");
                 stepKnob->setComponentID (ids::ampStep);
-                stepKnob->slider.setRange (1.0, (double) builtPackSize, 1.0);
-                stepKnob->slider.setMouseDragSensitivity (40 * builtPackSize);
-                stepKnob->slider.textFromValueFunction = [this] (double v) {
-                    return juce::String (juce::roundToInt (v)) + " / " + juce::String (processor.getAmpPack().files.size());
-                };
+                if (builtPackSize > 0)
+                {
+                    stepKnob->slider.setRange (1.0, (double) builtPackSize, 1.0);
+                    stepKnob->slider.setMouseDragSensitivity (40 * builtPackSize);
+                    stepKnob->slider.textFromValueFunction = [this] (double v) {
+                        return juce::String (juce::roundToInt (v)) + " / " + juce::String (processor.getAmpPack().files.size());
+                    };
+                }
+                else
+                {
+                    stepKnob->slider.textFromValueFunction = [] (double) { return juce::String ("-"); };
+                    stepKnob->setEnabled (false);
+                    stepKnob->setAlpha (0.35f);
+                    stepKnob->slider.setTooltip (noGainStepsHelp);
+                }
+                stepLabel = std::make_unique<StepLabel>();
+                stepLabel->setComponentID ("amp_step_name");
+                addAndMakeVisible (*stepLabel);
+                updateStepLabel();
             }
-            addKnob (ids::ampInput, builtPackSize > 0 ? "Input trim" : "Input / Gain");
+            addKnob (ids::ampInput, builtPackSize > 0 ? "Input trim" : "Input");
             addKnob (ids::ampOutput, "Output");
             normaliseButton = std::make_unique<OnOffButton> ("Normalise level");
             normaliseButton->setTooltip ("Brings every capture to a similar loudness, so switching models does not jump in volume");
@@ -575,6 +841,8 @@ void ModulePanel::rebuild()
             fileSlot = std::make_unique<FileSlot> (*this, processor, Library::Kind::cab, colour);
             fileSlot->browse.onClick = [this] { if (onBrowse) onBrowse (Library::Kind::cab); };
             addAndMakeVisible (*fileSlot);
+            cabPicture = std::make_unique<CabPicture> (processor, colour);
+            addAndMakeVisible (*cabPicture);
             addKnob (ids::cabLevel, "Level");
             break;
 
@@ -636,10 +904,11 @@ void ModulePanel::resized()
         fileSlot->setBounds (r.removeFromTop (92));
         r.removeFromTop (20);
     }
-    for (juce::Component* picture : { (juce::Component*) reverbPicture.get(), (juce::Component*) doublerPicture.get() })
+    for (juce::Component* picture : { (juce::Component*) reverbPicture.get(), (juce::Component*) doublerPicture.get(),
+                                      (juce::Component*) ampInfo.get(), (juce::Component*) cabPicture.get() })
         if (picture != nullptr)
         {
-            picture->setBounds (r.removeFromTop (190));
+            picture->setBounds (r.removeFromTop (picture == ampInfo.get() ? 138 : (picture == cabPicture.get() ? 180 : 190)));
             r.removeFromTop (14);
         }
     if (! switches.isEmpty())
@@ -666,6 +935,8 @@ void ModulePanel::resized()
     }
     if (normaliseButton != nullptr)
         normaliseButton->setBounds (r.removeFromBottom (38).removeFromLeft (230));
+    if (stepLabel != nullptr)
+        r.removeFromBottom (24);
 
     // Knobs: one row, centred, as large as the space allows.
     if (! knobs.isEmpty())
@@ -676,6 +947,9 @@ void ModulePanel::resized()
         auto row = r.withSizeKeepingCentre (knobW * count, knobH);
         for (auto* k : knobs)
             k->setBounds (row.removeFromLeft (knobW));
+        // The step name sits under the Gain knob (the first one), a little wider than it.
+        if (stepLabel != nullptr)
+            stepLabel->setBounds (knobs[0]->getBounds().withY (knobs[0]->getBottom()).withHeight (18).expanded (14, 0));
     }
 }
 
@@ -703,6 +977,21 @@ void ModulePanel::changeListenerCallback (juce::ChangeBroadcaster*)
             return rebuild();
     if (fileSlot != nullptr)
         fileSlot->repaint();
+    for (juce::Component* c : { (juce::Component*) ampInfo.get(), (juce::Component*) cabPicture.get() })
+        if (c != nullptr)
+            c->repaint();
+    updateStepLabel();
+}
+
+void ModulePanel::updateStepLabel()
+{
+    if (stepLabel == nullptr)
+        return;
+    const auto pack = processor.getAmpPack();
+    const auto file = processor.getModelStatus().file;
+    stepLabel->setText (pack.isPack() ? Library::packStepName (file.getFileNameWithoutExtension()) : juce::String(), juce::dontSendNotification);
+    stepLabel->setTooltip (pack.isPack() ? file.getFileName() : juce::String());
+    stepLabel->repaint();
 }
 
 } // namespace ampstack
