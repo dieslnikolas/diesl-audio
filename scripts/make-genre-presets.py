@@ -11,7 +11,8 @@ DEFAULTS = {
     "in_gain": 0, "out_gain": 0, "lim_on": 1, "lim_ceiling": -1,
     "gate_on": 1, "gate_threshold": -60, "gate_release": 60, "gate_attack": 0.8,
     "comp_on": 0, "comp_threshold": -24, "comp_ratio": 4, "comp_attack": 8, "comp_release": 120, "comp_makeup": 6,
-    "pitch_on": 0, "pitch_mode": 0, "oct_down": 0.7, "oct_up": 0, "oct_dry": 1, "shift_semitones": -2, "shift_mix": 1,
+    "pitch_on": 0, "pitch_mode": 1, "oct_down": 0.7, "oct_up": 0, "oct_dry": 1, "shift_semitones": -12, "shift_mix": 0.5,
+    "pitch_tone": 20000,
     "pedal_on": 0, "pedal_input": 0, "pedal_output": 0,
     "dly_on": 0, "dly_time": 380, "dly_sync": 1, "dly_division": 5, "dly_feedback": 0.3, "dly_mix": 0.25,
     "dly_tone": 4000, "dly_pingpong": 0,
@@ -146,8 +147,8 @@ PRESETS = {
         amp_on=0, gate_threshold=-68, comp_on=1, comp_threshold=-22, comp_ratio=4, comp_attack=10, comp_release=120,
         comp_makeup=6, eq_lowcut=35, eq_low=2, eq_mid1=-2, eq_mid1_freq=250, eq_mid2=1.5, eq_mid2_freq=900, eq_highcut=8000)),
     "Bass - From Guitar": (None, dict(
-        amp_on=0, gate_threshold=-62, gate_release=40, pitch_on=1, pitch_mode=3, bass_level=0, bass_tone=500, bass_drive=0.35,
-        guitar_level=-60, comp_on=1, comp_threshold=-20, comp_ratio=3, comp_attack=10, comp_makeup=3,
+        amp_on=0, gate_threshold=-62, gate_release=40, pitch_on=1, shift_semitones=-12, shift_mix=1, pitch_tone=500,
+        comp_on=1, comp_threshold=-20, comp_ratio=3, comp_attack=10, comp_makeup=3,
         eq_lowcut=30, eq_highcut=8000)),
     "Lead - Singing Marshall": (jcm("LEAD"), dict(
         gate_threshold=-60, comp_on=1, comp_threshold=-22, comp_ratio=3, comp_attack=20, comp_makeup=3,

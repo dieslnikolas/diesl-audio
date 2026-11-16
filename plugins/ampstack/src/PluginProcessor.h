@@ -9,10 +9,8 @@
 #include "dsp/Doubler.h"
 #include "dsp/Dynamics.h"
 #include "dsp/NamAmp.h"
-#include "dsp/BandShifter.h"
 #include "dsp/PitchShifter.h"
 #include "dsp/SpaceReverb.h"
-#include "dsp/SubOctave.h"
 #include "dsp/TimeEffects.h"
 
 namespace ampstack
@@ -221,12 +219,9 @@ private:
 
     GateModule gate;
     CompModule comp;
-    BandShifter octaver; // voice 0: octave down, voice 1: octave up
-    SubOctave sub;       // clean monophonic octave down
     PitchShifter shifter;
     EqModule eq;
     Doubler doubler;
-    BassVoice bass;
     juce::dsp::Convolution cab;
     StereoDelay delay;
     Reverb reverb;
@@ -307,11 +302,9 @@ private:
     std::vector<float> tunerRing = std::vector<float> (tunerRingSize, 0.0f);
     std::atomic<int> tunerWrite { 0 };
 
-    std::vector<float> octDownBuf, octUpBuf, subBuf, bassBuf, rightBuf;
+    std::vector<float> rightBuf;
     std::array<bool, numModules> wasOn {};
-    bool bassWasOn = false;
-    bool octaverRunning = false, subRunning = false;
-    juce::SmoothedValue<float> inGain, outGain, pedalIn, pedalOut, ampIn, ampOut, cabGain, guitarGain, bassGain;
+    juce::SmoothedValue<float> inGain, outGain, pedalIn, pedalOut, ampIn, ampOut, cabGain;
 
     juce::AudioProcessLoadMeasurer loadMeasurer;
     std::vector<float> presetSnapshot;

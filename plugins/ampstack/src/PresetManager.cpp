@@ -183,11 +183,11 @@ void PresetManager::writeFactoryPresets()
                                    { ids::dblOn, 1 }, { ids::dblMix, 1 }, { ids::dblSpread, 12 }, { ids::dblHumanize, 0.35f } } },
         { "General - Lead Mono", { { ids::gateOn, 1 }, { ids::gateThreshold, -62 }, { ids::compOn, 1 }, { ids::compThreshold, -20 },
                          { ids::compRatio, 4 }, { ids::eqMid2, 2 }, { ids::eqMid2Freq, 1600 }, { ids::dblOn, 0 } } },
-        { "General - Octave Down Fuzz", { { ids::pitchOn, 1 }, { ids::pitchMode, 0 }, { ids::octDown, 0.8f }, { ids::octUp, 0 },
-                                { ids::octDry, 0.8f }, { ids::gateOn, 1 } } },
-        { "General - Guitar + Bass", { { ids::pitchOn, 1 }, { ids::pitchMode, 3 }, { ids::bassLevel, -4 }, { ids::bassTone, 450 }, { ids::bassDrive, 0.35f },
+        { "General - Octave Down Fuzz", { { ids::pitchOn, 1 }, { ids::shiftSemitones, -12 }, { ids::shiftMix, 0.5f },
+                                { ids::pitchTone, 20000 }, { ids::gateOn, 1 } } },
+        { "General - Guitar + Bass", { { ids::pitchOn, 1 }, { ids::shiftSemitones, -12 }, { ids::shiftMix, 0.4f }, { ids::pitchTone, 450 },
                              { ids::dblOn, 1 }, { ids::dblMix, 0.6f }, { ids::gateOn, 1 } } },
-        { "General - Drop D Shift", { { ids::pitchOn, 1 }, { ids::pitchMode, 1 }, { ids::shiftSemitones, -2 }, { ids::shiftMix, 1 } } },
+        { "General - Drop D Shift", { { ids::pitchOn, 1 }, { ids::shiftSemitones, -2 }, { ids::shiftMix, 1 }, { ids::pitchTone, 20000 } } },
     };
 
     auto& apvts = processor.getState();

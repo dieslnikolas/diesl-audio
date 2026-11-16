@@ -43,7 +43,7 @@
   <PARAM id="gate_on" value="1.0"/>
   <PARAM id="gate_release" value="40.0"/>
   <PARAM id="gate_threshold" value="-62.0"/>
-  <PARAM id="guitar_level" value="-60.0"/>
+  <PARAM id="guitar_level" value="0.0"/>
   <PARAM id="in_gain" value="0.0"/>
   <PARAM id="lim_ceiling" value="-1.0"/>
   <PARAM id="lim_on" value="1.0"/>
@@ -54,8 +54,9 @@
   <PARAM id="pedal_input" value="0.0"/>
   <PARAM id="pedal_on" value="0.0"/>
   <PARAM id="pedal_output" value="0.0"/>
-  <PARAM id="pitch_mode" value="3.0"/>
+  <PARAM id="pitch_mode" value="1.0"/>
   <PARAM id="pitch_on" value="1.0"/>
+  <PARAM id="pitch_tone" value="500.0"/>
   <PARAM id="rev_decay" value="1.5"/>
   <PARAM id="rev_highcut" value="9000.0"/>
   <PARAM id="rev_lowcut" value="150.0"/>
@@ -65,5 +66,5 @@
   <PARAM id="rev_size" value="0.4"/>
   <PARAM id="rev_tone" value="6000.0"/>
   <PARAM id="shift_mix" value="1.0"/>
-  <PARAM id="shift_semitones" value="-2.0"/>
+  <PARAM id="shift_semitones" value="-12.0"/>
 </AmpStack>

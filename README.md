@@ -5,7 +5,7 @@ Everything here builds and runs natively on Linux, no Wine or yabridge.
 
 | Path | What |
 |---|---|
-| `plugins/ampstack/` | **AmpStack** - guitar rig plugin (NAM amp, IR cab, gate, comp, EQ, pitch, doubler, bass voice) |
+| `plugins/ampstack/` | **AmpStack** - guitar rig plugin (NAM amp, IR cab, gate, comp, EQ, pitch, doubler) |
 | `plugins/modules/` | **Diesl Gate**, **Diesl Comp**, **Diesl EQ** - AmpStack's blocks as plugins of their own |
 | `shared/` | Code shared by all plugins: effect modules, DSP helpers, look and feel, widgets |
 | `reaper/scripts/` | Reaper scripts (none yet) |
@@ -20,8 +20,7 @@ Everything here builds and runs natively on Linux, no Wine or yabridge.
 
 A full guitar chain in one native plugin (VST3, LV2, standalone):
 
-**Gate -> Compressor -> Pitch -> Pedal -> Amp -> Cabinet IR -> EQ -> Doubler -> Delay -> Reverb**, plus a
-**bass voice** (Pitch > Bass) mixed under the guitar.
+**Gate -> Compressor -> Pitch -> Pedal -> Amp -> Cabinet IR -> EQ -> Doubler -> Delay -> Reverb**.
 
 - **Amp**: any [Neural Amp Modeler](https://github.com/sdatkinson/NeuralAmpModelerCore) capture, A1 and A2. Captures
   trained at another sample rate are resampled. Optional loudness normalisation, so switching captures does not jump in volume.
@@ -33,10 +32,10 @@ A full guitar chain in one native plugin (VST3, LV2, standalone):
 - **Library browser**: watched folders for captures and IRs, search across names and folders, favourites,
   recently used. A click or an arrow key loads the file at once, so you can audition while playing.
   Prev/next arrows on the amp and cab blocks step through the library without opening anything.
-- **Pitch**: an own polyphonic shifter (see below). *Octaver* adds octaves down/up, *Shift* moves everything by
-  -12..+12 semitones (drop tunings). Works on chords, stays in tune, only a few ms of delay.
+- **Pitch**: one shifter (see below), **Interval** -12..+12 semitones, **Dry / Wet**, **Tone** (a low-pass on the
+  shifted sound only) and **Glide**. -12 with Tone around 500 Hz is a bass line from your guitar (Pitch at 100 %
+  and the amp off: the "Bass - From Guitar" preset), -2 is drop D, -5 / +7 are harmonies. Reports 10.6 ms to the host.
 - **Doubler**: turns a mono take into a wide double-tracked pair (two drifting voices, slightly different tone).
-- **Pitch > Bass** (was the Bass Sim block): an octave-down bass line from whatever you play, with tone, drive and its own level.
 - **Library folder** `Music/AmpStack` (same on Linux, macOS and Windows): `Amps/`, `Pedals/`, `Cabs/` are created on first run
   and always watched; drop files in (subfolders are fine). `Presets/Factory` and `Presets/User` hold the presets.
   Settings live in `~/.config/DieslAudio` (Linux), `~/Library/Application Support/Diesl Audio` (macOS) or
@@ -78,25 +77,26 @@ Measured on a Ryzen 7 9800X3D, 48 kHz, 128-sample buffer, with an A2 capture (EV
 | Chain | One core |
 |---|---|
 | Gate + amp + EQ | ~2.3 % |
-| Every block on (incl. pitch, doubler, bass sim, IR) | ~5.2 % |
+| Every block on (incl. pitch, doubler, IR) | ~5.2 % |
 
 Blocks that are switched off cost nothing.
 
 ### How the pitch shifter works
 
-Off-the-shelf phase-vocoder shifters need 100 ms+ blocks to stay in tune; at 20 ms they were 20-140 cents off.
-AmpStack uses its own design instead (`src/dsp/BandShifter.*`):
+A time-domain splice shifter (`src/dsp/PitchShifter.*`), picked over phase vocoders by A/B renders of a real guitar
+DI and measurements (issue #17):
 
-1. A bank of complex band-pass filters (6 per octave, 50 Hz-6 kHz) splits the input into analytic bands.
-2. Every sample, each band reports its amplitude and instantaneous frequency.
-3. A band louder than both neighbours marks a partial. It is resynthesised as a sine at *k* times its frequency,
-   with the amplitude corrected for where the partial sits on the band's slope.
-4. A band whose louder neighbour runs at the same frequency inherits that neighbour's phasor, so a note that
-   bends from one band into the next continues without a phase jump.
+1. The input goes into a delay line that is read at the pitch ratio, so the read head drifts against the write head.
+   That is plain resampling: an octave down sounds like the same string an octave lower (a bass), every harmonic exact.
+2. Before the head leaves its range it jumps by a whole number of periods of the note, at least 13 ms, chosen by
+   normalised cross-correlation with sub-sample refinement, and the jump is crossfaded over half its length.
+3. A new pick attack (or silence) moves the head so the attack comes out 10.6 ms after it went in at every interval;
+   that is the latency reported to the host, and the dry part of Dry / Wet is delayed by the same.
 
-Result (from the test suite): tuning error under 0.5 cent across the guitar range for any interval, level within
-1 dB, chords keep every note, about 8 ms until a new note is at half level. Related work: Thuillier & Välimäki,
-"Real-time polyphonic octave doubling for the guitar" (2016), and phase-locked vocoders.
+Measured on the DI at -12 / -5 / -2 / +12 (pitch wobble between 20 ms frames): 2.1 / 0.8 / 0.9 / 0.8 cents, tuning
+under 3 cents, CPU about 0.2 % of a core. Signalsmith Stretch (MIT, a phase vocoder) is as clean only with 120 ms
+blocks (120 ms latency); at 60 ms it drifts up to 7 cents and smears chords. Held notes float 4-30 ms behind; chords
+at large intervals get a slight chorus, like the hardware.
 
 ## Build
 
@@ -143,4 +143,5 @@ A local macOS universal build: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=
 ## Licensing
 
 Not decided yet. JUCE 8 is available under AGPLv3 (or a commercial licence), so a public release of these
-plugins would be AGPLv3. Neural Amp Modeler core is MIT.
+plugins would be AGPLv3. Neural Amp Modeler core is MIT. Signalsmith Stretch and Linear (MIT) are used only by the
+pitch A/B render tool in the tests, not by the plugins.

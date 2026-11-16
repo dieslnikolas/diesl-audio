@@ -811,10 +811,6 @@ void ModulePanel::addModeButtons (const char* paramId, const juce::StringArray& 
         const int value = values[i];
         b->onClick = [param, value] { param->setValueNotifyingHost (param->convertTo0to1 ((float) value)); };
         static const std::map<juce::String, juce::String> modeHelp {
-            { "Sub (clean)", "A clean, round octave below what you play. Best for single notes and riffs." },
-            { "Octaver", "Adds octaves below and above, also on chords. A gritty, synth-like effect." },
-            { "Shift", "Whammy: moves your whole guitar up or down, -2 for drop D without retuning, up to an octave either way, with glide for bends." },
-            { "Bass", "Adds a bass an octave below, on its own path under your guitar (the old Bass Sim)." },
             { "Algorithmic", "A smooth synthetic room: Size and Decay shape it freely, from a booth to an endless wash." },
             { "Real space", "A measured room, chamber, hall or cathedral (an impulse response). Size stretches it, Decay shortens it." },
         };
@@ -837,7 +833,7 @@ juce::String ModulePanel::descriptionFor (Module m)
     {
         case Module::gate: return GateModule::info.description;
         case Module::comp: return CompModule::info.description;
-        case Module::pitch: return "Sub: a clean octave down. Octaver: lo-fi octaves on chords. Shift: a whammy, an octave either way. Bass: a bass under your guitar.";
+        case Module::pitch: return "Moves your guitar up to an octave down or up: -12 with Tone around 500 Hz is a bass line, -2 drop D, Dry / Wet blends your guitar back in.";
         case Module::amp: return "The amp itself (a NAM capture of the head, no speaker). The speaker comes from the CAB block next to it.";
         case Module::cab: return "The speaker cabinet (an impulse response). Leave it off only for amp captures that already include a cabinet.";
         case Module::pedal: return "A captured drive, fuzz or boost pedal in front of the amp (any .nam pedal capture).";
@@ -892,33 +888,11 @@ void ModulePanel::rebuild()
             break;
 
         case Module::pitch:
-        {
-            // Sub first: it is the clean one. The Octaver is the lo-fi effect.
-            addModeButtons (ids::pitchMode, { "Sub (clean)", "Octaver", "Shift", "Bass" }, { 2, 0, 1, 3 });
-            if (builtMode == 3)
-            {
-                addSwitch (ids::bassMode, "Follow chords (lo-fi)", "Off: a clean bass from single notes and riffs. On: follows chords too, rougher.");
-                addKnob (ids::bassLevel, "Bass level");
-                addKnob (ids::bassTone, "Tone");
-                addKnob (ids::bassDrive, "Drive");
-                addKnob (ids::guitarLevel, "Guitar level");
-            }
-            else if (builtMode == 1)
-            {
-                addSwitch (ids::shiftSteps, "Steps", "On: whole semitones. Off: free glide for whammy bends.");
-                addKnob (ids::shiftSemitones, "Interval");
-                addKnob (ids::shiftGlide, "Glide");
-                addKnob (ids::shiftMix, "Mix");
-            }
-            else
-            {
-                addKnob (ids::octDown, builtMode == 2 ? "Sub" : "Octave down");
-                if (builtMode == 0)
-                    addKnob (ids::octUp, "Octave up");
-                addKnob (ids::octDry, "Dry");
-            }
+            addKnob (ids::shiftSemitones, "Interval");
+            addKnob (ids::shiftMix, "Dry / Wet");
+            addKnob (ids::pitchTone, "Tone");
+            addKnob (ids::shiftGlide, "Glide");
             break;
-        }
 
         case Module::amp:
             fileSlot = std::make_unique<FileSlot> (*this, processor, Library::Kind::amp, colour);

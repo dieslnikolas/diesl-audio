@@ -67,13 +67,7 @@ juce::String ChainStrip::subtitleFor (Module m) const
         case Module::gate: return text (ids::gateThreshold);
         case Module::comp: return text (ids::compRatio) + "  " + text (ids::compThreshold);
         case Module::pitch:
-            switch (juce::roundToInt (value (ids::pitchMode)))
-            {
-                case 1: return "Shift " + text (ids::shiftSemitones);
-                case 2: return "Sub";
-                case 3: return "Bass " + text (ids::bassLevel);
-                default: return "Octaver";
-            }
+            return text (ids::shiftSemitones) + "  " + text (ids::shiftMix);
         case Module::amp:
         {
             const auto st = processor.getModelStatus();

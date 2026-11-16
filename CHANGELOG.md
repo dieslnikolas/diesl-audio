@@ -2,6 +2,20 @@
 
 ## 2026-11-16
 
+- Pitch is one mode now (#17): **Interval** -12..+12 semitones, **Dry / Wet**, **Tone** (new, darkens only the
+  shifted sound, 400-800 Hz turns an octave down into a round bass) and **Glide**. The Sub, Octaver, Shift and Bass
+  buttons are gone, and with them the band shifter, the clean sub and the bass voice. The shifter is the splice
+  shifter with longer jumps (at least 13 ms, crossfaded over half the jump), chosen by A/B renders of a guitar DI
+  against Signalsmith Stretch: half the pitch wobble of the previous Shift on mid and high notes, same CPU (0.2 %).
+- Pitch reports its latency to the host: 10.6 ms, and a pick attack comes out exactly then at every interval (an
+  upshift no longer plays a double attack); the dry part of Dry / Wet is delayed to match.
+- Old presets and projects load onto the new controls: Octaver -> the louder octave with its level against Dry as
+  Dry / Wet, Sub -> -12 with Tone 400 Hz, Bass (and the old Bass Sim) -> -12 with the bass level against the guitar
+  level as Dry / Wet and the bass tone as Tone, Shift unchanged (whole semitones). The old parameters stay, unused.
+  Shipped presets and the built-in "General - Guitar + Bass", "Octave Down Fuzz" and "Drop D Shift" use the new
+  controls; "Bass - From Guitar" is Pitch -12 at 100 % with Tone 500 Hz. Bass Drive has no counterpart.
+- New render tool for the pitch A/B: `AMPSTACK_PITCH_RENDER=<folder> AmpStackTests "pitch render"` writes WAVs and
+  prints the measurements (Signalsmith Stretch and Linear are test-only submodules for it).
 - Block presets grouped by what they are for: the menu shows **Guitar** and **Vox** sections (Bus, Drums and
   Instruments can follow), each factory preset with a few words on what it suits next to its name and in the
   tooltip. New Vox presets: EQ (Vocal clarity, Vocal de-mud, Vocal air, Backing vocals thin), Comp (Vocal

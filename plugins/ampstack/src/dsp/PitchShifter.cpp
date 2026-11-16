@@ -11,8 +11,8 @@ namespace
 {
     constexpr double fadeMs = 4.0;     // the crossfade of a jump (and so the shortest delay)
     constexpr double windowMs = 12.0;  // correlation window: a whole period of a low E, mostly already played
-    constexpr double minLagMs = 5.0;   // shortest jump; high notes jump by several periods
-    constexpr double maxLagMs = 26.0;  // longest jump: two periods of a low E, the common period of most chords
+    constexpr double minLagMs = 13.0;  // shortest jump; mid and high notes jump by several periods
+    constexpr double maxLagMs = 30.0;  // longest jump: two periods of a low E (or drop D), the common period of most chords
     constexpr double shortFadeMs = 1.5; // jumps over silence or just before a pick attack
     constexpr double accept = 0.97;    // a downshift jumps early only to a lag this well matched
 } // namespace
@@ -35,6 +35,13 @@ void PitchShifter::prepare (double sampleRate, int)
     mask = size - 1;
     scratch.assign ((size_t) (maxLagSamples + window + 16), 0.0f);
     scores.assign ((size_t) (maxLagSamples + 1), 0.0f);
+    dryDelay = (int) std::lround (attackDelay());
+    dryRing.assign (256, 0.0f);
+    while ((int) dryRing.size() <= dryDelay)
+        dryRing.resize (dryRing.size() * 2);
+    dryMask = (int) dryRing.size() - 1;
+    fadeShare = 0.5;
+    lastTone = -1.0f;
 
     fastCoef = 1.0f - (float) std::exp (-1.0 / (0.005 * sampleRate));
     slowCoef = 1.0f - (float) std::exp (-1.0 / (0.1 * sampleRate));
@@ -44,8 +51,11 @@ void PitchShifter::prepare (double sampleRate, int)
 void PitchShifter::reset()
 {
     std::fill (ring.begin(), ring.end(), 0.0f);
+    std::fill (dryRing.begin(), dryRing.end(), 0.0f);
+    tone1.reset();
+    tone2.reset();
     writePos = 0;
-    delayA = delayB = minDelay;
+    delayA = delayB = attackDelay();
     fading = false;
     fade = fadeStep = 0.0;
     searchCountdown = 0;
@@ -137,6 +147,8 @@ double PitchShifter::findLag (double delay, int minLag, int maxLag, int directio
 void PitchShifter::startSplice (double newDelay, double maxFade)
 {
     delayB = newDelay;
+    if (fadeShare > 0.0 && maxFade >= fadeSamples)
+        maxFade = std::max (maxFade, fadeShare * std::abs (delayB - delayA));
     const double drift = std::abs (1.0 - ratio);
     // Both heads keep drifting during the fade: the new one must not reach the next jump point, and on
     // an upshift the old one must not run into the write head.
@@ -148,8 +160,25 @@ void PitchShifter::startSplice (double newDelay, double maxFade)
     fading = true;
 }
 
-void PitchShifter::process (float* data, int numSamples, float semitones, float mix, bool steps, float glideMs)
+void PitchShifter::process (float* data, int numSamples, float semitones, float mix, bool steps, float glideMs, float toneHz)
 {
+    if (toneHz != lastTone)
+    {
+        // Two gentle low-passes, like a bass amp's treble rolled off: 24 dB/octave without a resonant bump.
+        toneOn = toneHz < 19900.0f;
+        if (toneOn)
+        {
+            tone1.set (diesl::Biquad::Type::lowPass, rate, toneHz, 0.6);
+            tone2.set (diesl::Biquad::Type::lowPass, rate, std::min (toneHz * 1.4, 0.45 * rate), 0.7);
+        }
+        if (lastTone < 0.0f || ! toneOn)
+        {
+            tone1.reset();
+            tone2.reset();
+        }
+        lastTone = toneHz;
+    }
+
     const float wanted = std::clamp (steps ? std::round (semitones) : semitones, -12.0f, 12.0f);
     if (fresh)
     {
@@ -212,11 +241,14 @@ void PitchShifter::process (float* data, int numSamples, float semitones, float 
                 double score;
                 startSplice (delayA + findLag (delayA, minLagSamples, maxLagSamples, -1, score), fadeSamples);
             }
-            else if (ratio <= 1.0 && delayA > minDelay + shortFade && (onset || slowEnv < 1.0e-8f))
+            else if (std::abs (delayA - std::max (minDelay, ratio * attackDelay())) > shortFade && (onset || slowEnv < 1.0e-8f))
             {
-                // A pick attack is coming in (or nothing is playing): what the head is behind on is quiet,
-                // so go to the shortest delay now and play the attack as early as possible.
-                startSplice (minDelay, shortFade);
+                // A pick attack is coming in (or nothing is playing): what the head is behind on is quiet, so
+                // move it now. The head reads at the pitch ratio, so from a delay of ratio x the attack delay
+                // it reaches the attack exactly the attack delay later, at every interval. The attack delay is
+                // the shortest delay plus half a jump: an upshift has played enough of the attack by its first
+                // jump back that the jump lands inside the note, not in the silence before it (a double attack).
+                startSplice (std::max (minDelay, ratio * attackDelay()), shortFade);
             }
             else if (ratio < 1.0 && delayA >= minDelay + minLagSamples)
             {
@@ -234,7 +266,12 @@ void PitchShifter::process (float* data, int numSamples, float semitones, float 
             }
         }
 
-        data[i] = x + mix * (y - x);
+        if (toneOn)
+            y = tone2.processSample (tone1.processSample (y));
+        const long long w = writePos - 1;
+        dryRing[(size_t) (w & dryMask)] = x;
+        const float dry = dryRing[(size_t) ((w - dryDelay) & dryMask)];
+        data[i] = dry + mix * (y - dry);
     }
 }
 
