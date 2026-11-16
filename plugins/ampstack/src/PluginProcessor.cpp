@@ -2,6 +2,8 @@
 
 #include "PluginEditor.h"
 
+#include <juce_audio_formats/juce_audio_formats.h>
+
 #include <map>
 
 namespace ampstack
@@ -519,6 +521,7 @@ void AmpStackProcessor::processAmp (float* x, int n)
     ampPlayedAt = juce::Time::getMillisecondCounter();
     ampIn.setTargetValue (dbToGain (val (p->ampInput)));
     applyGain (x, n, ampIn);
+    storeMax (ampInputPeak, peakOf (x, n));
 
     const bool normalise = on (p->ampNormalise);
     auto normOf = [normalise] (const NamAmp& m) { return normalise ? m.getNormalisationGain() : 1.0f; };
@@ -829,6 +832,8 @@ void AmpStackProcessor::syncAmpStep (const juce::File& file)
         const juce::ScopedLock sl (packLock);
         ampPack = pack;
     }
+    if (pack.isPack())
+        library->rememberStep (file);
 
     // The file wins: the step parameter follows whatever capture is loaded (by hand, a preset, a project).
     if (pack.isPack())
@@ -894,6 +899,7 @@ void AmpStackProcessor::loadImpulse (const juce::File& file)
     {
         const juce::ScopedLock sl (statusLock);
         impulseStatus = { file, LoadState::failed, "File not found" };
+        impulseInfo = {};
         impulseLoaded = false;
     }
     else
@@ -903,9 +909,91 @@ void AmpStackProcessor::loadImpulse (const juce::File& file)
                                  0, juce::dsp::Convolution::Normalise::yes);
         const juce::ScopedLock sl (statusLock);
         impulseStatus = { file, LoadState::ready, {} };
+        impulseInfo = {};
         impulseLoaded = true;
     }
     fileStatusChanged.sendChangeMessage();
+
+    // The Cab page's curve: measured off the message thread, kept only if the IR is still the loaded one.
+    if (file.existsAsFile())
+        loader.addJob ([this, file] {
+            auto info = ImpulseInfo::analyse (file);
+            {
+                const juce::ScopedLock sl (statusLock);
+                if (impulseStatus.file != file)
+                    return;
+                impulseInfo = std::move (info);
+            }
+            fileStatusChanged.sendChangeMessage();
+        });
+}
+
+ImpulseInfo AmpStackProcessor::getImpulseInfo() const
+{
+    const juce::ScopedLock sl (statusLock);
+    return impulseInfo;
+}
+
+ImpulseInfo ImpulseInfo::analyse (const juce::File& file)
+{
+    ImpulseInfo info;
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+    if (reader == nullptr || reader->lengthInSamples <= 0)
+        return info;
+    info.sampleRate = reader->sampleRate;
+    info.length = (int) reader->lengthInSamples;
+    info.channels = (int) reader->numChannels;
+
+    // Long enough for the lowest band (a 20 Hz sixth of an octave spans about 2 Hz): at least 2^15 points.
+    constexpr int maxOrder = 18;
+    int order = 15;
+    while (order < maxOrder && (1 << order) < info.length)
+        ++order;
+    const int size = 1 << order;
+    std::vector<float> data ((size_t) size * 2, 0.0f);
+    juce::AudioBuffer<float> buffer (1, std::min (info.length, size));
+    reader->read (&buffer, 0, buffer.getNumSamples(), 0, true, false);
+    std::copy (buffer.getReadPointer (0), buffer.getReadPointer (0) + buffer.getNumSamples(), data.begin());
+    juce::dsp::FFT (order).performFrequencyOnlyForwardTransform (data.data(), true);
+
+    const double binHz = info.sampleRate / size;
+    const double nyquist = info.sampleRate * 0.5;
+    info.responseDb.resize (responsePoints);
+    float top = -1000.0f;
+    for (int i = 0; i < responsePoints; ++i)
+    {
+        const double f = frequencyAt (i);
+        const double lo = f * std::pow (2.0, -1.0 / 12.0), hi = std::min (nyquist, f * std::pow (2.0, 1.0 / 12.0));
+        const int a = std::max (1, (int) std::floor (lo / binHz)), b = std::max (a, std::min (size / 2, (int) std::ceil (hi / binHz)));
+        double power = 0.0;
+        for (int k = a; k <= b; ++k)
+            power += (double) data[(size_t) k] * data[(size_t) k];
+        const float db = f >= nyquist ? -1000.0f : (float) (10.0 * std::log10 (power / (b - a + 1) + 1e-20));
+        info.responseDb[(size_t) i] = db;
+        top = std::max (top, db);
+    }
+    for (auto& v : info.responseDb)
+        v = std::max (-60.0f, v - top);
+    return info;
+}
+
+AmpStackProcessor::CaptureInfo AmpStackProcessor::getAmpInfo() const
+{
+    CaptureInfo info;
+    auto& s = const_cast<NamSlot&> (slots[ampSlot]);
+    const juce::SpinLock::ScopedLockType lock (s.lock);
+    if (const auto* model = playingModel (s))
+    {
+        info.loaded = true;
+        info.trainedRate = model->getTrainedSampleRate();
+        info.runRate = model->getModelSampleRate();
+        info.loudnessDb = model->getLoudness();
+        info.inputLevelDbu = model->getInputLevelDbu();
+        info.normalisationDb = juce::Decibels::gainToDecibels (model->getNormalisationGain());
+    }
+    return info;
 }
 
 void AmpStackProcessor::clearImpulse()
@@ -913,6 +1001,7 @@ void AmpStackProcessor::clearImpulse()
     {
         const juce::ScopedLock sl (statusLock);
         impulseStatus = {};
+        impulseInfo = {};
         impulseLoaded = false;
     }
     fileStatusChanged.sendChangeMessage();

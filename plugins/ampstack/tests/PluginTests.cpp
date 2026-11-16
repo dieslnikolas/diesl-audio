@@ -768,6 +768,17 @@ juce::Array<juce::File> writeTestPack (const juce::File& dir)
              dir.getChildFile (steps[0].first) };
 }
 
+// The first visible component with this id, depth first.
+juce::Component* findById (juce::Component& c, const juce::String& id)
+{
+    if (c.getComponentID() == id && c.isVisible())
+        return &c;
+    for (auto* child : c.getChildren())
+        if (auto* found = findById (*child, id))
+            return found;
+    return nullptr;
+}
+
 // A sine that keeps its phase across calls, so block borders add no jump of their own. Returns the left output.
 struct SineRunner
 {
@@ -842,6 +853,226 @@ TEST ("library: capture packs are found and ordered by their names")
     exampleModel ("A2.nam").copyFileTo (solo);
     CHECK (! Library::findPack (solo).isPack());
     dir.deleteRecursively();
+}
+
+TEST ("library: a capture pack is one entry, other files stay single")
+{
+    const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ampstack-lib-packs");
+    root.deleteRecursively();
+    const auto steps = writeTestPack (root.getChildFile ("Vox AC30S1"));
+    // Flavours without an order (like the EVH 5150 III captures) stay file by file.
+    root.getChildFile ("EVH 5150 III").createDirectory();
+    for (auto rel : { "EVH 5150 III/Blue Balanced.nam", "EVH 5150 III/Red Tight.nam" })
+        exampleModel ("A2.nam").copyFileTo (root.getChildFile (rel));
+
+    Library lib (root.getChildFile ("settings.xml"));
+    lib.addFolder (Library::Kind::amp, root);
+    juce::Array<Library::Item> mine;
+    for (const auto& item : lib.getEntries (Library::Kind::amp))
+        if (item.file.isAChildOf (root))
+            mine.add (item);
+    CHECK (mine.size() == 4); // the pack, Notes and the two flavours
+    int packs = 0;
+    for (const auto& item : mine)
+        if (item.isPack())
+        {
+            ++packs;
+            CHECK (item.name == "Vox AC30S1 - 4 steps");
+            CHECK (item.steps == steps);
+            CHECK (item.file == steps[0]);
+        }
+    CHECK (packs == 1);
+    // The scanned file list is unchanged: every capture on its own.
+    int files = 0;
+    for (const auto& item : lib.getItems (Library::Kind::amp))
+        files += item.file.isAChildOf (root) ? 1 : 0;
+    CHECK (files == 7);
+
+    // Every step is listed under the pack's entry; picking it loads the step played last, else the first.
+    const int packEntry = lib.entryIndex (Library::Kind::amp, steps[2]);
+    CHECK (packEntry >= 0 && packEntry == lib.entryIndex (Library::Kind::amp, steps[0]));
+    const auto entry = lib.getEntries (Library::Kind::amp)[packEntry];
+    const auto notes = root.getChildFile ("Vox AC30S1/Notes.nam");
+    CHECK (lib.fileFor (Library::Kind::amp, entry, notes) == steps[0]);
+    CHECK (lib.fileFor (Library::Kind::amp, entry, steps[1]) == steps[1]); // already playing: stays
+    lib.rememberStep (steps[2]);
+    CHECK (lib.fileFor (Library::Kind::amp, entry, notes) == steps[2]);
+
+    // The arrows skip over a pack as one entry.
+    const auto after = lib.step (Library::Kind::amp, steps[2], 1);
+    CHECK (! entry.contains (after));
+    CHECK (lib.step (Library::Kind::amp, after, -1) == steps[2]);
+    root.deleteRecursively();
+}
+
+TEST ("library panel: shows a pack as one row, picking it loads a step")
+{
+    const auto dir = Library::standardFolder (Library::Kind::amp).getChildFile ("Panel Pack");
+    const auto steps = writeTestPack (dir);
+    AmpStackProcessor p;
+    p.prepareToPlay (sr, 512);
+    p.getLibrary().rescan (Library::Kind::amp);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    auto* e = dynamic_cast<AmpStackEditor*> (editor.get());
+    CHECK (e != nullptr);
+    if (e == nullptr)
+        return;
+    e->setKitOpen (false);
+    e->setLibraryOpen (true, false);
+    pumpMessages (50);
+
+    std::function<juce::ListBox* (juce::Component&)> findList = [&] (juce::Component& c) -> juce::ListBox* {
+        if (auto* lb = dynamic_cast<juce::ListBox*> (&c); lb != nullptr && lb->getName() == "library")
+            return lb;
+        for (auto* child : c.getChildren())
+            if (auto* found = findList (*child))
+                return found;
+        return nullptr;
+    };
+    auto* list = findList (*e);
+    CHECK (list != nullptr);
+    if (list == nullptr)
+        return;
+    auto* model = list->getListBoxModel();
+    int packRow = -1, notesRow = -1, packRows = 0;
+    for (int row = 0; row < model->getNumRows(); ++row)
+    {
+        const auto tip = model->getTooltipForRow (row);
+        if (tip.contains ("A pack of 4 captures") && tip.contains ("Panel Pack"))
+        {
+            packRow = row;
+            ++packRows;
+        }
+        if (tip.contains ("Panel Pack/Notes.nam"))
+            notesRow = row;
+    }
+    CHECK (packRows == 1);
+    CHECK (notesRow >= 0);
+    CHECK (model->getNumRows() == p.getLibrary().getEntries (Library::Kind::amp).size());
+
+    list->selectRow (packRow);
+    CHECK (p.waitForModel (10000));
+    pumpMessages (50);
+    CHECK (p.getModelStatus().file == steps[0]);
+    CHECK (p.getAmpPack().isPack());
+
+    // Turn Gain to step 3, go elsewhere and come back: the pack returns to step 3.
+    set (p, ids::ampStep, 3.0f);
+    CHECK (p.waitForModel (10000));
+    CHECK (p.getModelStatus().file == steps[2]);
+    pumpMessages (50);
+    CHECK (list->getSelectedRow() == packRow); // the row stays lit while Gain steps
+    list->selectRow (notesRow);
+    CHECK (p.waitForModel (10000));
+    CHECK (p.getModelStatus().file == dir.getChildFile ("Notes.nam"));
+    pumpMessages (50);
+    list->selectRow (packRow);
+    CHECK (p.waitForModel (10000));
+    CHECK (p.getModelStatus().file == steps[2]);
+
+    // A search for one step's name finds the pack.
+    std::function<juce::TextEditor* (juce::Component&)> findSearch = [&] (juce::Component& c) -> juce::TextEditor* {
+        if (auto* te = dynamic_cast<juce::TextEditor*> (&c))
+            return te;
+        for (auto* child : c.getChildren())
+            if (auto* found = findSearch (*child))
+                return found;
+        return nullptr;
+    };
+    if (auto* search = findSearch (*list->getParentComponent()))
+    {
+        search->setText ("historic chime", true);
+        pumpMessages (20);
+        CHECK (model->getNumRows() == 1);
+        CHECK (model->getTooltipForRow (0).contains ("A pack of 4 captures"));
+        search->setText ({}, true);
+    }
+    editor.reset();
+    dir.deleteRecursively();
+    p.getLibrary().rescan (Library::Kind::amp);
+}
+
+TEST ("cab: the IR's length, rate and response curve for the Cab page")
+{
+    auto writeIr = [] (const juce::File& file, const std::function<float (int)>& sample, int length) {
+        juce::AudioBuffer<float> ir (1, length);
+        for (int i = 0; i < length; ++i)
+            ir.setSample (0, i, sample (i));
+        file.deleteFile();
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (file), sr, 1, 24, {}, 0));
+        w->writeFromAudioSampleBuffer (ir, 0, length);
+    };
+    const auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory);
+
+    // A single click is flat: every point at 0 dB.
+    const auto click = tmp.getChildFile ("ampstack-click-ir.wav");
+    writeIr (click, [] (int i) { return i == 0 ? 0.5f : 0.0f; }, 2400);
+    const auto flat = ImpulseInfo::analyse (click);
+    CHECK (flat.length == 2400);
+    CHECK (flat.sampleRate == sr);
+    CHECK (flat.channels == 1);
+    CHECK_NEAR (flat.lengthMs(), 50.0, 0.01);
+    CHECK ((int) flat.responseDb.size() == ImpulseInfo::responsePoints);
+    for (auto v : flat.responseDb)
+        CHECK_NEAR (v, 0.0, 0.1);
+
+    // A 2.5 kHz low-pass: flat in the lows, far down at 10 kHz (a 2-pole filter is 24 dB down there, a bit more
+    // as a digital biquad).
+    const auto lowPass = tmp.getChildFile ("ampstack-lp-curve-ir.wav");
+    Biquad lp;
+    lp.set (Biquad::Type::lowPass, sr, 2500.0, 0.707);
+    writeIr (lowPass, [&lp] (int i) { return lp.processSample (i == 0 ? 1.0f : 0.0f); }, 2400);
+    const auto info = ImpulseInfo::analyse (lowPass);
+    auto at = [&info] (float hz) {
+        int best = 0;
+        for (int i = 0; i < ImpulseInfo::responsePoints; ++i)
+            if (std::abs (std::log (ImpulseInfo::frequencyAt (i) / hz)) < std::abs (std::log (ImpulseInfo::frequencyAt (best) / hz)))
+                best = i;
+        return info.responseDb[(size_t) best];
+    };
+    CHECK_NEAR (at (100.0f), 0.0, 0.5);
+    CHECK_NEAR (at (2500.0f), -3.0, 1.0);
+    CHECK_NEAR (at (10000.0f), -26.5, 2.5);
+    CHECK (ImpulseInfo::frequencyAt (0) == 20.0f);
+    CHECK_NEAR (ImpulseInfo::frequencyAt (ImpulseInfo::responsePoints - 1), 20000.0, 1.0);
+
+    // The processor measures the loaded IR off the message thread.
+    AmpStackProcessor p;
+    p.prepareToPlay (sr, 512);
+    p.loadImpulse (lowPass);
+    CHECK (waitFor ([&p] { return p.getImpulseInfo().length == 2400; }, 5000));
+    CHECK_NEAR (p.getImpulseInfo().responseDb.back(), info.responseDb.back(), 0.01);
+    p.clearImpulse();
+    CHECK (p.getImpulseInfo().responseDb.empty());
+    click.deleteFile();
+    lowPass.deleteFile();
+}
+
+TEST ("amp: capture info for the Amp page")
+{
+    AmpStackProcessor p;
+    p.prepareToPlay (sr, 512);
+    CHECK (! p.getAmpInfo().loaded);
+    p.loadModel (exampleModel ("A2.nam"));
+    CHECK (p.waitForModel (10000));
+    const auto info = p.getAmpInfo();
+    CHECK (info.loaded);
+    CHECK (info.trainedRate > 0.0);
+    // The normalisation shown is the one applied: -18 dB minus the stored loudness.
+    if (! std::isnan (info.loudnessDb))
+        CHECK_NEAR (info.normalisationDb, -18.0 - info.loudnessDb, 0.01);
+    else
+        CHECK_NEAR (info.normalisationDb, 0.0, 0.01);
+
+    // The meter sees the level after Input (only the amp on, so nothing before it changes the level).
+    for (auto id : { ids::gateOn, ids::compOn, ids::pitchOn, ids::pedalOn })
+        set (p, id, 0.0f);
+    set (p, ids::ampInput, -6.0f);
+    run (p, 512, 24000, 0.5f); // Input glides to -6 dB first
+    p.ampInputPeak = 0.0f;
+    run (p, 512, 24000, 0.5f);
+    CHECK_NEAR (juce::Decibels::gainToDecibels (p.ampInputPeak.load()), juce::Decibels::gainToDecibels (0.5f) - 6.0f, 3.0);
 }
 
 TEST ("processor: Gain steps through a capture pack with a crossfade, no click")
@@ -952,9 +1183,28 @@ TEST ("processor: a capture outside a pack has no Gain step")
                 return found;
         return nullptr;
     };
-    CHECK (stepKnob (*e) == nullptr);
+    // Without a pack the Gain knob stays on the page, greyed, and says why.
+    auto* greyed = dynamic_cast<diesl::Knob*> (stepKnob (*e));
+    CHECK (greyed != nullptr);
+    if (greyed != nullptr)
+    {
+        CHECK (! greyed->isEnabled());
+        CHECK (greyed->slider.getTooltip() == ModulePanel::noGainStepsHelp);
+        CHECK (greyed->slider.getTextFromValue (greyed->slider.getValue()) == "-");
+    }
+    auto* stepName = dynamic_cast<juce::Label*> (findById (*e, "amp_step_name"));
+    CHECK (stepName != nullptr && stepName->getText().isEmpty());
+    if (const auto shotDir = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_SCREENSHOT", {}); shotDir.isNotEmpty())
+    {
+        e->setKitOpen (false);
+        pumpMessages (50);
+        const auto file = juce::File (shotDir).getChildFile ("ampstack-AMP-NOPACK.png");
+        file.deleteFile();
+        juce::FileOutputStream stream (file);
+        juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), stream);
+    }
 
-    // A pack capture brings the Gain step knob, showing the place in the pack.
+    // A pack capture enables the Gain step knob, showing the place in the pack and the step's name under it.
     p.loadModel (steps[3]);
     CHECK (p.waitForModel (10000));
     pumpMessages (100);
@@ -962,8 +1212,18 @@ TEST ("processor: a capture outside a pack has no Gain step")
     CHECK (knob != nullptr);
     if (knob != nullptr)
     {
+        CHECK (knob->isEnabled());
         CHECK (knob->slider.getMaximum() == 4.0);
         CHECK (knob->slider.getTextFromValue (knob->slider.getValue()) == "4 / 4");
+    }
+    stepName = dynamic_cast<juce::Label*> (findById (*e, "amp_step_name"));
+    CHECK (stepName != nullptr);
+    if (stepName != nullptr && knob != nullptr)
+    {
+        CHECK (stepName->getText() == "Cytherea Soak");
+        CHECK (stepName->getTooltip() == steps[3].getFileName());
+        // Under the knob, never wider than a little more than it.
+        CHECK (stepName->getY() >= knob->getBottom() - 1 && stepName->getWidth() <= knob->getWidth() + 30);
     }
 
     if (const auto shotDir = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_SCREENSHOT", {}); shotDir.isNotEmpty())
@@ -1070,8 +1330,14 @@ TEST ("editor: opens, renders, survives switching every module")
     const auto shotDir = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_SCREENSHOT", {});
     if (auto* e = dynamic_cast<AmpStackEditor*> (editor.get()); e != nullptr && shotDir.isNotEmpty())
     {
-        p.loadModel (exampleModel ("A2.nam"));
+        // A capture pack (one row in the library, Gain steps on the Amp page) and a cabinet IR.
+        const auto packDir = Library::standardFolder (Library::Kind::amp).getChildFile ("Vox AC30S1");
+        const auto packSteps = writeTestPack (packDir);
+        p.getLibrary().rescan (Library::Kind::amp);
+        p.loadModel (packSteps[1]);
         p.waitForModel (10000);
+        p.loadImpulse (writeTestImpulse());
+        waitFor ([&p] { return p.getImpulseInfo().length > 0; }, 5000);
         pumpMessages (200);
         e->setKitOpen (false);
         // The Pitch page shows its whammy (Shift) controls.
@@ -1140,6 +1406,9 @@ TEST ("editor: opens, renders, survives switching every module")
         juce::FileOutputStream stream (file);
         juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), stream);
         e->setTunerOpen (false);
+        editor.reset();
+        packDir.deleteRecursively();
+        p.getLibrary().rescan (Library::Kind::amp);
     }
 }
 

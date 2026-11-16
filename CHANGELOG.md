@@ -2,6 +2,19 @@
 
 ## 2026-11-16
 
+- Library: a capture pack is one row now ("Vox AC30S1 - 10 steps"), by the same rule as Gain steps (one folder,
+  captures with an order in the name); folders without an order stay file by file. Picking the row loads the
+  step you played last in that pack (else the first), Gain on the Amp page switches between them, and the row
+  stays lit and says which step plays. Search finds a pack by any step's name, Recent shows it once, its star
+  marks the step that plays, and the arrows (in the library and on the Amp page) skip over it as one entry.
+- Amp page: the Gain knob is always there. Without a pack it is grey, with a tooltip saying why ("This capture
+  has no gain steps; packs with numbered files get them"), and Input is just "Input". With a pack, the playing
+  step's name sits under the knob ("Hair Clip", cut short with "..." when long; the full file name on hover).
+- Amp page: a capture info box under the file: the step in its pack (with a row of dots), the rate it was
+  trained at (and whether it is resampled), its stored loudness and what Normalise does with it, its input
+  calibration (0 dBFS = x dBu) and a meter of the level going into the capture, after Input.
+- Cab page: the IR's frequency response curve (20 Hz - 20 kHz, smoothed over a sixth of an octave, 0 dB = its
+  loudest point) with its length, sample rate and channels. Measured on the loader thread when the IR loads.
 - Pitch > Shift is a whammy now, and clean: a new shifter (a delay line read at the pitch ratio that jumps by
   whole periods of the note, found by correlation, with a 4 ms crossfade) replaces the band shifter in Shift mode.
   Measured on a held note with harmonics: the junk next to the shifted harmonics drops from about -5 dB to -31 dB

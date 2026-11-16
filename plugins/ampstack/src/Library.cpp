@@ -1,6 +1,9 @@
 #include "Library.h"
 
+#include "Parameters.h"
 #include "shared/core/LibraryFolder.h"
+
+#include <set>
 
 namespace ampstack
 {
@@ -163,6 +166,75 @@ juce::String Library::packStepName (const juce::String& name)
     return n.isEmpty() ? name : n.trim();
 }
 
+void Library::sortPack (juce::Array<juce::File>& files)
+{
+    std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b) {
+        const int oa = packOrder (a.getFileNameWithoutExtension()), ob = packOrder (b.getFileNameWithoutExtension());
+        return oa != ob ? oa < ob : a.getFileName().compareNatural (b.getFileName()) < 0;
+    });
+}
+
+// The same rule as findPack, on the scanned list: two or more captures with an order in one folder are a pack.
+// A folder with more steps than the Gain knob reaches stays file by file, so nothing becomes unreachable.
+juce::Array<Library::Item> Library::mergePacks (const juce::Array<Item>& items)
+{
+    std::map<juce::String, juce::Array<juce::File>> ordered;
+    for (const auto& item : items)
+        if (packOrder (item.name) >= 0)
+            ordered[item.file.getParentDirectory().getFullPathName()].add (item.file);
+
+    juce::Array<Item> out;
+    std::set<juce::String> merged;
+    for (const auto& item : items)
+    {
+        const auto dir = item.file.getParentDirectory().getFullPathName();
+        const auto it = packOrder (item.name) >= 0 ? ordered.find (dir) : ordered.end();
+        if (it == ordered.end() || it->second.size() < 2 || it->second.size() > maxPackSteps)
+        {
+            out.add (item);
+            continue;
+        }
+        if (! merged.insert (dir).second)
+            continue; // the pack's entry is already in, where its first capture was
+        auto steps = it->second;
+        sortPack (steps);
+        out.add ({ steps.getFirst(), item.file.getParentDirectory().getFileName() + " - " + juce::String (steps.size()) + " steps",
+                   item.folder, steps });
+    }
+    return out;
+}
+
+int Library::entryIndex (Kind kind, const juce::File& f) const
+{
+    const auto& entries = getEntries (kind);
+    for (int i = 0; i < entries.size(); ++i)
+        if (entries.getReference (i).contains (f))
+            return i;
+    return -1;
+}
+
+void Library::rememberStep (const juce::File& f)
+{
+    const juce::ScopedLock sl (stepLock);
+    lastSteps[f.getParentDirectory().getFullPathName()] = f;
+}
+
+juce::File Library::fileFor (Kind kind, const Item& entry, const juce::File& current) const
+{
+    if (! entry.isPack() || entry.contains (current))
+        return entry.isPack() ? current : entry.file;
+    {
+        const juce::ScopedLock sl (stepLock);
+        if (const auto it = lastSteps.find (entry.file.getParentDirectory().getFullPathName());
+            it != lastSteps.end() && entry.steps.contains (it->second))
+            return it->second;
+    }
+    for (const auto& path : getRecent (kind))
+        if (entry.steps.contains (juce::File (path)))
+            return juce::File (path);
+    return entry.file;
+}
+
 Library::Pack Library::findPack (const juce::File& capture)
 {
     Pack pack;
@@ -173,10 +245,7 @@ Library::Pack Library::findPack (const juce::File& capture)
         if (packOrder (entry.getFile().getFileNameWithoutExtension()) >= 0)
             pack.files.add (entry.getFile());
 
-    std::sort (pack.files.begin(), pack.files.end(), [] (const juce::File& a, const juce::File& b) {
-        const int oa = packOrder (a.getFileNameWithoutExtension()), ob = packOrder (b.getFileNameWithoutExtension());
-        return oa != ob ? oa < ob : a.getFileName().compareNatural (b.getFileName()) < 0;
-    });
+    sortPack (pack.files);
     pack.index = pack.files.indexOf (capture);
     if (! pack.isPack())
         return {};
@@ -244,6 +313,8 @@ void Library::rescan (Kind kind)
         const int c = a.folder.compareNatural (b.folder);
         return c != 0 ? c < 0 : a.name.compareNatural (b.name) < 0;
     });
+    if (kind == Kind::amp)
+        ampEntries = mergePacks (amps);
     sendChangeMessage();
 }
 
@@ -277,18 +348,14 @@ void Library::markUsed (Kind kind, const juce::File& f)
 
 juce::File Library::step (Kind kind, const juce::File& current, int delta) const
 {
-    const auto& items = getItems (kind);
-    if (items.isEmpty())
+    const auto& entries = getEntries (kind);
+    if (entries.isEmpty())
         return {};
 
-    int index = -1;
-    for (int i = 0; i < items.size(); ++i)
-        if (items.getReference (i).file == current)
-            index = i;
-
+    const int index = entryIndex (kind, current);
     if (index < 0)
-        return items.getReference (delta >= 0 ? 0 : items.size() - 1).file;
-    return items.getReference ((index + delta + items.size()) % items.size()).file;
+        return fileFor (kind, entries.getReference (delta >= 0 ? 0 : entries.size() - 1), current);
+    return fileFor (kind, entries.getReference ((index + delta + entries.size()) % entries.size()), current);
 }
 
 } // namespace ampstack

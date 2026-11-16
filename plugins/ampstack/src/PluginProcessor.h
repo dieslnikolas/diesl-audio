@@ -17,6 +17,21 @@
 namespace ampstack
 {
 
+// What the Cab page shows about an IR: its length, rate and frequency response.
+struct ImpulseInfo
+{
+    double sampleRate = 0.0;
+    int length = 0, channels = 0;
+    // Magnitude in dB (0 dB = the loudest point, floor -60) at responsePoints log-spaced frequencies from
+    // 20 Hz to 20 kHz, smoothed over a sixth of an octave. Empty when the file could not be read.
+    std::vector<float> responseDb;
+    static constexpr int responsePoints = 160;
+    static float frequencyAt (int point) { return 20.0f * std::pow (1000.0f, (float) point / (float) (responsePoints - 1)); }
+    double lengthMs() const { return sampleRate > 0.0 ? 1000.0 * length / sampleRate : 0.0; }
+    // Reads the file (first channel) and measures it. Not for the audio thread.
+    static ImpulseInfo analyse (const juce::File& file);
+};
+
 class AmpStackProcessor : public juce::AudioProcessor,
                           private juce::Timer,
                           private juce::AudioProcessorValueTreeState::Listener,
@@ -120,8 +135,23 @@ public:
     // Steps preloaded and waiting (for tests).
     int getPreloadedCount() const;
 
+    // What the playing amp capture says about itself, for the Amp page.
+    struct CaptureInfo
+    {
+        bool loaded = false;
+        double trainedRate = 0.0, runRate = 0.0;
+        double loudnessDb = std::numeric_limits<double>::quiet_NaN();  // NaN: not in the file
+        double inputLevelDbu = std::numeric_limits<double>::quiet_NaN(); // dBu at 0 dBFS, NaN: not calibrated
+        float normalisationDb = 0.0f; // what Normalise level applies
+    };
+    CaptureInfo getAmpInfo() const;
+    // The loaded IR's length, rate and response (filled on the loader thread shortly after loadImpulse).
+    ImpulseInfo getImpulseInfo() const;
+
     // --- Metering ------------------------------------------------------------------------------
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
+    // Peak going into the amp capture (after Input), for the Amp page's level meter.
+    std::atomic<float> ampInputPeak { 0.0f };
     float getLimiterReduction() const { return limiter.reduction.load(); }
     float getDoubleDelayMs (int voice) const { return doubler.liveDelayMs[voice].load(); }
     double getCpuLoad() { return loadMeasurer.getLoadAsProportion(); }
@@ -233,6 +263,7 @@ private:
 
     mutable juce::CriticalSection statusLock;
     FileStatus impulseStatus;
+    ImpulseInfo impulseInfo; // guarded by statusLock
     // Library references ("@Amps/...|keyword") the current files came from, empty for files picked by hand.
     juce::CriticalSection refLock;
     juce::String modelRef, pedalRef, impulseRef;

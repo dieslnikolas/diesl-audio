@@ -101,6 +101,16 @@ juce::File LibraryPanel::currentFile() const
     return processor.getStatus (kind).file;
 }
 
+bool LibraryPanel::isFavourite (const Library::Item& item) const
+{
+    if (library.isFavourite (item.file))
+        return true;
+    for (const auto& step : item.steps)
+        if (library.isFavourite (step))
+            return true;
+    return false;
+}
+
 void LibraryPanel::updateFolders()
 {
     juce::StringArray folders;
@@ -124,7 +134,9 @@ void LibraryPanel::refilter()
 
     const auto words = juce::StringArray::fromTokens (search.getText().toLowerCase(), true);
     auto matches = [&words] (const Library::Item& item) {
-        const auto hay = (item.name + " " + item.folder).toLowerCase();
+        auto hay = (item.name + " " + item.folder).toLowerCase();
+        for (const auto& step : item.steps) // a pack is found by the name of any of its steps
+            hay << " " << step.getFileNameWithoutExtension().toLowerCase();
         for (const auto& w : words)
             if (! hay.contains (w))
                 return false;
@@ -135,18 +147,24 @@ void LibraryPanel::refilter()
     if (filter == Filter::recent)
     {
         // Recent keeps its own order (most recent first) and may list files outside watched folders.
+        // A pack shows once, where its most recent step is.
         for (const auto& path : library.getRecent (kind))
         {
             const juce::File f (path);
-            Library::Item item { f, f.getFileNameWithoutExtension(), f.getParentDirectory().getFileName() };
-            if (f.existsAsFile() && matches (item))
+            const int entry = library.entryIndex (kind, f);
+            const auto item = entry >= 0 ? library.getEntries (kind)[entry]
+                                         : Library::Item { f, f.getFileNameWithoutExtension(), f.getParentDirectory().getFileName() };
+            bool listed = false;
+            for (const auto& v : visible)
+                listed = listed || v.file == item.file;
+            if (! listed && f.existsAsFile() && matches (item))
                 visible.add (item);
         }
     }
     else
     {
-        for (const auto& item : library.getItems (kind))
-            if ((filter == Filter::all || library.isFavourite (item.file)) && matches (item)
+        for (const auto& item : library.getEntries (kind))
+            if ((filter == Filter::all || isFavourite (item)) && matches (item)
                 && (folderBox.getSelectedId() <= 1 || item.folder == folderBox.getText()))
                 visible.add (item);
     }
@@ -167,7 +185,7 @@ void LibraryPanel::syncSelection()
     const auto current = currentFile();
     for (int i = 0; i < visible.size(); ++i)
     {
-        if (visible.getReference (i).file == current)
+        if (visible.getReference (i).contains (current))
         {
             list.selectRow (i, false, true);
             return;
@@ -184,18 +202,19 @@ juce::File LibraryPanel::neighbour (Library::Kind k, const juce::File& current, 
         return library.step (k, current, delta);
     int index = -1;
     for (int i = 0; i < visible.size(); ++i)
-        if (visible.getReference (i).file == current)
+        if (visible.getReference (i).contains (current))
             index = i;
     if (index < 0)
-        return visible.getReference (delta > 0 ? 0 : visible.size() - 1).file;
-    return visible.getReference ((index + delta + visible.size()) % visible.size()).file;
+        return library.fileFor (k, visible.getReference (delta > 0 ? 0 : visible.size() - 1), current);
+    return library.fileFor (k, visible.getReference ((index + delta + visible.size()) % visible.size()), current);
 }
 
 void LibraryPanel::load (int row)
 {
     if (! juce::isPositiveAndBelow (row, visible.size()))
         return;
-    const auto file = visible.getReference (row).file;
+    // A pack loads the step played last in it (or its first); it is already playing when it holds the current file.
+    const auto file = library.fileFor (kind, visible.getReference (row), currentFile());
     if (file == currentFile())
         return;
     library.markUsed (kind, file);
@@ -215,8 +234,16 @@ void LibraryPanel::listBoxItemClicked (int row, const juce::MouseEvent& e)
         return;
     if (e.x < starWidth)
     {
-        const auto file = visible.getReference (row).file;
-        library.setFavourite (file, ! library.isFavourite (file));
+        // A pack's star: off clears every step, on marks the step that plays (or the first).
+        const auto& item = visible.getReference (row);
+        if (isFavourite (item))
+        {
+            library.setFavourite (item.file, false);
+            for (const auto& step : item.steps)
+                library.setFavourite (step, false);
+        }
+        else
+            library.setFavourite (item.contains (currentFile()) ? currentFile() : item.file, true);
         return;
     }
     load (row);
@@ -224,9 +251,13 @@ void LibraryPanel::listBoxItemClicked (int row, const juce::MouseEvent& e)
 
 juce::String LibraryPanel::getTooltipForRow (int row)
 {
-    return juce::isPositiveAndBelow (row, visible.size())
-               ? "Click to load (arrows: next / previous), star = favourite\n" + visible.getReference (row).file.getFullPathName()
-               : juce::String();
+    if (! juce::isPositiveAndBelow (row, visible.size()))
+        return {};
+    const auto& item = visible.getReference (row);
+    if (item.isPack())
+        return "A pack of " + juce::String (item.steps.size()) + " captures of one amp at rising gain: click to load it, "
+               "then turn Gain on the Amp page to switch between them\n" + item.file.getParentDirectory().getFullPathName();
+    return "Click to load (arrows: next / previous), star = favourite\n" + item.file.getFullPathName();
 }
 
 void LibraryPanel::paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected)
@@ -234,8 +265,9 @@ void LibraryPanel::paintListBoxItem (int row, juce::Graphics& g, int width, int 
     if (! juce::isPositiveAndBelow (row, visible.size()))
         return;
     const auto& item = visible.getReference (row);
-    const bool loaded = item.file == currentFile();
-    const bool fav = library.isFavourite (item.file);
+    const auto current = currentFile();
+    const bool loaded = item.contains (current);
+    const bool fav = isFavourite (item);
     auto r = juce::Rectangle<int> (width, height).reduced (4, 2);
 
     if (selected || loaded)
@@ -271,7 +303,12 @@ void LibraryPanel::paintListBoxItem (int row, juce::Graphics& g, int width, int 
     g.drawFittedText (item.name, r.removeFromTop (r.getHeight() / 2 + 2).withTrimmedTop (3), juce::Justification::bottomLeft, 1, 0.8f);
     g.setColour (palette::textDim);
     g.setFont (DieslLookAndFeel::font (12.5f));
-    g.drawFittedText (item.folder, r, juce::Justification::topLeft, 1, 0.8f);
+    // A loaded pack says which step plays; the folder follows.
+    juce::String detail = item.folder;
+    if (item.isPack() && loaded)
+        detail = "Gain " + juce::String (item.steps.indexOf (current) + 1) + " / " + juce::String (item.steps.size()) + "  "
+                 + Library::packStepName (current.getFileNameWithoutExtension()) + "   " + item.folder;
+    g.drawText (detail, r, juce::Justification::topLeft, true);
 }
 
 void LibraryPanel::changeListenerCallback (juce::ChangeBroadcaster* source)
@@ -355,7 +392,10 @@ void LibraryPanel::paint (juce::Graphics& g)
 
     g.setFont (DieslLookAndFeel::font (12.5f));
     const auto footer = foldersButton.getBounds().withLeft (18).withRight (foldersButton.getX() - 8);
-    g.drawText (juce::String (visible.size()) + (visible.size() == 1 ? " file" : " files") + "   arrows: audition", footer,
+    int files = 0;
+    for (const auto& item : visible)
+        files += item.isPack() ? item.steps.size() : 1;
+    g.drawText (juce::String (files) + (files == 1 ? " file" : " files") + "   arrows: audition", footer,
                 juce::Justification::centredLeft);
 }
 

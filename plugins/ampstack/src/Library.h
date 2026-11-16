@@ -3,6 +3,8 @@
 #include <juce_core/juce_core.h>
 #include <juce_data_structures/juce_data_structures.h>
 
+#include <map>
+
 namespace ampstack
 {
 
@@ -19,6 +21,10 @@ public:
         juce::File file;
         juce::String name;   // file name without extension
         juce::String folder; // path relative to the watched root, for grouping and search
+        // A capture pack listed as one entry: its steps in order (empty for a single file); file is the first step.
+        juce::Array<juce::File> steps;
+        bool isPack() const { return steps.size() > 1; }
+        bool contains (const juce::File& f) const { return f == file || steps.contains (f); }
     };
 
     explicit Library (juce::File settingsFile = defaultSettingsFile());
@@ -36,6 +42,17 @@ public:
     // Rescans the watched folders. Cheap enough for a few thousand files.
     void rescan (Kind kind);
     const juce::Array<Item>& getItems (Kind kind) const { return kind == Kind::amp ? amps : (kind == Kind::pedal ? pedals : cabs); }
+    // What the browser lists: the scanned files, with the captures of an amp pack merged into one entry
+    // ("Vox AC30S1 - 10 steps"). Pedals and IRs are listed file by file.
+    const juce::Array<Item>& getEntries (Kind kind) const { return kind == Kind::amp ? ampEntries : getItems (kind); }
+    static juce::Array<Item> mergePacks (const juce::Array<Item>& items);
+    // The entry a file is listed under (its pack's entry for a pack step), -1 when it is not listed.
+    int entryIndex (Kind kind, const juce::File& f) const;
+    // The file that picking an entry loads: current when it belongs to the entry, else the step of that pack
+    // played last (this session, then the recent list), else its first file.
+    juce::File fileFor (Kind kind, const Item& entry, const juce::File& current) const;
+    // Called when a pack step plays, so coming back to the pack returns to it.
+    void rememberStep (const juce::File& f);
 
     bool isFavourite (const juce::File& f) const;
     void setFavourite (const juce::File& f, bool favourite);
@@ -43,7 +60,7 @@ public:
     juce::StringArray getRecent (Kind kind) const;
     void markUsed (Kind kind, const juce::File& f);
 
-    // Neighbour of current in the scanned list (wraps around); used by the prev/next arrows.
+    // Neighbour of current in the entry list (wraps around, a pack counts once); used by the prev/next arrows.
     juce::File step (Kind kind, const juce::File& current, int delta) const;
 
     // Plain on/off preferences from the menu (shared by every instance).
@@ -78,6 +95,8 @@ public:
     static int packOrder (const juce::String& name);
     // A short name for one pack step: "04. Hair Clip - Gain 4, Treble 5" gives "Hair Clip".
     static juce::String packStepName (const juce::String& name);
+    // Sorts pack steps by their order, ties by name.
+    static void sortPack (juce::Array<juce::File>& files);
 
     // Unpacks .zip downloads found in the library folders (next to the zip, once).
     static void unpackZips (const juce::File& folder);
@@ -91,7 +110,9 @@ private:
     void seedDefaults();
 
     std::unique_ptr<juce::PropertiesFile> props;
-    juce::Array<Item> amps, pedals, cabs;
+    juce::Array<Item> amps, pedals, cabs, ampEntries;
+    juce::CriticalSection stepLock;
+    std::map<juce::String, juce::File> lastSteps; // pack folder -> step played last
 };
 
 } // namespace ampstack
