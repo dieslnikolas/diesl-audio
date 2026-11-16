@@ -2,6 +2,14 @@
 
 ## 2026-11-16
 
+- Amp: Gain steps through a capture pack. When the loaded capture sits in a folder of captures whose names
+  carry an order (a leading number like the Vox AC30 10-pack's "01. Pedal Clean - Gain 1 ...", or "Gain N"),
+  the Amp page shows a Gain knob (1 / 10 ... 10 / 10) and Input becomes the fine trim on top. Each step
+  crossfades over 40 ms (no click, tested), only then do two captures run at once, and the steps next to the
+  current one are loaded ahead. The capture strip shows the place in the pack ("Gain 4 / 10 Hair Clip").
+  The step is automatable (Amp Gain Step, appended); presets and projects store the file that plays and the
+  step follows it, a preset that names the pack by reference keeps doing so. Folders without an order (the
+  EVH 5150 III flavours) show no Gain knob.
 - Builds for Windows and macOS: a GitHub Actions workflow builds all four plugins on Linux, Windows (MSVC) and
   macOS (universal arm64 + x86_64) as VST3, LV2, standalone and AU (macOS), runs the tests and pluginval, and
   uploads a zip per OS. Run it by hand or push a `v*` tag (that also drafts a release); see README > Builds.

@@ -49,6 +49,8 @@ namespace ids
     inline constexpr auto ampInput = "amp_input";
     inline constexpr auto ampOutput = "amp_output";
     inline constexpr auto ampNormalise = "amp_normalise";
+    // Gain step through a capture pack (Library::Pack), 1-based; ignored when the capture is not in a pack.
+    inline constexpr auto ampStep = "amp_step";
 
     inline constexpr auto cabOn = "cab_on";
     inline constexpr auto cabLevel = "cab_level";
@@ -99,6 +101,9 @@ namespace ids
 // The bass voice is a mode of Pitch (pitch_mode 3); its bass_* parameters stay so old presets keep their values.
 enum class Module { gate, comp, pitch, pedal, amp, cab, eq, doubler, delay, reverb };
 inline constexpr int numModules = 10;
+
+// Most captures a pack can step through with the amp's Gain.
+inline constexpr int maxPackSteps = 32;
 
 // Tempo-synced delay divisions, in quarter notes.
 // New entries go at the end: presets store the index.

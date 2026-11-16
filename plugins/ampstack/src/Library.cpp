@@ -130,6 +130,59 @@ juce::File Library::resolve (const juce::String& reference, bool strict)
     return matches.getFirst();
 }
 
+int Library::packOrder (const juce::String& name)
+{
+    const auto n = name.trim();
+    int digits = 0;
+    while (digits < n.length() && juce::CharacterFunctions::isDigit (n[digits]))
+        ++digits;
+    // "01. Clean", "3 - Crunch", "10_Lead"; a bare number or a long one ("2203 Lead") is not an order.
+    if (digits > 0 && digits <= 3 && digits < n.length() && juce::String (". -_)").containsChar (n[digits]))
+        return n.substring (0, digits).getIntValue();
+
+    const auto lower = n.toLowerCase();
+    for (int at = lower.indexOf ("gain"); at >= 0; at = lower.indexOf (at + 4, "gain"))
+    {
+        auto rest = lower.substring (at + 4).trimCharactersAtStart (" _-");
+        if (rest.isNotEmpty() && juce::CharacterFunctions::isDigit (rest[0]))
+            return rest.getIntValue();
+    }
+    return -1;
+}
+
+juce::String Library::packStepName (const juce::String& name)
+{
+    auto n = name.trim();
+    int digits = 0;
+    while (digits < n.length() && juce::CharacterFunctions::isDigit (n[digits]))
+        ++digits;
+    if (digits > 0 && digits <= 3)
+        n = n.substring (digits).trimCharactersAtStart (". -_)");
+    if (n.contains (" - "))
+        n = n.upToFirstOccurrenceOf (" - ", false, false);
+    return n.isEmpty() ? name : n.trim();
+}
+
+Library::Pack Library::findPack (const juce::File& capture)
+{
+    Pack pack;
+    if (packOrder (capture.getFileNameWithoutExtension()) < 0)
+        return pack;
+
+    for (const auto& entry : juce::RangedDirectoryIterator (capture.getParentDirectory(), false, extensionsFor (Kind::amp), juce::File::findFiles))
+        if (packOrder (entry.getFile().getFileNameWithoutExtension()) >= 0)
+            pack.files.add (entry.getFile());
+
+    std::sort (pack.files.begin(), pack.files.end(), [] (const juce::File& a, const juce::File& b) {
+        const int oa = packOrder (a.getFileNameWithoutExtension()), ob = packOrder (b.getFileNameWithoutExtension());
+        return oa != ob ? oa < ob : a.getFileName().compareNatural (b.getFileName()) < 0;
+    });
+    pack.index = pack.files.indexOf (capture);
+    if (! pack.isPack())
+        return {};
+    return pack;
+}
+
 void Library::unpackZips (const juce::File& folder)
 {
     for (const auto& entry : juce::RangedDirectoryIterator (folder, true, "*.zip", juce::File::findFiles))

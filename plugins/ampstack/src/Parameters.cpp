@@ -94,6 +94,7 @@ juce::String parameterHelp (const juce::String& id)
         { ids::pedalOutput, "Volume coming out of the pedal, like the level knob on a real pedal." },
         { ids::ampInput, "Gain into the amp capture. Up for more crunch and distortion, down for cleaner." },
         { ids::ampOutput, "Volume of the amp. Adjust after changing the gain." },
+        { ids::ampStep, "Steps through the captures of this pack, from the cleanest to the most gain. Input stays as the fine trim on top." },
         { ids::cabLevel, "Volume after the cabinet IR." },
         { ids::dblMix, "How loud the doubled copies are. 100 % sounds like two guitarists left and right." },
         { ids::dblWidth, "How far apart the copies are spread left and right." },
@@ -192,6 +193,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     addFloat (layout, ids::bassTone, "Bass Tone", skewed (120.0f, 1500.0f, 400.0f), 400.0f, formatHz);
     addFloat (layout, ids::bassDrive, "Bass Drive", Range (0.0f, 1.0f), 0.3f, formatPercent);
     addFloat (layout, ids::guitarLevel, "Guitar Level", Range (-60.0f, 6.0f, 0.1f), 0.0f, formatDb);
+
+    // New parameters go at the end, so hosts keep their automation indices.
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { ids::ampStep, 1 }, "Amp Gain Step", 1, maxPackSteps, 1));
 
     return layout;
 }

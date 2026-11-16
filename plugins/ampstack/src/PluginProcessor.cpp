@@ -88,12 +88,15 @@ AmpStackProcessor::AmpStackProcessor()
     programNames.insert (0, noPresetName);
     tunerMute = library->getSetting ("tuner_mute", true);
     presetSnapshot = snapshotValues();
+    apvts.addParameterListener (ids::ampStep, this);
     startTimerHz (5);
 }
 
 AmpStackProcessor::~AmpStackProcessor()
 {
     stopTimer();
+    apvts.removeParameterListener (ids::ampStep, this);
+    cancelPendingUpdate();
     loader.removeAllJobs (true, 10000);
 }
 
@@ -125,9 +128,13 @@ void AmpStackProcessor::prepareToPlay (double sr, int samplesPerBlock)
             std::string error;
             auto fresh = NamAmp::load (status.file.getFullPathName().toStdString(), sampleRate, maxBlock, error, ! lowLatency.load());
             const bool ok = fresh != nullptr;
+            std::unique_ptr<NamAmp> fading; // status.file is the newest; a crossfade towards it is dropped
             {
                 const juce::SpinLock::ScopedLockType lock (s.lock);
                 std::swap (s.model, fresh);
+                std::swap (s.incoming, fading);
+                s.hasIncoming = false;
+                s.fadeDone = false;
             }
             if (! ok)
                 setNamStatus (slot, { status.file, LoadState::failed, error });
@@ -155,11 +162,13 @@ void AmpStackProcessor::prepareDsp()
     reverb.prepare (sampleRate);
     limiter.prepare (sampleRate);
 
-    for (auto* buf : { &octDownBuf, &octUpBuf, &subBuf, &bassBuf, &rightBuf })
+    for (auto* buf : { &octDownBuf, &octUpBuf, &subBuf, &bassBuf, &rightBuf, &fadeBuf })
         buf->assign ((size_t) maxBlock, 0.0f);
+    fadeSamples = std::max (1, juce::roundToInt (sampleRate * ampFadeSeconds));
 
-    for (auto* g : { &inGain, &outGain, &pedalIn, &pedalOut, &ampIn, &ampOut, &cabGain, &guitarGain, &bassGain })
+    for (auto* g : { &inGain, &outGain, &pedalIn, &pedalOut, &ampIn, &ampOut, &ampNorm, &cabGain, &guitarGain, &bassGain })
         g->reset (sampleRate, 0.03);
+    ampNorm.setCurrentAndTargetValue (1.0f);
     inGain.setCurrentAndTargetValue (dbToGain (val (p->inGain)));
     outGain.setCurrentAndTargetValue (dbToGain (val (p->outGain)));
     pedalIn.setCurrentAndTargetValue (dbToGain (val (p->pedalInput)));
@@ -194,12 +203,13 @@ juce::StringArray AmpStackProcessor::describeLatency() const
     {
         auto& s = const_cast<NamSlot&> (slots[(size_t) slot]);
         const juce::SpinLock::ScopedLockType lock (s.lock);
-        if (s.model == nullptr)
+        const auto* model = playingModel (s);
+        if (model == nullptr)
             continue;
-        const auto trained = juce::String (s.model->getTrainedSampleRate() / 1000.0, 1) + " kHz";
-        if (s.model->getLatency() > 0)
-            lines.add (juce::String (names[slot]) + ": resampled from " + trained + ", " + ms (s.model->getLatency()));
-        else if (std::abs (s.model->getModelSampleRate() - s.model->getTrainedSampleRate()) > 0.5)
+        const auto trained = juce::String (model->getTrainedSampleRate() / 1000.0, 1) + " kHz";
+        if (model->getLatency() > 0)
+            lines.add (juce::String (names[slot]) + ": resampled from " + trained + ", " + ms (model->getLatency()));
+        else if (std::abs (model->getModelSampleRate() - model->getTrainedSampleRate()) > 0.5)
             lines.add (juce::String (names[slot]) + ": trained at " + trained + ", runs at the host rate (tone shifts a little)");
     }
     if (on (p->pitchOn) && juce::roundToInt (val (p->pitchMode)) == 1)
@@ -214,8 +224,8 @@ int AmpStackProcessor::computeLatency() const
     for (auto& s : const_cast<std::array<NamSlot, 2>&> (slots))
     {
         const juce::SpinLock::ScopedLockType lock (s.lock);
-        if (s.model != nullptr)
-            latency += s.model->getLatency();
+        if (const auto* model = playingModel (s))
+            latency += model->getLatency();
     }
     return latency;
 }
@@ -355,20 +365,7 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
         }
     }
 
-    if (on (p->ampOn))
-    {
-        auto& slot = slots[ampSlot];
-        const juce::SpinLock::ScopedTryLockType lock (slot.lock);
-        if (lock.isLocked() && slot.model != nullptr)
-        {
-            ampIn.setTargetValue (dbToGain (val (p->ampInput)));
-            applyGain (x, n, ampIn);
-            slot.model->process (x, n);
-            const float norm = on (p->ampNormalise) ? slot.model->getNormalisationGain() : 1.0f;
-            ampOut.setTargetValue (dbToGain (val (p->ampOutput)) * norm);
-            applyGain (x, n, ampOut);
-        }
-    }
+    processAmp (x, n);
 
     if (const bool isOn = on (p->cabOn) && impulseLoaded.load(); isOn)
     {
@@ -502,6 +499,61 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
     storeMax (outputPeak, std::max (peakOf (left, n), numOut > 1 ? peakOf (right, n) : 0.0f));
 }
 
+void AmpStackProcessor::processAmp (float* x, int n)
+{
+    auto& slot = slots[ampSlot];
+    if (! on (p->ampOn))
+    {
+        // Nothing to fade while the amp is off: the next block it plays comes from the new model.
+        if (slot.hasIncoming.load())
+            slot.fadeDone = true;
+        return;
+    }
+
+    const juce::SpinLock::ScopedTryLockType lock (slot.lock);
+    if (! lock.isLocked() || slot.model == nullptr)
+        return;
+
+    ampPlayedAt = juce::Time::getMillisecondCounter();
+    ampIn.setTargetValue (dbToGain (val (p->ampInput)));
+    applyGain (x, n, ampIn);
+
+    const bool normalise = on (p->ampNormalise);
+    auto normOf = [normalise] (const NamAmp& m) { return normalise ? m.getNormalisationGain() : 1.0f; };
+    if (slot.incoming != nullptr && ! slot.fadeDone.load())
+    {
+        // A new step: both captures run on the same input while the old one fades out (raised cosine), each
+        // with its own normalisation, so neither the tone nor the level jumps.
+        std::copy (x, x + n, fadeBuf.begin());
+        slot.model->process (x, n);
+        slot.incoming->process (fadeBuf.data(), n);
+        ampNorm.setTargetValue (normOf (*slot.model));
+        const float newNorm = normOf (*slot.incoming);
+        for (int i = 0; i < n; ++i)
+        {
+            const float t = std::min (1.0f, (float) (slot.fadePos + i) / (float) fadeSamples);
+            const float g = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::pi * t);
+            x[i] = (1.0f - g) * x[i] * ampNorm.getNextValue() + g * fadeBuf[(size_t) i] * newNorm;
+        }
+        slot.fadePos += n;
+        if (slot.fadePos >= fadeSamples)
+        {
+            slot.fadeDone = true;
+            ampNorm.setCurrentAndTargetValue (newNorm);
+        }
+    }
+    else
+    {
+        auto* model = playingModel (slot);
+        model->process (x, n);
+        ampNorm.setTargetValue (normOf (*model));
+        applyGain (x, n, ampNorm);
+    }
+
+    ampOut.setTargetValue (dbToGain (val (p->ampOutput)));
+    applyGain (x, n, ampOut);
+}
+
 EffectModule* AmpStackProcessor::getEffectModule (Module m)
 {
     switch (m)
@@ -521,6 +573,11 @@ size_t AmpStackProcessor::getMemoryEstimate() const
     for (int slot = 0; slot < (int) slots.size(); ++slot)
         if (const auto f = getNamStatus (slot).file; f.existsAsFile())
             bytes += (size_t) f.getSize() / 3;
+    {
+        const juce::ScopedLock sl (preloadLock);
+        for (const auto& step : preloaded)
+            bytes += (size_t) step.file.getSize() / 3;
+    }
     if (const auto f = getImpulseStatus().file; f.existsAsFile())
         bytes += (size_t) f.getSize() / 3 * 4 * 4;
     const double rate = sampleRate > 0.0 ? sampleRate : 48000.0;
@@ -565,12 +622,35 @@ void AmpStackProcessor::clearNam (int slot)
 {
     auto& s = slots[(size_t) slot];
     ++s.generation;
-    std::unique_ptr<NamAmp> old;
+    std::unique_ptr<NamAmp> old, fading;
     {
         const juce::SpinLock::ScopedLockType lock (s.lock);
         std::swap (s.model, old);
+        std::swap (s.incoming, fading);
+        s.hasIncoming = false;
+        s.fadeDone = false;
+    }
+    if (slot == ampSlot)
+    {
+        const juce::ScopedLock sl (packLock);
+        ampPack = {};
     }
     setNamStatus (slot, {});
+}
+
+void AmpStackProcessor::finishCrossfade (NamSlot& s, bool force)
+{
+    std::unique_ptr<NamAmp> old;
+    {
+        const juce::SpinLock::ScopedLockType lock (s.lock);
+        if (s.incoming == nullptr || (! force && ! s.fadeDone.load()))
+            return;
+        old = std::move (s.model);
+        s.model = std::move (s.incoming);
+        s.hasIncoming = false;
+        s.fadeDone = false;
+    }
+    // old is freed here, outside the lock and off the audio thread.
 }
 
 void AmpStackProcessor::loadNam (int slot, const juce::File& file)
@@ -582,11 +662,27 @@ void AmpStackProcessor::loadNam (int slot, const juce::File& file)
     const double rate = sampleRate > 0.0 ? sampleRate : 48000.0;
     const int block = maxBlock > 0 ? maxBlock : 1024;
 
+    // A capture in a pack keeps the steps next to it loaded ahead, so turning Gain only has to crossfade.
+    juce::Array<juce::File> neighbours;
+    if (slot == ampSlot)
+    {
+        syncAmpStep (file);
+        const auto pack = getAmpPack();
+        for (int d : { 1, -1 })
+            if (pack.isPack() && juce::isPositiveAndBelow (pack.index + d, pack.files.size()))
+                neighbours.add (pack.files[pack.index + d]);
+    }
+
     const bool resample = ! lowLatency.load();
-    loader.addJob ([this, slot, file, generation, rate, block, resample] {
+    loader.addJob ([this, slot, file, generation, rate, block, resample, neighbours] {
         auto& s = slots[(size_t) slot];
+        if (generation != s.generation.load())
+            return; // superseded before it started (a Gain knob turned through several steps)
+
         std::string error;
-        auto fresh = NamAmp::load (file.getFullPathName().toStdString(), rate, block, error, resample);
+        auto fresh = slot == ampSlot ? takePreloaded (file, rate, block, resample) : nullptr;
+        if (fresh == nullptr)
+            fresh = NamAmp::load (file.getFullPathName().toStdString(), rate, block, error, resample);
         if (generation != s.generation.load())
             return; // a newer request superseded this one
 
@@ -596,13 +692,186 @@ void AmpStackProcessor::loadNam (int slot, const juce::File& file)
             return;
         }
 
+        if (slot == ampSlot)
+        {
+            // One crossfade at a time: the audio thread ends a running one within ampFadeSeconds. When the amp
+            // has not played lately (no audio, transport stopped in some hosts), the switch happens without one.
+            auto playing = [this] { return juce::Time::getMillisecondCounter() - ampPlayedAt.load() < 250; };
+            for (int waited = 0; waited < 300 && playing() && s.hasIncoming.load() && ! s.fadeDone.load(); waited += 2)
+            {
+                juce::Thread::sleep (2);
+                if (generation != s.generation.load())
+                    return;
+            }
+            finishCrossfade (s, true);
+            const juce::SpinLock::ScopedLockType lock (s.lock);
+            if (s.model == nullptr || ! playing())
+                std::swap (s.model, fresh);
+            else
+            {
+                s.incoming = std::move (fresh);
+                s.fadePos = 0;
+                s.fadeDone = false;
+                s.hasIncoming = true;
+            }
+        }
+        else
         {
             const juce::SpinLock::ScopedLockType lock (s.lock);
             std::swap (s.model, fresh);
         }
         setNamStatus (slot, { file, LoadState::ready, {} });
-        // fresh now holds the previous model and is freed here, off the audio thread.
+        // fresh now holds the previous pedal model (if any) and is freed here, off the audio thread.
+
+        if (slot == ampSlot)
+            preloadSteps (neighbours, rate, block, resample, generation);
     });
+}
+
+std::unique_ptr<NamAmp> AmpStackProcessor::takePreloaded (const juce::File& file, double rate, int block, bool resample)
+{
+    const juce::ScopedLock sl (preloadLock);
+    for (auto it = preloaded.begin(); it != preloaded.end(); ++it)
+        if (it->file == file && it->rate == rate && it->block == block && it->resample == resample)
+        {
+            auto model = std::move (it->model);
+            preloaded.erase (it);
+            return model;
+        }
+    return nullptr;
+}
+
+void AmpStackProcessor::preloadSteps (const juce::Array<juce::File>& files, double rate, int block, bool resample, int generation)
+{
+    // Keep only the steps next to the current one (at most two), load the missing ones on this thread.
+    std::vector<Preloaded> dropped;
+    {
+        const juce::ScopedLock sl (preloadLock);
+        for (auto it = preloaded.begin(); it != preloaded.end();)
+        {
+            const bool keep = files.contains (it->file) && it->rate == rate && it->block == block && it->resample == resample;
+            if (keep)
+                ++it;
+            else
+            {
+                dropped.push_back (std::move (*it));
+                it = preloaded.erase (it);
+            }
+        }
+    }
+    dropped.clear();
+
+    for (const auto& f : files)
+    {
+        if (generation != slots[ampSlot].generation.load())
+            return; // a new step is waiting for the loader
+        {
+            const juce::ScopedLock sl (preloadLock);
+            if (std::any_of (preloaded.begin(), preloaded.end(), [&f] (const Preloaded& p) { return p.file == f; }))
+                continue;
+        }
+        std::string error;
+        if (auto model = NamAmp::load (f.getFullPathName().toStdString(), rate, block, error, resample))
+        {
+            const juce::ScopedLock sl (preloadLock);
+            preloaded.push_back ({ f, rate, block, resample, std::move (model) });
+        }
+    }
+}
+
+int AmpStackProcessor::getPreloadedCount() const
+{
+    const juce::ScopedLock sl (preloadLock);
+    return (int) preloaded.size();
+}
+
+Library::Pack AmpStackProcessor::getAmpPack() const
+{
+    const juce::ScopedLock sl (packLock);
+    return ampPack;
+}
+
+juce::File AmpStackProcessor::getPlayingModelFile() const
+{
+    auto& s = const_cast<NamSlot&> (slots[ampSlot]);
+    const juce::SpinLock::ScopedLockType lock (s.lock);
+    const auto* model = playingModel (s);
+    return model != nullptr ? juce::File (model->getPath()) : juce::File();
+}
+
+bool AmpStackProcessor::isAmpCrossfading() const
+{
+    return slots[ampSlot].hasIncoming.load() && ! slots[ampSlot].fadeDone.load();
+}
+
+void AmpStackProcessor::syncAmpStep (const juce::File& file)
+{
+    Library::Pack pack;
+    {
+        const juce::ScopedLock sl (packLock);
+        if (ampPack.files.contains (file))
+        {
+            pack = ampPack;
+            pack.index = pack.files.indexOf (file);
+        }
+    }
+    if (pack.index < 0)
+        pack = Library::findPack (file);
+    if (pack.files.size() > maxPackSteps)
+    {
+        pack.files.removeRange (maxPackSteps, pack.files.size());
+        if (pack.index >= maxPackSteps)
+            pack = {};
+    }
+    {
+        const juce::ScopedLock sl (packLock);
+        ampPack = pack;
+    }
+
+    // The file wins: the step parameter follows whatever capture is loaded (by hand, a preset, a project).
+    if (pack.isPack())
+    {
+        auto* param = apvts.getParameter (ids::ampStep);
+        const float value = param->convertTo0to1 ((float) (pack.index + 1));
+        if (param->getValue() != value)
+        {
+            syncingStep = true;
+            param->setValueNotifyingHost (value);
+            syncingStep = false;
+        }
+    }
+}
+
+void AmpStackProcessor::parameterChanged (const juce::String&, float)
+{
+    if (syncingStep.load() || applyingState.load())
+        return;
+    // Host automation may arrive on the audio thread; loading starts from the message thread.
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        applyAmpStep();
+    else
+        triggerAsyncUpdate();
+}
+
+void AmpStackProcessor::applyAmpStep()
+{
+    if (applyingState.load())
+        return;
+    const auto pack = getAmpPack();
+    if (! pack.isPack())
+        return;
+    const int step = juce::jlimit (1, pack.files.size(), juce::roundToInt (val (apvts.getRawParameterValue (ids::ampStep))));
+    const auto file = pack.files[step - 1];
+    if (file == getModelStatus().file)
+        return;
+
+    {
+        // A preset that named the pack by reference keeps doing so, now pointing at this step.
+        const juce::ScopedLock sl (refLock);
+        if (Library::isReference (modelRef))
+            modelRef = modelRef.upToFirstOccurrenceOf ("|", false, false) + "|" + file.getFileNameWithoutExtension();
+    }
+    loadModel (file);
 }
 
 bool AmpStackProcessor::waitForModel (int timeoutMs)
@@ -673,6 +942,9 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
     if (! xml.hasTagName (apvts.state.getType()))
         return;
 
+    // The step parameter does not pick a capture while a state comes in: the model file does, and the step
+    // follows it at the end.
+    applyingState = true;
     auto tree = juce::ValueTree::fromXml (xml);
     for (auto attr : { "model", "pedal", "impulse", "preset", "module" })
         tree.removeProperty (attr, nullptr);
@@ -772,6 +1044,9 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
     else if (! fromPreset && xml.hasAttribute ("impulse"))
         clearImpulse();
 
+    if (const auto file = getModelStatus().file; file != juce::File())
+        syncAmpStep (file);
+    applyingState = false;
     markPresetClean();
 }
 
@@ -807,7 +1082,10 @@ juce::String AmpStackProcessor::describeUnsavedChanges() const
         if (now[(size_t) i] == presetSnapshot[(size_t) i])
             continue;
         juce::String block = "Levels";
-        if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*> (params[i]))
+        auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*> (params[i]);
+        if (withId != nullptr && withId->paramID == ids::ampStep)
+            continue; // a Gain step is a new capture file, counted below
+        if (withId != nullptr)
             for (auto [prefix, name] : prefixes)
                 if (withId->paramID.startsWith (prefix))
                     block = name;
@@ -862,6 +1140,8 @@ std::vector<float> AmpStackProcessor::snapshotValues() const
 
 void AmpStackProcessor::timerCallback()
 {
+    finishCrossfade (slots[ampSlot], false);
+
     // Latency changes (pitch shift on/off, a resampled model) are reported from the message thread.
     if (sampleRate > 0.0)
         if (const int latency = computeLatency(); latency != getLatencySamples())
