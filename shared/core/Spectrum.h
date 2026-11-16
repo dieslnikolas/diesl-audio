@@ -5,7 +5,7 @@
 #include <array>
 #include <cmath>
 
-namespace ampstack
+namespace diesl
 {
 
 // Spectrum for display: log-spaced points from 20 Hz to 20 kHz. Uses a Blackman-Harris window (side lobes
@@ -49,4 +49,4 @@ private:
     std::array<float, size * 2> data {};
 };
 
-} // namespace ampstack
+} // namespace diesl

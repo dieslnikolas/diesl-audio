@@ -2,9 +2,9 @@
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
+#include "shared/plugin/ModuleProcessor.h"
 #include "SoundKit.h"
-#include "dsp/Spectrum.h"
-#include "dsp/Filters.h"
+#include "shared/core/Spectrum.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -426,12 +426,12 @@ TEST ("eq: delta plays only what the EQ removes, compare bypasses it")
 
     auto low = [&] { return rms (run (p, 512, 24000, 0.2f, 60.0).getReadPointer (0, 12000), 12000); };
     const float eqOnly = low();
-    p.eqDelta = true;
+    p.getEq().delta = true;
     const float delta = low();
-    p.eqDelta = false;
-    p.eqCompare = true;
+    p.getEq().delta = false;
+    p.getEq().compare = true;
     const float bypassed = low();
-    p.eqCompare = false;
+    p.getEq().compare = false;
     INFO ("60 Hz: EQ " << db (eqOnly) << " dB, delta " << db (delta) << " dB, compare " << db (bypassed) << " dB");
     CHECK_LT (db (eqOnly), db (0.2f / std::sqrt (2.0f)) - 20.0);    // the cut works
     CHECK_NEAR (db (delta), db (0.2f / std::sqrt (2.0f)), 1.0);      // delta = what was cut = nearly all of it
@@ -572,8 +572,8 @@ TEST ("eq: the after-EQ spectrum shows a high cut")
         set (p, id, 0.0f);
     set (p, ids::eqOn, 1.0f);
     set (p, ids::eqHighCut, 2000.0f);
-    p.eqTapIn.active = true;
-    p.eqTapOut.active = true;
+    p.getEq().tapIn.active = true;
+    p.getEq().tapOut.active = true;
 
     // Pink-ish noise: a guitar-like spectrum, strong lows.
     juce::Random rng (9);
@@ -596,9 +596,9 @@ TEST ("eq: the after-EQ spectrum shows a high cut")
     SpectrumAnalyser<points> analyser;
     std::vector<float> samples (SpectrumAnalyser<points>::size);
     std::array<float, points> before {}, after {};
-    p.eqTapIn.read (samples.data(), (int) samples.size());
+    p.getEq().tapIn.read (samples.data(), (int) samples.size());
     analyser.analyse (samples.data(), sr, before);
-    p.eqTapOut.read (samples.data(), (int) samples.size());
+    p.getEq().tapOut.read (samples.data(), (int) samples.size());
     analyser.analyse (samples.data(), sr, after);
 
     auto at = [&] (const std::array<float, points>& v, double f) {
@@ -803,4 +803,89 @@ TEST ("vst3: the built plugin loads a capture and processes it")
     INFO ("max difference from dry input: " << maxDiff);
     CHECK_GT (maxDiff, 0.01);
     plugin->releaseResources();
+}
+
+// Gate, compressor and EQ are shared modules. Their parameters inside AmpStack must be exactly the ones the
+// standalone plugins have, so presets, projects and automation mean the same in both.
+TEST ("modules: AmpStack's gate, comp and EQ parameters are the standalone plugins' own")
+{
+    AmpStackProcessor p;
+    const std::pair<Module, std::function<std::unique_ptr<EffectModule>()>> modules[] {
+        { Module::gate, [] { return std::make_unique<GateModule>(); } },
+        { Module::comp, [] { return std::make_unique<CompModule>(); } },
+        { Module::eq, [] { return std::make_unique<EqModule>(); } },
+    };
+    for (auto& [m, make] : modules)
+    {
+        CHECK (p.getEffectModule (m) != nullptr);
+        diesl::ModuleProcessor standalone (make());
+        const auto& info = standalone.getModule().getInfo();
+        CHECK (juce::String (infoFor (m).name) == info.name);
+        CHECK (juce::String (infoFor (m).enableId) == info.enableId);
+        CHECK (ModulePanel::descriptionFor (m) == info.description);
+
+        int matched = 0;
+        for (auto* sp : standalone.getParameters())
+        {
+            auto* own = dynamic_cast<juce::RangedAudioParameter*> (sp);
+            auto* inStack = dynamic_cast<juce::RangedAudioParameter*> (p.getState().getParameter (own->paramID));
+            CHECK (inStack != nullptr);
+            if (inStack == nullptr)
+                continue;
+            ++matched;
+            CHECK (inStack->getName (64) == own->getName (64));
+            CHECK_NEAR (inStack->getDefaultValue(), own->getDefaultValue(), 1.0e-6);
+            for (float x : { 0.0f, 0.25f, 0.5f, 0.9f, 1.0f })
+            {
+                CHECK_NEAR (inStack->convertFrom0to1 (x), own->convertFrom0to1 (x), 1.0e-5);
+                CHECK (inStack->getText (x, 32) == own->getText (x, 32));
+            }
+            CHECK (parameterHelp (own->paramID).isNotEmpty() || own->paramID == info.enableId);
+        }
+        CHECK (matched == standalone.getParameters().size());
+    }
+}
+
+// The standalone module plugins as built: a host finds them, they load and process.
+TEST ("vst3: the built Diesl Gate / Comp / EQ load and process")
+{
+    for (auto name : { "Diesl Gate", "Diesl Comp", "Diesl EQ" })
+    {
+        const auto bundle = juce::File (DIESL_MODULES_BUILD_DIR).getChildFile (juce::String (name).removeCharacters (" ") + "_artefacts")
+                                .getChildFile (DIESL_BUILD_CONFIG).getChildFile ("VST3").getChildFile (juce::String (name) + ".vst3");
+        INFO (bundle.getFullPathName());
+        CHECK (bundle.exists());
+        if (! bundle.exists())
+            continue;
+
+        juce::AudioPluginFormatManager formats;
+        formats.addFormat (new juce::VST3PluginFormat());
+        juce::OwnedArray<juce::PluginDescription> found;
+        juce::VST3PluginFormat().findAllTypesForFile (found, bundle.getFullPathName());
+        CHECK (found.size() == 1);
+        if (found.isEmpty())
+            continue;
+        CHECK (found[0]->name == name);
+
+        juce::String error;
+        auto plugin = formats.createPluginInstance (*found[0], sr, 512, error);
+        CHECK (plugin != nullptr);
+        if (plugin == nullptr)
+            continue;
+        plugin->prepareToPlay (sr, 512);
+        juce::MidiBuffer midi;
+        juce::AudioBuffer<float> b (2, 512);
+        float peak = 0.0f;
+        for (int block = 0; block < 50; ++block)
+        {
+            for (int i = 0; i < 512; ++i)
+                for (int c = 0; c < 2; ++c)
+                    b.setSample (c, i, 0.3f * (float) std::sin (2.0 * std::numbers::pi * 196.0 * (block * 512 + i) / sr));
+            plugin->processBlock (b, midi);
+            peak = std::max (peak, b.getMagnitude (0, 0, 512));
+        }
+        CHECK_GT (peak, 0.01);
+        CHECK_LT (peak, 4.0);
+        plugin->releaseResources();
+    }
 }

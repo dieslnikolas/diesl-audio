@@ -3,7 +3,7 @@
 #include <atomic>
 #include <vector>
 
-namespace ampstack
+namespace diesl
 {
 
 // Lets the UI look at a signal from the audio thread: the audio thread pushes blocks into a ring, the
@@ -41,4 +41,4 @@ private:
     std::atomic<int> write { 0 };
 };
 
-} // namespace ampstack
+} // namespace diesl

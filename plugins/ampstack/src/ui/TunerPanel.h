@@ -2,7 +2,7 @@
 
 #include "../PluginProcessor.h"
 #include "../dsp/PitchDetector.h"
-#include "Widgets.h"
+#include "shared/ui/Widgets.h"
 
 namespace ampstack
 {

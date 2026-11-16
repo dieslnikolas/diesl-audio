@@ -109,7 +109,7 @@ void ChainStrip::paint (juce::Graphics& g)
         const auto first = blockBounds (grp.first), last = blockBounds (grp.first + grp.count - 1);
         auto area = juce::Rectangle<float> (first.getX(), 2.0f, last.getRight() - first.getX(), labelHeight);
         g.setColour (palette::textDim);
-        g.setFont (AmpLookAndFeel::font (11.0f, true));
+        g.setFont (DieslLookAndFeel::font (11.0f, true));
         const float textW = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), grp.label) + 12.0f;
         g.drawText (grp.label, area.withSizeKeepingCentre (textW, labelHeight), juce::Justification::centred);
         g.setColour (palette::outline);
@@ -143,10 +143,10 @@ void ChainStrip::paint (juce::Graphics& g)
 
         auto text = b.reduced (0.0f, 8.0f).withTrimmedLeft (16.0f).withTrimmedRight (24.0f);
         g.setColour (isOn ? palette::text : palette::textDim);
-        g.setFont (AmpLookAndFeel::font (14.0f, true));
+        g.setFont (DieslLookAndFeel::font (14.0f, true));
         g.drawFittedText (info.shortName, text.removeFromTop (text.getHeight() * 0.5f).toNearestInt(), juce::Justification::bottomLeft, 1, 0.9f);
         g.setColour (palette::textDim.withAlpha (isOn ? 1.0f : 0.6f));
-        g.setFont (AmpLookAndFeel::font (12.0f));
+        g.setFont (DieslLookAndFeel::font (12.0f));
         g.drawFittedText (subtitleFor (info.module), text.toNearestInt().withWidth ((int) b.getWidth() - 22), juce::Justification::topLeft, 1, 0.85f);
     }
 }

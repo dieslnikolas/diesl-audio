@@ -6,7 +6,8 @@
 #include <vector>
 
 #include "Dynamics.h"
-#include "Filters.h"
+#include "shared/core/Biquad.h"
+#include "shared/modules/comp/CompDsp.h"
 
 namespace ampstack
 {

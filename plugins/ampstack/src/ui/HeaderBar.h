@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../PluginProcessor.h"
-#include "Widgets.h"
+#include "shared/ui/Widgets.h"
 
 namespace ampstack
 {

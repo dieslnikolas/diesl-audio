@@ -178,13 +178,13 @@ void KitPanel::paint (juce::Graphics& g)
 
     auto area = getLocalBounds().reduced (40, 26);
     g.setColour (palette::text);
-    g.setFont (AmpLookAndFeel::font (24.0f, true));
+    g.setFont (DieslLookAndFeel::font (24.0f, true));
     g.drawText ("Sound kit", area.removeFromTop (32), juce::Justification::centredLeft);
 
     int ready = 0;
     for (auto* row : rows)
         ready += row->state == Row::State::ok ? 1 : 0;
-    g.setFont (AmpLookAndFeel::font (14.5f));
+    g.setFont (DieslLookAndFeel::font (14.5f));
     g.setColour (palette::textDim);
     const juce::String steps = ready == rows.size()
         ? "All set. Every factory preset has its amp and cabinet - pick one and play."
@@ -226,10 +226,10 @@ void KitPanel::paint (juce::Graphics& g)
         line.removeFromRight (420);
         auto textArea = line.reduced (4, 4);
         g.setColour (palette::text);
-        g.setFont (AmpLookAndFeel::font (15.0f, true));
+        g.setFont (DieslLookAndFeel::font (15.0f, true));
         g.drawFittedText (row->item->title, textArea.removeFromTop (textArea.getHeight() / 2), juce::Justification::bottomLeft, 1);
         g.setColour (palette::textDim);
-        g.setFont (AmpLookAndFeel::font (12.5f));
+        g.setFont (DieslLookAndFeel::font (12.5f));
         const auto detail = row->state == Row::State::missing
                                 ? juce::String (row->item->usedFor) + "   |   put it into " + row->item->folder
                                 : row->result.isNotEmpty() ? row->result

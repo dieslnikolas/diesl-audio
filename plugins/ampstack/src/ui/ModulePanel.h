@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../PluginProcessor.h"
-#include "Widgets.h"
+#include "shared/ui/Widgets.h"
 
 namespace ampstack
 {
@@ -27,8 +27,6 @@ public:
     void resized() override;
 
 private:
-    class EqCurve;
-    class DynamicsGraph;
     class ReverbPicture;
     class DoublerPicture;
     class FileSlot;
@@ -50,8 +48,8 @@ private:
     std::unique_ptr<PowerButton> power;
     juce::OwnedArray<Knob> knobs;
     std::unique_ptr<FileSlot> fileSlot;
-    std::unique_ptr<EqCurve> eqCurve;
-    std::unique_ptr<DynamicsGraph> dynamicsGraph;
+    // The page of a block that is a shared module (gate, comp, EQ): graphs and knobs come from the module.
+    std::unique_ptr<juce::Component> modulePage;
     std::unique_ptr<ReverbPicture> reverbPicture;
     std::unique_ptr<DoublerPicture> doublerPicture;
     juce::OwnedArray<juce::TextButton> modeButtons;
@@ -63,8 +61,6 @@ private:
     std::unique_ptr<juce::ComboBox> divisionBox;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> divisionAttachment;
     OnOffButton* addSwitch (const char* id, const char* label, const char* tooltip);
-    juce::Rectangle<int> reductionArea;
-    float shownReduction = 0.0f;
 };
 
 } // namespace ampstack

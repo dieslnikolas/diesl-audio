@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <iostream>
@@ -25,6 +26,12 @@ struct Registrar
 };
 
 // --- signal helpers ---------------------------------------------------------------------------
+
+inline void processInBlocks (std::vector<float>& v, int block, const std::function<void (float*, int)>& fn)
+{
+    for (int i = 0; i < (int) v.size(); i += block)
+        fn (v.data() + i, std::min (block, (int) v.size() - i));
+}
 
 inline std::vector<float> sine (double freq, double sr, int n, float amp = 0.5f)
 {
