@@ -61,6 +61,7 @@ shared/core/            EffectModule interface, DSP helpers, spectrum, signal ta
 shared/ui/              look and feel, knobs and switches, ModulePage (graphs + knob row)
 shared/modules/<name>/  <Name>Dsp.h, <Name>Module.h/.cpp (parameters, processing, page), <Name>Tests.cpp
 shared/plugin/          ModuleProcessor: one module as a plugin, with a small header (name, on/off, meters)
+shared/presets/         BlockPresets (files per block) and the preset strip in each block page header
 ```
 
 A new module plugin is one line in `plugins/modules/CMakeLists.txt`:
