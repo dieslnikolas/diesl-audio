@@ -2,6 +2,16 @@
 
 ## 2026-11-16
 
+- Pitch > Shift is a whammy now, and clean: a new shifter (a delay line read at the pitch ratio that jumps by
+  whole periods of the note, found by correlation, with a 4 ms crossfade) replaces the band shifter in Shift mode.
+  Measured on a held note with harmonics: the junk next to the shifted harmonics drops from about -5 dB to -31 dB
+  or lower, the level holds within 0.03 dB (no warble), tuning within 0.1 cent, a pick attack comes through in
+  5-9 ms and rises as sharply as played (the band shifter took about 50 ms), CPU about 0.2-0.6 % of one core
+  (about half the old one). Chords keep every note steady; at big intervals they get a slight chorus, like the
+  hardware. Latency 3-12 ms depending on the note (low E about 10 ms), shown under LAT, not reported to the host.
+- Shift has new Steps (whole semitones, on by default) and Glide (0-1000 ms, 60 ms) controls: Steps off moves
+  freely for bends and dives, Glide sets how long a move between two positions takes. Old presets load with Steps
+  on and play the same intervals.
 - Latency in the header (LAT x ms, third line under CPU / RAM); hovering it lists what it is made of: a
   resampled capture, Pitch Shift's settle time, the host buffer. Low latency mode (menu > Settings, global, not in
   presets) runs captures at the host rate without the resampler: 0 ms from AmpStack, the tone shifts a little
