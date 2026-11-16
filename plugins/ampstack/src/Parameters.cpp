@@ -19,7 +19,6 @@ const std::array<BlockInfo, numModules>& moduleInfos()
         { Module::doubler, "Doubler", "DOUBLE", ids::dblOn, 0xffff6fae },
         { Module::delay, "Delay", "DELAY", ids::dlyOn, 0xff5ec8ff },
         { Module::reverb, "Reverb", "REVERB", ids::revOn, 0xff8f8cff },
-        { Module::bass, "Bass Sim", "BASS", ids::bassOn, 0xffe8505b },
     } };
     return infos;
 }
@@ -139,7 +138,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 
     addBool (layout, ids::pitchOn, "Pitch On", false);
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::pitchMode, 1 }, "Pitch Mode",
-                                                              juce::StringArray { "Octaver", "Shift", "Sub" }, 0));
+                                                              juce::StringArray { "Octaver", "Shift", "Sub", "Bass" }, 0));
     addFloat (layout, ids::octDown, "Octave Down", Range (0.0f, 1.0f), 0.7f, formatPercent);
     addFloat (layout, ids::octUp, "Octave Up", Range (0.0f, 1.0f), 0.0f, formatPercent);
     addFloat (layout, ids::octDry, "Octave Dry", Range (0.0f, 1.0f), 1.0f, formatPercent);

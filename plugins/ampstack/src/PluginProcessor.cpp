@@ -248,8 +248,9 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
     // The poly octaver and the clean sub feed both the pitch block and the bass voice; each runs at
     // most once per block, and only when something needs it.
     const bool pitchOn = on (p->pitchOn);
-    const int pitchMode = pitchOn ? juce::roundToInt (val (p->pitchMode)) : -1; // 0 octaver, 1 shift, 2 sub
-    const bool bassOn = on (p->bassOn);
+    const int pitchMode = pitchOn ? juce::roundToInt (val (p->pitchMode)) : -1; // 0 octaver, 1 shift, 2 sub, 3 bass
+    // bass_on alone is the old Bass Sim block; presets move it to Pitch > Bass when they load.
+    const bool bassOn = pitchMode == 3 || on (p->bassOn);
     const bool bassClean = bassOn && val (p->bassMode) < 0.5f;
     const bool needOctaver = pitchMode == 0 || (bassOn && ! bassClean);
     const bool needSub = pitchMode == 2 || bassClean;
@@ -274,14 +275,15 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
 
     if (bassOn)
     {
-        if (enabled (Module::bass, true))
+        if (! bassWasOn)
             bass.reset();
+        bassWasOn = true;
         const auto& source = bassClean ? subBuf : octDownBuf;
         std::copy (source.begin(), source.begin() + n, bassBuf.begin());
         bass.process (bassBuf.data(), n, val (p->bassTone), val (p->bassDrive));
     }
     else
-        wasOn[(size_t) Module::bass] = false;
+        bassWasOn = false;
 
     if (pitchOn)
     {
@@ -293,7 +295,7 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
             for (int i = 0; i < n; ++i)
                 x[i] = dry * x[i] + down * downBuf[(size_t) i] + (needUp ? up * octUpBuf[(size_t) i] : 0.0f);
         }
-        else
+        else if (pitchMode == 1)
         {
             if (rising)
                 shifter.reset();
@@ -649,6 +651,14 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
                 child.setProperty ("value", ranged->convertFrom0to1 (ranged->getDefaultValue()), nullptr);
                 tree.appendChild (child, nullptr);
             }
+    // The Bass Sim block became Pitch > Bass: an old preset or project with only the bass on moves over.
+    auto prop = [&tree] (const char* id) { return tree.getChildWithProperty ("id", id); };
+    if ((float) prop (ids::bassOn).getProperty ("value") >= 0.5f && (float) prop (ids::pitchOn).getProperty ("value") < 0.5f)
+    {
+        prop (ids::pitchOn).setProperty ("value", 1.0f, nullptr);
+        prop (ids::pitchMode).setProperty ("value", 3.0f, nullptr);
+        prop (ids::bassOn).setProperty ("value", 0.0f, nullptr);
+    }
     apvts.replaceState (tree);
 
     // replaceState skips a parameter whose stored value already maps to the same plain value (a bool
@@ -742,7 +752,7 @@ juce::String AmpStackProcessor::describeUnsavedChanges() const
     static const std::pair<const char*, const char*> prefixes[] {
         { "gate_", "Gate" }, { "comp_", "Comp" }, { "pitch_", "Pitch" }, { "oct_", "Pitch" }, { "shift_", "Pitch" },
         { "pedal_", "Pedal" }, { "amp_", "Amp" }, { "cab_", "Cab" }, { "eq_", "EQ" }, { "dbl_", "Doubler" },
-        { "dly_", "Delay" }, { "rev_", "Reverb" }, { "bass_", "Bass" }, { "guitar_", "Bass" },
+        { "dly_", "Delay" }, { "rev_", "Reverb" }, { "bass_", "Pitch" }, { "guitar_", "Pitch" },
     };
     const auto now = snapshotValues();
     if (now.size() != presetSnapshot.size())

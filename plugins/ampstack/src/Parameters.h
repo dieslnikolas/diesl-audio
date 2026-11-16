@@ -96,8 +96,9 @@ namespace ids
 } // namespace ids
 
 // The blocks of the signal chain, in processing order.
-enum class Module { gate, comp, pitch, pedal, amp, cab, eq, doubler, delay, reverb, bass };
-inline constexpr int numModules = 11;
+// The bass voice is a mode of Pitch (pitch_mode 3); its bass_* parameters stay so old presets keep their values.
+enum class Module { gate, comp, pitch, pedal, amp, cab, eq, doubler, delay, reverb };
+inline constexpr int numModules = 10;
 
 // Tempo-synced delay divisions, in quarter notes.
 // New entries go at the end: presets store the index.

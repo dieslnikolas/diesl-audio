@@ -185,7 +185,7 @@ void PresetManager::writeFactoryPresets()
                          { ids::compRatio, 4 }, { ids::eqMid2, 2 }, { ids::eqMid2Freq, 1600 }, { ids::dblOn, 0 } } },
         { "General - Octave Down Fuzz", { { ids::pitchOn, 1 }, { ids::pitchMode, 0 }, { ids::octDown, 0.8f }, { ids::octUp, 0 },
                                 { ids::octDry, 0.8f }, { ids::gateOn, 1 } } },
-        { "General - Guitar + Bass", { { ids::bassOn, 1 }, { ids::bassLevel, -4 }, { ids::bassTone, 450 }, { ids::bassDrive, 0.35f },
+        { "General - Guitar + Bass", { { ids::pitchOn, 1 }, { ids::pitchMode, 3 }, { ids::bassLevel, -4 }, { ids::bassTone, 450 }, { ids::bassDrive, 0.35f },
                              { ids::dblOn, 1 }, { ids::dblMix, 0.6f }, { ids::gateOn, 1 } } },
         { "General - Drop D Shift", { { ids::pitchOn, 1 }, { ids::pitchMode, 1 }, { ids::shiftSemitones, -2 }, { ids::shiftMix, 1 } } },
     };

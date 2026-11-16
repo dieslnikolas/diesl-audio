@@ -141,6 +141,24 @@ TEST ("processor: bass sim adds an octave below")
     CHECK_GT (db (sub), -30.0);
 }
 
+TEST ("presets: an old Bass Sim preset moves to Pitch > Bass and sounds the same")
+{
+    AmpStackProcessor p;
+    auto xml = p.getState().copyState().createXml();
+    for (auto* child : xml->getChildIterator())
+    {
+        const auto id = child->getStringAttribute ("id");
+        if (id == ids::bassOn) child->setAttribute ("value", 1.0);
+        if (id == ids::pitchOn) child->setAttribute ("value", 0.0);
+    }
+    juce::MemoryBlock block;
+    juce::AudioProcessor::copyXmlToBinary (*xml, block);
+    p.setStateInformation (block.getData(), (int) block.getSize());
+    CHECK_NEAR (get (p, ids::pitchOn), 1.0, 0.01);
+    CHECK_NEAR (get (p, ids::pitchMode), 3.0, 0.01);
+    CHECK_NEAR (get (p, ids::bassOn), 0.0, 0.01);
+}
+
 TEST ("processor: tuner mutes the output and sees the input")
 {
     AmpStackProcessor p;
@@ -228,7 +246,7 @@ TEST ("presets: factory set exists, save, load, dirty flag, delete")
     CHECK (names.contains ("General - Guitar + Bass"));
 
     CHECK (presets.load ("General - Guitar + Bass"));
-    CHECK_NEAR (get (p, ids::bassOn), 1.0, 0.01);
+    CHECK_NEAR (get (p, ids::pitchMode), 3.0, 0.01); // the bass voice lives in Pitch > Bass
     pumpMessages (300);
     CHECK (! presets.isDirty());
 

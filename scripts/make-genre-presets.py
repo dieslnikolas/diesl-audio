@@ -146,7 +146,7 @@ PRESETS = {
         amp_on=0, gate_threshold=-68, comp_on=1, comp_threshold=-22, comp_ratio=4, comp_attack=10, comp_release=120,
         comp_makeup=6, eq_lowcut=35, eq_low=2, eq_mid1=-2, eq_mid1_freq=250, eq_mid2=1.5, eq_mid2_freq=900, eq_highcut=8000)),
     "Bass - From Guitar": (None, dict(
-        amp_on=0, gate_threshold=-62, gate_release=40, bass_on=1, bass_level=0, bass_tone=500, bass_drive=0.35,
+        amp_on=0, gate_threshold=-62, gate_release=40, pitch_on=1, pitch_mode=3, bass_level=0, bass_tone=500, bass_drive=0.35,
         guitar_level=-60, comp_on=1, comp_threshold=-20, comp_ratio=3, comp_attack=10, comp_makeup=3,
         eq_lowcut=30, eq_highcut=8000)),
     "Lead - Singing Marshall": (jcm("LEAD"), dict(

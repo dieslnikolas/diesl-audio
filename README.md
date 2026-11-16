@@ -5,7 +5,7 @@ Everything here builds and runs natively on Linux, no Wine or yabridge.
 
 | Path | What |
 |---|---|
-| `plugins/ampstack/` | **AmpStack** - guitar rig plugin (NAM amp, IR cab, gate, comp, EQ, pitch, doubler, bass sim) |
+| `plugins/ampstack/` | **AmpStack** - guitar rig plugin (NAM amp, IR cab, gate, comp, EQ, pitch, doubler, bass voice) |
 | `plugins/modules/` | **Diesl Gate**, **Diesl Comp**, **Diesl EQ** - AmpStack's blocks as plugins of their own |
 | `shared/` | Code shared by all plugins: effect modules, DSP helpers, look and feel, widgets |
 | `reaper/scripts/` | Reaper scripts (none yet) |
@@ -21,7 +21,7 @@ Everything here builds and runs natively on Linux, no Wine or yabridge.
 A full guitar chain in one native plugin (VST3, LV2, standalone):
 
 **Gate -> Compressor -> Pitch -> Pedal -> Amp -> Cabinet IR -> EQ -> Doubler -> Delay -> Reverb**, plus a
-**Bass Sim** mixed under the guitar.
+a **bass voice** (Pitch > Bass) mixed under the guitar.
 
 - **Amp**: any [Neural Amp Modeler](https://github.com/sdatkinson/NeuralAmpModelerCore) capture, A1 and A2. Captures
   trained at another sample rate are resampled. Optional loudness normalisation, so switching captures does not jump in volume.
@@ -34,7 +34,7 @@ A full guitar chain in one native plugin (VST3, LV2, standalone):
 - **Pitch**: an own polyphonic shifter (see below). *Octaver* adds octaves down/up, *Shift* moves everything by
   -12..+12 semitones (drop tunings). Works on chords, stays in tune, only a few ms of delay.
 - **Doubler**: turns a mono take into a wide double-tracked pair (two drifting voices, slightly different tone).
-- **Bass Sim**: an octave-down bass line from whatever you play, with tone, drive and its own level.
+- **Pitch > Bass** (was the Bass Sim block): an octave-down bass line from whatever you play, with tone, drive and its own level.
 - **Library folder** `Music/AmpStack` (same on Linux, macOS and Windows): `Amps/`, `Pedals/`, `Cabs/` are created on first run
   and always watched; drop files in (subfolders are fine). `Presets/Factory` and `Presets/User` hold the presets.
   Settings live in `~/.config/DieslAudio` (Linux), `~/Library/Application Support/Diesl Audio` (macOS) or

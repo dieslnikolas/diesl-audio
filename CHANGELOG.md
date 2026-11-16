@@ -2,6 +2,9 @@
 
 ## 2026-11-16
 
+- Bass Sim is now a mode of Pitch (Sub / Octaver / Shift / Bass): one tile less in the chain. Bass mode has the
+  same controls (follow chords switch, bass level, tone, drive, guitar level). Old presets and projects with the
+  Bass Sim on move over by themselves when they load and sound the same.
 - Sound kit: drag a downloaded zip or .nam / .wav files onto the window. Onto a row they go into that item's
   folder, anywhere else into the folder their name points to (the AC30 pack's captures do not name the amp, so
   those go onto their row). A wrong kind (an IR on an amp row) is refused with a message. The next missing item

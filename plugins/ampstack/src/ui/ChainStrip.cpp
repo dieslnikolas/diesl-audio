@@ -20,14 +20,13 @@ void ChainStrip::setSelected (Module m)
 
 namespace
 {
-    // Visual groups of the chain: what goes into the amp, the amp itself, what comes after it,
-    // and the bass voice that runs alongside.
+    // Visual groups of the chain: what goes into the amp, the amp itself and what comes after it.
     struct Group
     {
         const char* label;
         int first, count;
     };
-    constexpr Group groups[] { { "PRE", 0, 4 }, { "RIG", 4, 3 }, { "POST", 7, 3 }, { "BASS", 10, 1 } };
+    constexpr Group groups[] { { "PRE", 0, 4 }, { "RIG", 4, 3 }, { "POST", 7, 3 } };
     constexpr float blockGap = 6.0f, groupGap = 20.0f, labelHeight = 16.0f;
 
     int groupOf (int index)
@@ -68,7 +67,13 @@ juce::String ChainStrip::subtitleFor (Module m) const
         case Module::gate: return text (ids::gateThreshold);
         case Module::comp: return text (ids::compRatio) + "  " + text (ids::compThreshold);
         case Module::pitch:
-            return value (ids::pitchMode) < 0.5f ? juce::String ("Octaver") : "Shift " + text (ids::shiftSemitones);
+            switch (juce::roundToInt (value (ids::pitchMode)))
+            {
+                case 1: return "Shift " + text (ids::shiftSemitones);
+                case 2: return "Sub";
+                case 3: return "Bass " + text (ids::bassLevel);
+                default: return "Octaver";
+            }
         case Module::amp:
         {
             const auto st = processor.getModelStatus();
@@ -91,7 +96,6 @@ juce::String ChainStrip::subtitleFor (Module m) const
         case Module::reverb: return "Mix " + text (ids::revMix);
         case Module::eq: return "Low cut " + text (ids::eqLowCut);
         case Module::doubler: return "Mix " + text (ids::dblMix);
-        case Module::bass: return text (ids::bassLevel);
     }
     return {};
 }

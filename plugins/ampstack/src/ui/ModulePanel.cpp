@@ -403,8 +403,7 @@ void ModulePanel::addModeButtons (const char* paramId, const juce::StringArray& 
             { "Sub (clean)", "A clean, round octave below what you play. Best for single notes and riffs." },
             { "Octaver", "Adds octaves below and above, also on chords. A gritty, synth-like effect." },
             { "Shift", "Moves your whole guitar up or down, e.g. -2 for drop D without retuning." },
-            { "Clean (single notes)", "A clean bass line from single notes and riffs." },
-            { "Chords (lo-fi)", "Follows chords too, with a rougher, lo-fi sound." },
+            { "Bass", "Adds a bass an octave below, on its own path under your guitar (the old Bass Sim)." },
         };
         if (auto it = modeHelp.find (labels[i]); it != modeHelp.end())
             b->setTooltip (it->second);
@@ -425,7 +424,7 @@ juce::String ModulePanel::descriptionFor (Module m)
     {
         case Module::gate: return GateModule::info.description;
         case Module::comp: return CompModule::info.description;
-        case Module::pitch: return "Sub: a clean octave down for single notes and riffs. Octaver and Shift are lo-fi, polyphonic effects (for a clean drop tuning pitch the DI item in Reaper).";
+        case Module::pitch: return "Sub: a clean octave down. Octaver and Shift are lo-fi, polyphonic effects. Bass: a bass voice under your guitar.";
         case Module::amp: return "The amp itself (a NAM capture of the head, no speaker). The speaker comes from the CAB block next to it.";
         case Module::cab: return "The speaker cabinet (an impulse response). Leave it off only for amp captures that already include a cabinet.";
         case Module::pedal: return "A captured drive, fuzz or boost pedal in front of the amp (any .nam pedal capture).";
@@ -433,7 +432,6 @@ juce::String ModulePanel::descriptionFor (Module m)
         case Module::reverb: return "Room to hall. Size sets how big the space is, Decay how long it rings, Tone darkens the tail.";
         case Module::eq: return EqModule::info.description;
         case Module::doubler: return "Turns one take into a wide double-tracked pair. Works best on rhythm parts.";
-        case Module::bass: return "A bass an octave below what you play. Clean follows single notes; Chords is a lo-fi poly octave.";
     }
     return {};
 }
@@ -478,8 +476,16 @@ void ModulePanel::rebuild()
         case Module::pitch:
         {
             // Sub first: it is the clean one. Octaver and Shift are the lo-fi effects.
-            addModeButtons (ids::pitchMode, { "Sub (clean)", "Octaver", "Shift" }, { 2, 0, 1 });
-            if (builtMode == 1)
+            addModeButtons (ids::pitchMode, { "Sub (clean)", "Octaver", "Shift", "Bass" }, { 2, 0, 1, 3 });
+            if (builtMode == 3)
+            {
+                addSwitch (ids::bassMode, "Follow chords (lo-fi)", "Off: a clean bass from single notes and riffs. On: follows chords too, rougher.");
+                addKnob (ids::bassLevel, "Bass level");
+                addKnob (ids::bassTone, "Tone");
+                addKnob (ids::bassDrive, "Drive");
+                addKnob (ids::guitarLevel, "Guitar level");
+            }
+            else if (builtMode == 1)
             {
                 addKnob (ids::shiftSemitones, "Interval");
                 addKnob (ids::shiftMix, "Mix");
@@ -561,13 +567,6 @@ void ModulePanel::rebuild()
             addKnob (ids::dblHumanize, "Humanize");
             break;
 
-        case Module::bass:
-            addModeButtons (ids::bassMode, { "Clean (single notes)", "Chords (lo-fi)" }, { 0, 1 });
-            addKnob (ids::bassLevel, "Bass level");
-            addKnob (ids::bassTone, "Tone");
-            addKnob (ids::bassDrive, "Drive");
-            addKnob (ids::guitarLevel, "Guitar level");
-            break;
     }
 
     resized();

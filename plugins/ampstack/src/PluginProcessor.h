@@ -183,6 +183,7 @@ private:
 
     std::vector<float> octDownBuf, octUpBuf, subBuf, bassBuf, rightBuf;
     std::array<bool, numModules> wasOn {};
+    bool bassWasOn = false;
     bool octaverRunning = false, subRunning = false;
     juce::SmoothedValue<float> inGain, outGain, pedalIn, pedalOut, ampIn, ampOut, cabGain, guitarGain, bassGain;
 
