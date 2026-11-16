@@ -3,6 +3,7 @@
 #include "shared/core/Spectrum.h"
 #include "shared/ui/ModulePage.h"
 
+#include <algorithm>
 #include <map>
 
 namespace diesl
@@ -10,8 +11,9 @@ namespace diesl
 
 namespace
 {
-    // The EQ curve over a live spectrum: grey = what goes into the EQ, colour = what comes out, so a cut or a
-    // boost shows as the gap between the two.
+    // The EQ curve over a live spectrum: blue = what goes into the EQ, colour = what comes out. The gap between
+    // the two is filled red where the EQ takes something away and in the block colour where it adds, so what
+    // Delta plays is what you see. With Delta on, the after spectrum is exactly that difference.
     class EqCurve : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
     {
     public:
@@ -35,7 +37,8 @@ namespace
             outDb.fill (floorDb);
             module.tapIn.active = true;
             module.tapOut.active = true;
-            setTooltip ("The bright line is your EQ. Behind it: blue = the guitar before the EQ, green = after it.");
+            setTooltip ("The bright line is your EQ (0 dB in the middle). Behind it: blue = the guitar before the EQ, green = after it, "
+                        "red = what the EQ takes away. With Delta on, orange shows exactly what you hear.");
             startTimerHz (30);
         }
 
@@ -54,7 +57,9 @@ namespace
             auto plot = r.reduced (12.0f, 10.0f);
             auto xFor = [&] (double f) { return plot.getX() + plot.getWidth() * (float) (std::log (f / 20.0) / std::log (1000.0)); };
             auto yFor = [&] (float db) { return plot.getCentreY() - db / 15.0f * plot.getHeight() * 0.5f; };
-            auto ySpec = [&] (float db) { return juce::jmap (juce::jlimit (floorDb, topDb, db), floorDb, topDb, plot.getBottom(), plot.getY()); };
+            const float specFloor = specTop - specRange;
+            auto ySpec = [&] (float db) { return juce::jmap (juce::jlimit (specFloor, specTop, db), specFloor, specTop, plot.getBottom(), plot.getY()); };
+            const bool isDelta = module.delta.load();
 
             g.setFont (DieslLookAndFeel::font (11.5f));
             for (double f : { 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 })
@@ -69,6 +74,12 @@ namespace
             {
                 g.setColour (db == 0.0f ? palette::outline : palette::outline.withAlpha (0.4f));
                 g.drawHorizontalLine ((int) yFor (db), plot.getX(), plot.getRight());
+                if (db == 0.0f || db == -12.0f) // the EQ curve's scale, so a cut reads as a cut (+12 sits under the view buttons)
+                {
+                    g.setColour (palette::textDim.withAlpha (0.7f));
+                    g.drawText (db == 0.0f ? "0 dB" : juce::String (db > 0.0f ? "+" : "") + juce::String ((int) db),
+                                juce::Rectangle<float> (plot.getRight() - 40.0f, yFor (db) - 14.0f, 38.0f, 13.0f), juce::Justification::right);
+                }
             }
 
             // Spectra: blue = before the EQ, block colour = after it.
@@ -88,6 +99,28 @@ namespace
                 }
                 return path;
             };
+            // The gap: red where the EQ removes, block colour where it adds (not with Delta, the after tap then
+            // carries only the difference).
+            if (view == View::both && ! isDelta)
+            {
+                for (int i = 0; i + 1 < points; ++i)
+                {
+                    const float diff = 0.5f * ((outDb[(size_t) i] - inDb[(size_t) i]) + (outDb[(size_t) i + 1] - inDb[(size_t) i + 1]));
+                    if (std::abs (diff) < 1.0f || std::max (inDb[(size_t) i], outDb[(size_t) i]) < specFloor)
+                        continue;
+                    const float x0 = plot.getX() + plot.getWidth() * (float) i / (float) (points - 1);
+                    const float x1 = plot.getX() + plot.getWidth() * (float) (i + 1) / (float) (points - 1);
+                    juce::Path quad;
+                    quad.startNewSubPath (x0, ySpec (inDb[(size_t) i]));
+                    quad.lineTo (x1, ySpec (inDb[(size_t) i + 1]));
+                    quad.lineTo (x1, ySpec (outDb[(size_t) i + 1]));
+                    quad.lineTo (x0, ySpec (outDb[(size_t) i]));
+                    quad.closeSubPath();
+                    g.setColour ((diff < 0.0f ? palette::off : colour).withAlpha (juce::jmap (std::min (std::abs (diff), 12.0f), 0.0f, 12.0f, 0.15f, 0.55f)));
+                    g.fillPath (quad);
+                }
+            }
+
             if (view != View::after)
             {
                 g.setColour (beforeColour.withAlpha (0.22f));
@@ -97,9 +130,10 @@ namespace
             }
             if (view != View::before)
             {
-                g.setColour (colour.withAlpha (0.22f));
+                const auto outColour = isDelta ? deltaColour : colour;
+                g.setColour (outColour.withAlpha (isDelta ? 0.35f : (view == View::both ? 0.08f : 0.22f)));
                 g.fillPath (spectrumPath (outDb, true));
-                g.setColour (colour.withAlpha (0.9f));
+                g.setColour (outColour.withAlpha (0.9f));
                 g.strokePath (spectrumPath (outDb, false), juce::PathStrokeType (1.3f, juce::PathStrokeType::curved));
             }
 
@@ -126,6 +160,31 @@ namespace
             g.setColour (active ? colour : palette::textDim);
             g.fillPath (stroke);
 
+            // Legend, top left: which colour is what.
+            auto legend = juce::Rectangle<float> (plot.getX() + 4.0f, plot.getY() + 2.0f, 360.0f, 16.0f);
+            auto item = [&] (juce::Colour c, const juce::String& text) {
+                g.setColour (c);
+                g.fillRoundedRectangle (legend.removeFromLeft (10.0f).withSizeKeepingCentre (10.0f, 10.0f), 2.0f);
+                legend.removeFromLeft (5.0f);
+                g.setColour (palette::textDim);
+                const auto w = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), text) + 14.0f;
+                g.drawText (text, legend.removeFromLeft (w), juce::Justification::centredLeft);
+            };
+            g.setFont (DieslLookAndFeel::font (11.5f));
+            if (isDelta)
+                item (deltaColour, "Delta: only what the EQ changes");
+            else
+            {
+                if (view != View::after)
+                    item (beforeColour, "before");
+                if (view != View::before)
+                    item (colour, "after");
+                if (view == View::both)
+                {
+                    item (palette::off, "removed");
+                    item (colour.withAlpha (0.55f), "added");
+                }
+            }
         }
 
         void resized() override
@@ -147,10 +206,13 @@ namespace
         }
 
         static constexpr int points = 240;
-        inline static const juce::Colour beforeColour { 0xff6fa8ff };
+        inline static const juce::Colour beforeColour { 0xff6fa8ff }, deltaColour { 0xffffb347 };
         View view = View::both;
         juce::TextButton showBoth { "Both" }, showBefore { "Before EQ" }, showAfter { "After EQ" };
-        static constexpr float floorDb = -110.0f, topDb = -15.0f; // spectrum plot range
+        // Spectrum plot range: 60 dB below a top that follows the loudest part of the input, so a 12 dB cut
+        // is a fifth of the height whatever the level.
+        static constexpr float floorDb = -120.0f, specRange = 60.0f;
+        float specTop = -20.0f;
 
         Equalizer::Settings settings() const { return module.getSettings(); }
 
@@ -171,6 +233,9 @@ namespace
         {
             analyse (module.tapIn, inDb);
             analyse (module.tapOut, outDb);
+            const float loudest = *std::max_element (inDb.begin(), inDb.end());
+            if (loudest > floorDb + 20.0f)
+                specTop += 0.08f * (juce::jlimit (-90.0f, 0.0f, loudest + 6.0f) - specTop);
             repaint();
         }
 

@@ -742,6 +742,12 @@ TEST ("editor: opens, renders, survives switching every module")
                 juce::MidiBuffer midi;
                 for (auto id : { ids::gateOn, ids::compOn, ids::eqOn })
                     set (p, id, 1.0f);
+                // A cut that shows on the EQ page: low cut, a low-mid dip and a high cut.
+                const bool shapedEq = (Module) m == Module::eq;
+                set (p, ids::eqLowCut, shapedEq ? 150.0f : 70.0f);
+                set (p, ids::eqMid1, shapedEq ? -9.0f : 0.0f);
+                set (p, ids::eqMid1Freq, 450.0f);
+                set (p, ids::eqHighCut, shapedEq ? 4000.0f : 12000.0f);
                 for (int start = 0; start + 512 <= (int) di.size() / 2; start += 512)
                 {
                     juce::AudioBuffer<float> block (2, 512);

@@ -2,6 +2,10 @@
 
 ## 2026-11-16
 
+- EQ picture shows what the EQ does: the gap between the before (blue) and after (green) spectrum is filled red
+  where the EQ removes and green where it adds, the spectrum scale follows the input level (60 dB range, so a
+  12 dB cut is clearly visible), the curve has 0 dB / -12 labels and a legend. With Delta on, the after spectrum
+  turns orange and shows exactly what you hear. Same in Diesl EQ.
 - Presets per block: Gate, Comp, EQ, Doubler, Delay and Reverb have a preset strip in their page header
   (previous / next, menu, save). Loading one changes only that block, the rest of the chain stays. The name shows
   which preset the block matches, with `*` after an edit. Factory starting points: EQ (Flat, Tighten low end,
