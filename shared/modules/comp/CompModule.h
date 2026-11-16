@@ -31,6 +31,7 @@ public:
     void process (float* const* channels, int numChannels, int numSamples) override;
     void processBypassed() override { comp.reduction.store (0.0f); }
     std::unique_ptr<juce::Component> createPage (juce::AudioProcessorValueTreeState&) override;
+    std::vector<FactoryBlockPreset> getFactoryPresets() const override;
 
     float getReduction() const override { return comp.reduction.load(); }
     float transferDb (float inDb) const override;

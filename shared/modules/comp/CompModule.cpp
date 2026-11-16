@@ -76,4 +76,14 @@ std::unique_ptr<juce::Component> CompModule::createPage (juce::AudioProcessorVal
     return page;
 }
 
+std::vector<FactoryBlockPreset> CompModule::getFactoryPresets() const
+{
+    return {
+        { "Gentle leveling", { { ids::threshold, -18.0f }, { ids::ratio, 2.0f }, { ids::attack, 15.0f }, { ids::release, 200.0f }, { ids::makeup, 3.0f } } },
+        { "Country squash", { { ids::threshold, -30.0f }, { ids::ratio, 8.0f }, { ids::attack, 2.0f }, { ids::release, 100.0f }, { ids::makeup, 9.0f } } },
+        { "Sustain for leads", { { ids::threshold, -32.0f }, { ids::ratio, 6.0f }, { ids::attack, 20.0f }, { ids::release, 400.0f }, { ids::makeup, 9.0f } } },
+        { "Funk clean", { { ids::threshold, -26.0f }, { ids::ratio, 4.0f }, { ids::attack, 5.0f }, { ids::release, 80.0f }, { ids::makeup, 6.0f } } },
+    };
+}
+
 } // namespace diesl

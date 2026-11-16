@@ -1,5 +1,7 @@
 #include "Library.h"
 
+#include "shared/core/LibraryFolder.h"
+
 namespace ampstack
 {
 
@@ -34,9 +36,7 @@ juce::File Library::defaultSettingsFile()
 // %USERPROFILE%\Music on Windows), with Amps, Pedals, Cabs and Presets inside.
 juce::File Library::dataDirectory()
 {
-    if (overrideHome().isNotEmpty())
-        return juce::File (overrideHome());
-    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("AmpStack");
+    return diesl::libraryFolder();
 }
 
 juce::File Library::standardFolder (Kind kind)

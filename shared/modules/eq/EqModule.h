@@ -38,6 +38,7 @@ public:
     void reset() override;
     void process (float* const* channels, int numChannels, int numSamples) override;
     std::unique_ptr<juce::Component> createPage (juce::AudioProcessorValueTreeState&) override;
+    std::vector<FactoryBlockPreset> getFactoryPresets() const override;
 
     Equalizer::Settings getSettings() const;
     double getSampleRate() const { return sampleRate > 0.0 ? sampleRate : 48000.0; }

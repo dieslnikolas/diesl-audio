@@ -117,12 +117,14 @@ juce::AudioProcessorEditor* ModuleProcessor::createEditor() { return new ModuleE
 ModuleEditor::ModuleEditor (ModuleProcessor& p)
     : juce::AudioProcessorEditor (p),
       processor (p),
-      power (p.getState(), p.getModule().getInfo().enableId, juce::Colour (p.getModule().getInfo().colour))
+      power (p.getState(), p.getModule().getInfo().enableId, juce::Colour (p.getModule().getInfo().colour)),
+      presetBar (p.getState(), BlockPresetSpec::forModule (p.getModule()), juce::Colour (p.getModule().getInfo().colour))
 {
     setLookAndFeel (&lookAndFeel);
     addAndMakeVisible (power);
     addAndMakeVisible (inMeter);
     addAndMakeVisible (outMeter);
+    addAndMakeVisible (presetBar);
     page = p.getModule().createPage (p.getState());
     addAndMakeVisible (*page);
 
@@ -192,6 +194,8 @@ void ModuleEditor::resized()
     auto inner = panelArea.reduced (24, 18);
     auto header = inner.removeFromTop (56);
     power.setBounds (header.removeFromRight (40).withSizeKeepingCentre (36, 36));
+    header.removeFromRight (10);
+    presetBar.setBounds (header.removeFromTop (30).removeFromRight (BlockPresetBar::preferredWidth));
     inner.removeFromTop (16);
     page->setBounds (inner);
 }

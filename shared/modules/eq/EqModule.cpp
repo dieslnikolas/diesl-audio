@@ -330,4 +330,20 @@ std::unique_ptr<juce::Component> EqModule::createPage (juce::AudioProcessorValue
     return page;
 }
 
+// Starting points for a guitar in the mix; the values not listed stay at their defaults.
+std::vector<FactoryBlockPreset> EqModule::getFactoryPresets() const
+{
+    return {
+        { "Flat", { { ids::lowCut, 20.0f }, { ids::highCut, 20000.0f } } },
+        { "Tighten low end", { { ids::lowCut, 110.0f }, { ids::low, -2.0f } } },
+        { "Cut mud 300 Hz", { { ids::mid1, -4.0f }, { ids::mid1Freq, 300.0f } } },
+        { "Presence for the mix", { { ids::lowCut, 90.0f }, { ids::mid2, 2.5f }, { ids::mid2Freq, 2500.0f }, { ids::high, 1.5f } } },
+        { "Scoop", { { ids::low, 2.0f }, { ids::mid1, -5.0f }, { ids::mid1Freq, 500.0f }, { ids::high, 2.0f } } },
+        { "Dark and warm", { { ids::low, 1.5f }, { ids::high, -3.5f }, { ids::highCut, 6000.0f } } },
+        { "Tame high-gain fizz", { { ids::mid2, -3.0f }, { ids::mid2Freq, 4500.0f }, { ids::highCut, 7000.0f } } },
+        { "Telephone", { { ids::lowCut, 400.0f }, { ids::low, -6.0f }, { ids::mid2, 4.0f }, { ids::mid2Freq, 1500.0f },
+                         { ids::high, -6.0f }, { ids::highCut, 3500.0f } } },
+    };
+}
+
 } // namespace diesl

@@ -5,6 +5,8 @@ set(DIESL_SHARED_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
 set(DIESL_SHARED_SOURCES
   "${DIESL_SHARED_DIR}/ui/LookAndFeel.cpp"
+  "${DIESL_SHARED_DIR}/presets/BlockPresets.cpp"
+  "${DIESL_SHARED_DIR}/presets/BlockPresetBar.cpp"
   "${DIESL_SHARED_DIR}/modules/gate/GateModule.cpp"
   "${DIESL_SHARED_DIR}/modules/comp/CompModule.cpp"
   "${DIESL_SHARED_DIR}/modules/eq/EqModule.cpp")
@@ -15,7 +17,8 @@ set(DIESL_SHARED_TEST_SOURCES
   "${DIESL_SHARED_DIR}/modules/gate/GateTests.cpp"
   "${DIESL_SHARED_DIR}/modules/comp/CompTests.cpp"
   "${DIESL_SHARED_DIR}/modules/eq/EqTests.cpp"
-  "${DIESL_SHARED_DIR}/plugin/ModuleTests.cpp")
+  "${DIESL_SHARED_DIR}/plugin/ModuleTests.cpp"
+  "${DIESL_SHARED_DIR}/presets/BlockPresetTests.cpp")
 
 set(DIESL_COMMON_DEFINITIONS
   JUCE_WEB_BROWSER=0
