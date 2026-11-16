@@ -21,7 +21,7 @@ Everything here builds and runs natively on Linux, no Wine or yabridge.
 A full guitar chain in one native plugin (VST3, LV2, standalone):
 
 **Gate -> Compressor -> Pitch -> Pedal -> Amp -> Cabinet IR -> EQ -> Doubler -> Delay -> Reverb**, plus a
-a **bass voice** (Pitch > Bass) mixed under the guitar.
+**bass voice** (Pitch > Bass) mixed under the guitar.
 
 - **Amp**: any [Neural Amp Modeler](https://github.com/sdatkinson/NeuralAmpModelerCore) capture, A1 and A2. Captures
   trained at another sample rate are resampled. Optional loudness normalisation, so switching captures does not jump in volume.
