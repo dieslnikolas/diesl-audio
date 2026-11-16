@@ -12,6 +12,9 @@ class GainControl : public juce::Component
 public:
     GainControl (juce::AudioProcessorValueTreeState& state, const juce::String& paramId, const juce::String& label);
     void setLevel (float peak) { meter.setLevel (peak); }
+    // Optional on/off pill in the label row (the output's safety limiter).
+    void addSwitch (juce::AudioProcessorValueTreeState& state, const juce::String& paramId, const juce::String& label);
+    void setSwitchActive (bool limiting);
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -19,6 +22,9 @@ private:
     juce::String name;
     juce::Slider knob;
     LevelMeter meter;
+    std::unique_ptr<juce::ToggleButton> pill;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> pillAttachment;
+    bool pillActive = false;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
 };
 

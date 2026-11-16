@@ -26,6 +26,7 @@ public:
 
 private:
     class EqCurve;
+    class DynamicsGraph;
     class FileSlot;
 
     void rebuild();
@@ -46,6 +47,7 @@ private:
     juce::OwnedArray<Knob> knobs;
     std::unique_ptr<FileSlot> fileSlot;
     std::unique_ptr<EqCurve> eqCurve;
+    std::unique_ptr<DynamicsGraph> dynamicsGraph;
     juce::OwnedArray<juce::TextButton> modeButtons;
     std::unique_ptr<OnOffButton> normaliseButton;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> normaliseAttachment;

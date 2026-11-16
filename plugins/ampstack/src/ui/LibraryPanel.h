@@ -49,6 +49,7 @@ private:
 
     juce::TextButton ampsTab { "AMPS" }, pedalsTab { "PEDALS" }, cabsTab { "CABS" };
     IconButton hideButton { "Hide the library (L)", icons::chevron (true) };
+    juce::HyperlinkButton getMoreLink { "Get more here (free on TONE3000)", juce::URL ("https://www.tone3000.com") };
     juce::TextButton allButton { "All" }, favButton { "Favourites" }, recentButton { "Recent" };
     juce::TextEditor search;
     juce::ListBox list { "library", this };

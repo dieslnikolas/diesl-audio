@@ -219,10 +219,10 @@ TEST ("presets: factory set exists, save, load, dirty flag, delete")
     auto& presets = p.getPresets();
     const auto names = presets.getPresetNames();
     INFO (names.size() << " presets: " << names.joinIntoString (", "));
-    CHECK (names.contains ("Clean Stereo"));
-    CHECK (names.contains ("Guitar + Bass"));
+    CHECK (names.contains ("General - Clean Stereo"));
+    CHECK (names.contains ("General - Guitar + Bass"));
 
-    CHECK (presets.load ("Guitar + Bass"));
+    CHECK (presets.load ("General - Guitar + Bass"));
     CHECK_NEAR (get (p, ids::bassOn), 1.0, 0.01);
     pumpMessages (300);
     CHECK (! presets.isDirty());
@@ -302,8 +302,11 @@ float loudness (const juce::AudioBuffer<float>& b)
 
 TEST ("presets: every shipped genre preset loads its model and plays")
 {
+    // Shipped presets, plus AMPSTACK_EXTRA_PRESETS (a folder of own presets to level-match the same way).
     const auto dir = juce::File (AMPSTACK_SOURCE_DIR).getChildFile ("presets");
-    const auto files = dir.findChildFiles (juce::File::findFiles, false, "*.ampstack");
+    auto files = dir.findChildFiles (juce::File::findFiles, true, "*.ampstack");
+    if (const auto extra = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_EXTRA_PRESETS", {}); extra.isNotEmpty())
+        files.addArray (juce::File (extra).findChildFiles (juce::File::findFiles, true, "*.ampstack"));
     INFO (files.size() << " presets in " << dir.getFullPathName());
     for (const auto& f : files)
     {

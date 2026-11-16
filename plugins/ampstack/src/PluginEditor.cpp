@@ -129,7 +129,7 @@ void AmpStackEditor::layoutPanels (bool animate)
     if (libraryOpen)
         r.removeFromRight (gap);
     libraryToggle.setVisible (! libraryOpen);
-    libraryToggle.setBounds (juce::Rectangle<int> (30, 30).withCentre ({ r.getRight() - 1, r.getY() + 92 }));
+    libraryToggle.setBounds (juce::Rectangle<int> (34, 34).withCentre ({ r.getRight() - 30, r.getCentreY() }));
     libraryToggle.toFront (false);
 
     if (animate)

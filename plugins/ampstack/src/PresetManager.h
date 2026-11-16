@@ -45,6 +45,8 @@ public:
     void restoreName (const juce::String& name) { currentName = name; }
 
     juce::File fileFor (const juce::String& name) const;
+    // Subfolder the preset sits in under Factory or User ("Pop Punk", "Special", "Nikous"), empty at the top.
+    juce::String groupOf (const juce::String& name) const;
     juce::File getUserDirectory() const { return userDir; }
 
 private:

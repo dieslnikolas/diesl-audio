@@ -49,6 +49,10 @@ LibraryPanel::LibraryPanel (AmpStackProcessor& p) : processor (p), library (p.ge
 
     foldersButton.onClick = [this] { showFolderMenu(); };
     hideButton.onClick = [this] { if (onHide) onHide(); };
+    getMoreLink.setColour (juce::HyperlinkButton::textColourId, palette::accent);
+    getMoreLink.setFont (AmpLookAndFeel::font (14.5f, true), false);
+    getMoreLink.setTooltip ("Opens tone3000.com: thousands of free amp, pedal and cabinet captures. Put the downloads into the library folder.");
+    addChildComponent (getMoreLink);
     ampsTab.setTooltip ("Amp captures (.nam): the main sound of your guitar");
     pedalsTab.setTooltip ("Pedal captures (.nam): drive, fuzz or boost in front of the amp");
     cabsTab.setTooltip ("Speaker cabinet IRs (.wav), only needed for amp captures without a cabinet");
@@ -120,6 +124,11 @@ void LibraryPanel::refilter()
                 visible.add (item);
     }
 
+    const bool emptyKind = library.getItems (kind).isEmpty();
+    getMoreLink.setButtonText (kind == Library::Kind::cab ? "Get more cabinet IRs here (free on TONE3000)"
+                                                          : (kind == Library::Kind::pedal ? "Get pedal captures here (free on TONE3000)"
+                                                                                          : "Get more amp captures here (free on TONE3000)"));
+    getMoreLink.setVisible (emptyKind);
     list.updateContent();
     syncSelection();
     repaint();
@@ -340,6 +349,7 @@ void LibraryPanel::resized()
     foldersButton.setBounds (footer.removeFromRight (110));
     r.removeFromBottom (6);
     list.setBounds (r);
+    getMoreLink.setBounds (r.withSizeKeepingCentre (r.getWidth() - 20, 30).translated (0, 64));
 }
 
 } // namespace ampstack

@@ -423,16 +423,16 @@ TEST ("delay: echo lands on time, feedback decays, ping-pong alternates")
     CHECK_GT (peakNear (pr, 2 * t), 10.0f * peakNear (pl, 2 * t));
 }
 
-TEST ("reverb: decay follows size, stereo, stable at the largest size")
+TEST ("reverb: Decay sets the ring time, stereo, stable at the largest size")
 {
-    auto decayTime = [] (float size) {
+    auto decayTime = [] (float decay) {
         Reverb rv;
         rv.prepare (sr);
         const int len = (int) (sr * 10);
         std::vector<float> l ((size_t) len, 0.0f), r ((size_t) len, 0.0f);
         l[0] = r[0] = 1.0f;
         for (int i = 0; i < len; i += 512)
-            rv.process (l.data() + i, r.data() + i, std::min (512, len - i), size, 0.0f, 8000.0f, 1.0f);
+            rv.process (l.data() + i, r.data() + i, std::min (512, len - i), 0.5f, decay, 0.0f, 8000.0f, 1.0f);
         // Time until the 50 ms RMS window falls 30 dB below its early level; doubled for an RT60 estimate.
         const int w = (int) (sr * 0.05);
         const float early = rms (l.data() + (int) (sr * 0.05), w);
@@ -441,17 +441,17 @@ TEST ("reverb: decay follows size, stereo, stable at the largest size")
                 return 2.0 * i / sr;
         return 99.0;
     };
-    const double small = decayTime (0.1f), large = decayTime (0.8f);
-    INFO ("RT60 estimate: size 0.1 -> " << small << " s, size 0.8 -> " << large << " s");
-    CHECK_LT (small, 1.5);
-    CHECK_GT (large, 3.0);
-    CHECK_LT (large, 12.0);
+    const double small = decayTime (0.6f), large = decayTime (4.0f);
+    INFO ("RT60 estimate: decay 0.6 s -> " << small << " s, decay 4 s -> " << large << " s");
+    CHECK_LT (small, 1.2);
+    CHECK_GT (large, 2.0);
+    CHECK_LT (large, 6.0);
 
     Reverb rv;
     rv.prepare (sr);
     auto l = sine (220.0, sr, 96000, 0.5f), r = l;
     for (int i = 0; i < 96000; i += 256)
-        rv.process (l.data() + i, r.data() + i, 256, 1.0f, 40.0f, 16000.0f, 1.0f);
+        rv.process (l.data() + i, r.data() + i, 256, 1.0f, 10.0f, 40.0f, 16000.0f, 1.0f);
     double lr = 0, ll = 0, rr = 0;
     for (size_t i = 48000; i < l.size(); ++i)
     {
@@ -474,7 +474,7 @@ TEST ("delay + reverb: cheap enough")
     for (size_t i = 0; i + 128 <= l.size(); i += 128)
     {
         d.process (l.data() + i, r.data() + i, 128, 380.0f, 0.4f, 0.3f, 4000.0f, true);
-        rv.process (l.data() + i, r.data() + i, 128, 0.5f, 20.0f, 6000.0f, 0.3f);
+        rv.process (l.data() + i, r.data() + i, 128, 0.5f, 1.5f, 20.0f, 6000.0f, 0.3f);
     }
     const double seconds = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
     INFO (seconds * 10.0 << " % of one core");
@@ -520,4 +520,26 @@ TEST ("sub octave: in tune, level follows the note, tracks note changes, silent 
     std::vector<float> silence (24000, 0.0f), quiet (24000);
     s.process (silence.data(), quiet.data(), 24000);
     CHECK_LT (rms (quiet, 12000), 1.0e-5f);
+}
+
+TEST ("limiter: nothing above the ceiling, quiet signals untouched")
+{
+    Limiter lim;
+    lim.prepare (sr);
+    auto l = sine (110.0, sr, 48000, 2.0f), r = sine (110.0, sr, 48000, 1.5f);
+    processInBlocks (l, 256, [] (float*, int) {});
+    for (int i = 0; i < 48000; i += 256)
+        lim.process (l.data() + i, r.data() + i, std::min (256, 48000 - i), -1.0f);
+    float peak = 0.0f;
+    for (size_t i = 0; i < l.size(); ++i)
+        peak = std::max ({ peak, std::abs (l[i]), std::abs (r[i]) });
+    INFO ("peak after limiter " << db (peak) << " dB");
+    CHECK_LT (db (peak), -0.99);
+
+    Limiter quiet;
+    quiet.prepare (sr);
+    auto a = sine (220.0, sr, 4800, 0.3f), b = a;
+    const auto ref = a;
+    quiet.process (a.data(), b.data(), 4800, -1.0f);
+    CHECK_NEAR (rms (a), rms (ref), 1.0e-6);
 }

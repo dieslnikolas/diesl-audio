@@ -2,6 +2,18 @@
 
 ## 2026-11-16
 
+- Gate and Compressor pages show a live graph like a studio compressor: the last seconds of input, output
+  and gain reduction scrolling by with the threshold, plus the transfer curve with a dot where you are now.
+- Gate has an Attack knob (fast keeps the pick, slow swells in).
+- Safety limiter at the very end, on by default (-1 dB ceiling): the LIMIT pill next to OUT switches it and
+  lights up while it catches peaks.
+- Reverb has separate Size (how big the space is) and Decay (how long it rings).
+- Presets in folders: one per genre (Pop Punk, Blues, Metal, ...) and Special for pairs and general chains;
+  the "-ish" style presets moved to their genres. The preset menu follows the folders. The plugin's own
+  general presets are now "General - ..." in Special.
+- Hover help waits on every element again instead of popping up everywhere once one tip was shown.
+- The tab that brings the hidden library back sits further in, centred on the panel.
+- An empty library tab links to TONE3000 to get more captures and IRs.
 - Presets are level-matched on a realistic guitar take (plucked chords and riffs at -20 dB RMS) instead of a
   sine: high-gain presets were too loud and close to clipping, cleans too quiet. All presets now land at the
   same loudness with headroom.

@@ -8,11 +8,14 @@ namespace ampstack
 namespace ids
 {
     inline constexpr auto inGain = "in_gain";
+    inline constexpr auto limOn = "lim_on";
+    inline constexpr auto limCeiling = "lim_ceiling";
     inline constexpr auto outGain = "out_gain";
 
     inline constexpr auto gateOn = "gate_on";
     inline constexpr auto gateThreshold = "gate_threshold";
     inline constexpr auto gateRelease = "gate_release";
+    inline constexpr auto gateAttack = "gate_attack";
 
     inline constexpr auto compOn = "comp_on";
     inline constexpr auto compThreshold = "comp_threshold";
@@ -68,6 +71,7 @@ namespace ids
 
     inline constexpr auto revOn = "rev_on";
     inline constexpr auto revSize = "rev_size";
+    inline constexpr auto revDecay = "rev_decay";
     inline constexpr auto revPredelay = "rev_predelay";
     inline constexpr auto revTone = "rev_tone";
     inline constexpr auto revMix = "rev_mix";

@@ -8,14 +8,14 @@ import os, pathlib, re, sys
 from xml.sax.saxutils import quoteattr
 
 DEFAULTS = {
-    "in_gain": 0, "out_gain": 0,
-    "gate_on": 1, "gate_threshold": -60, "gate_release": 60,
+    "in_gain": 0, "out_gain": 0, "lim_on": 1, "lim_ceiling": -1,
+    "gate_on": 1, "gate_threshold": -60, "gate_release": 60, "gate_attack": 0.8,
     "comp_on": 0, "comp_threshold": -24, "comp_ratio": 4, "comp_attack": 8, "comp_release": 120, "comp_makeup": 6,
     "pitch_on": 0, "pitch_mode": 0, "oct_down": 0.7, "oct_up": 0, "oct_dry": 1, "shift_semitones": -2, "shift_mix": 1,
     "pedal_on": 0, "pedal_input": 0, "pedal_output": 0,
     "dly_on": 0, "dly_time": 380, "dly_sync": 0, "dly_division": 1, "dly_feedback": 0.3, "dly_mix": 0.25,
     "dly_tone": 4000, "dly_pingpong": 0,
-    "rev_on": 0, "rev_size": 0.4, "rev_predelay": 15, "rev_tone": 6000, "rev_mix": 0.2,
+    "rev_on": 0, "rev_size": 0.4, "rev_decay": 1.5, "rev_predelay": 15, "rev_tone": 6000, "rev_mix": 0.2,
     "amp_on": 1, "amp_input": 0, "amp_output": 0, "amp_normalise": 1,
     "cab_on": 0, "cab_level": 0,
     "eq_on": 1, "eq_lowcut": 70, "eq_low": 0, "eq_mid1": 0, "eq_mid1_freq": 450, "eq_mid2": 0, "eq_mid2_freq": 2000,
@@ -29,8 +29,8 @@ def jcm(ch): return lib / "Marshall JCM800 2203 - 4x12 Marshall" / f"JCM800 2203
 def evh(ch, ts9=False): return lib / "EVH 5150III 6L6 50W + Mesa Rectifier 4x12 V30" / f"EVH 5150III 6L6 50W {ch}{' + TS9' if ts9 else ''} + Mesa Rectifier 4x12 V30.nam"
 def twin(ch): return lib / "Fender '65 Twin Reverb Reissue - 2x12 Combo" / f"Fender 65' Twin Reverb_2x12_{ch}_SM57.nam"
 
-room = dict(rev_on=1, rev_size=0.3, rev_predelay=10, rev_tone=5000, rev_mix=0.15)
-hall = dict(rev_on=1, rev_size=0.6, rev_predelay=30, rev_tone=6000, rev_mix=0.25)
+room = dict(rev_on=1, rev_size=0.3, rev_decay=0.8, rev_predelay=10, rev_tone=5000, rev_mix=0.15)
+hall = dict(rev_on=1, rev_size=0.7, rev_decay=2.4, rev_predelay=30, rev_tone=6000, rev_mix=0.25)
 slap = dict(dly_on=1, dly_sync=0, dly_time=110, dly_feedback=0.1, dly_mix=0.18, dly_tone=3000)
 dotted = dict(dly_on=1, dly_sync=1, dly_division=1, dly_feedback=0.35, dly_mix=0.22, dly_tone=4000, dly_pingpong=1)
 tight_double = dict(dbl_on=1, dbl_mix=1.0, dbl_width=1, dbl_spread=12, dbl_humanize=0.3)
@@ -67,13 +67,13 @@ PRESETS = {
         gate_threshold=-62, amp_input=4, eq_lowcut=120, eq_low=-1, eq_mid2=3, eq_mid2_freq=1600, eq_highcut=8000,
         dbl_on=1, dbl_mix=0.7, dbl_spread=14, **room)),
     # Rough starting points in the style of known tones, built from the gear on disk.
-    "Style - Gojira-ish Tight Metal": (evh("Red", ts9=True), dict(
+    "Metal - Gojira-ish Tight": (evh("Red", ts9=True), dict(
         gate_threshold=-50, gate_release=25, eq_lowcut=100, eq_low=1, eq_mid1=-1.5, eq_mid1_freq=400,
         eq_mid2=2, eq_mid2_freq=1200, eq_highcut=8000, **tight_double)),
-    "Style - Mayer-ish Clean": (twin("CLEAN"), dict(
+    "Blues - Mayer-ish Clean": (twin("CLEAN"), dict(
         gate_threshold=-75, comp_on=1, comp_threshold=-26, comp_ratio=3, comp_attack=12, comp_release=200,
         comp_makeup=5, amp_input=2, eq_lowcut=80, eq_low=1, eq_mid1=1, eq_mid1_freq=350, eq_high=-1.5, eq_highcut=7000, **hall, **slap)),
-    "Style - Blink-ish Pop Punk": (jcm("HI GAIN"), dict(
+    "Pop Punk - Blink-ish": (jcm("HI GAIN"), dict(
         gate_threshold=-55, gate_release=40, eq_lowcut=95, eq_low=1.5, eq_mid1=-4, eq_mid1_freq=500,
         eq_mid2=1, eq_mid2_freq=2500, eq_highcut=9000, **tight_double)),
     # Pairs for real double tracking: record the part twice, pan one take left and one right.
@@ -116,7 +116,7 @@ PRESETS = {
     "Nikous - Lead clean": (twin("BRIGHT"), dict(
         gate_threshold=-72, comp_on=1, comp_threshold=-30, comp_ratio=5, comp_attack=5, comp_release=150, comp_makeup=8,
         amp_input=-4, eq_lowcut=90, eq_mid1=-2, eq_mid1_freq=250, eq_mid2=3, eq_mid2_freq=2500, eq_high=3, eq_highcut=12000,
-        rev_on=1, rev_size=0.2, rev_predelay=4, rev_tone=9000, rev_mix=0.12)),
+        rev_on=1, rev_size=0.2, rev_decay=0.6, rev_predelay=4, rev_tone=9000, rev_mix=0.12)),
     "Nikous - High gain": (evh("Red", ts9=True), dict(
         gate_threshold=-50, gate_release=30, eq_lowcut=100, eq_mid1=-2.5, eq_mid1_freq=400, eq_mid2=-1, eq_mid2_freq=3500,
         eq_highcut=9000, comp_on=1, comp_threshold=-14, comp_ratio=2, comp_attack=20, comp_makeup=1)),
@@ -136,10 +136,31 @@ PRESETS = {
         eq_lowcut=90, eq_mid1=2, eq_mid1_freq=800, eq_highcut=8500, **hall, **dotted)),
 }
 
-# The AmpStack library: Music/AmpStack on every system.
+# The AmpStack library: Music/AmpStack on every system. Factory presets go into one folder per genre
+# ("Pop Punk/Pop Punk - Blink-ish"); pairs and general chains into Special. The Nikous presets are the
+# user's own: they go into User/Nikous and never into the repo.
 library = pathlib.Path(os.environ.get("AMPSTACK_HOME", pathlib.Path.home() / "Music" / "AmpStack"))
-out_dirs = [library / "Presets" / "Factory",
-            pathlib.Path(__file__).resolve().parent.parent / "plugins/ampstack/presets"]
+factory_dirs = [library / "Presets" / "Factory", pathlib.Path(__file__).resolve().parent.parent / "plugins/ampstack/presets"]
+own_dir = library / "Presets" / "User" / "Nikous"
+
+def targets(name):
+    group = name.split(" - ")[0]
+    if group == "Nikous":
+        return [own_dir]
+    folder = "Special" if group in ("Pair", "General") else group
+    return [d / folder for d in factory_dirs]
+
+# Start clean: everything this script wrote before (any layout), but not the plugin's General presets.
+generated_names = set(PRESETS) | {"Style - Gojira-ish Tight Metal", "Style - Mayer-ish Clean", "Style - Blink-ish Pop Punk",
+                                  "Nikous - Rhythm L (blues crunch)", "Nikous - Rhythm R (blues crunch)", "Nikous - Bass (DI)"}
+for d in factory_dirs + [own_dir]:
+    if d.exists():
+        for f in d.rglob("*.ampstack"):
+            if f.stem in generated_names:
+                f.unlink()
+        for sub in sorted(d.rglob("*"), reverse=True):
+            if sub.is_dir() and not any(sub.iterdir()):
+                sub.rmdir()
 
 levels = {}
 if "--levels" in sys.argv:
@@ -162,7 +183,7 @@ for name, (model, overrides) in PRESETS.items():
              f'<AmpStack model={quoteattr(str(model) if model else "")} impulse="">']
     lines += [f'  <PARAM id="{k}" value="{float(v)}"/>' for k, v in sorted(values.items())]
     lines.append("</AmpStack>\n")
-    for d in out_dirs:
+    for d in targets(name):
         d.mkdir(parents=True, exist_ok=True)
         (d / f"{name}.ampstack").write_text("\n".join(lines))
     print("wrote", name, "->", model.name if model else "(no amp)")

@@ -48,9 +48,27 @@ void PresetManager::ensureFactoryPresets()
     }
 }
 
+// Presets may sit in subfolders (Factory/Pop Punk/..., User/Nikous/...); a name is unique per root.
 juce::File PresetManager::fileIn (const juce::File& dir, const juce::String& name) const
 {
-    return dir.getChildFile (juce::File::createLegalFileName (name) + extension);
+    const auto fileName = juce::File::createLegalFileName (name) + extension;
+    const auto direct = dir.getChildFile (fileName);
+    if (direct.existsAsFile())
+        return direct;
+    for (const auto& f : dir.findChildFiles (juce::File::findFiles, true, fileName))
+        return f;
+    return direct;
+}
+
+juce::String PresetManager::groupOf (const juce::String& name) const
+{
+    for (const auto& root : { userDir, factoryDir })
+    {
+        const auto f = fileIn (root, name);
+        if (f.existsAsFile())
+            return f.getParentDirectory() == root ? juce::String() : f.getParentDirectory().getRelativePathFrom (root);
+    }
+    return {};
 }
 
 juce::File PresetManager::fileFor (const juce::String& name) const
@@ -67,7 +85,7 @@ bool PresetManager::isFactory (const juce::String& name) const
 juce::StringArray PresetManager::namesIn (const juce::File& dir)
 {
     juce::StringArray names;
-    for (const auto& f : dir.findChildFiles (juce::File::findFiles, false, juce::String ("*") + extension))
+    for (const auto& f : dir.findChildFiles (juce::File::findFiles, true, juce::String ("*") + extension))
         names.add (f.getFileNameWithoutExtension());
     names.sortNatural();
     return names;
@@ -158,26 +176,31 @@ void PresetManager::writeFactoryPresets()
     };
 
     const std::vector<Factory> factory {
-        { "Clean Stereo", { { ids::gateOn, 1 }, { ids::gateThreshold, -70 }, { ids::compOn, 1 }, { ids::compThreshold, -26 },
+        { "General - Clean Stereo", { { ids::gateOn, 1 }, { ids::gateThreshold, -70 }, { ids::compOn, 1 }, { ids::compThreshold, -26 },
                             { ids::compRatio, 3 }, { ids::dblOn, 1 }, { ids::dblMix, 0.55f }, { ids::dblSpread, 18 } } },
-        { "Tight Rhythm Double", { { ids::gateOn, 1 }, { ids::gateThreshold, -55 }, { ids::gateRelease, 40 }, { ids::eqOn, 1 },
+        { "General - Tight Rhythm Double", { { ids::gateOn, 1 }, { ids::gateThreshold, -55 }, { ids::gateRelease, 40 }, { ids::eqOn, 1 },
                                    { ids::eqLowCut, 90 }, { ids::eqMid1, -2.5f }, { ids::eqMid1Freq, 400 }, { ids::eqHighCut, 9000 },
                                    { ids::dblOn, 1 }, { ids::dblMix, 1 }, { ids::dblSpread, 12 }, { ids::dblHumanize, 0.35f } } },
-        { "Lead Mono", { { ids::gateOn, 1 }, { ids::gateThreshold, -62 }, { ids::compOn, 1 }, { ids::compThreshold, -20 },
+        { "General - Lead Mono", { { ids::gateOn, 1 }, { ids::gateThreshold, -62 }, { ids::compOn, 1 }, { ids::compThreshold, -20 },
                          { ids::compRatio, 4 }, { ids::eqMid2, 2 }, { ids::eqMid2Freq, 1600 }, { ids::dblOn, 0 } } },
-        { "Octave Down Fuzz", { { ids::pitchOn, 1 }, { ids::pitchMode, 0 }, { ids::octDown, 0.8f }, { ids::octUp, 0 },
+        { "General - Octave Down Fuzz", { { ids::pitchOn, 1 }, { ids::pitchMode, 0 }, { ids::octDown, 0.8f }, { ids::octUp, 0 },
                                 { ids::octDry, 0.8f }, { ids::gateOn, 1 } } },
-        { "Guitar + Bass", { { ids::bassOn, 1 }, { ids::bassLevel, -4 }, { ids::bassTone, 450 }, { ids::bassDrive, 0.35f },
+        { "General - Guitar + Bass", { { ids::bassOn, 1 }, { ids::bassLevel, -4 }, { ids::bassTone, 450 }, { ids::bassDrive, 0.35f },
                              { ids::dblOn, 1 }, { ids::dblMix, 0.6f }, { ids::gateOn, 1 } } },
-        { "Drop D Shift", { { ids::pitchOn, 1 }, { ids::pitchMode, 1 }, { ids::shiftSemitones, -2 }, { ids::shiftMix, 1 } } },
+        { "General - Drop D Shift", { { ids::pitchOn, 1 }, { ids::pitchMode, 1 }, { ids::shiftSemitones, -2 }, { ids::shiftMix, 1 } } },
     };
 
     auto& apvts = processor.getState();
     const auto saved = apvts.copyState();
+    const auto special = factoryDir.getChildFile ("Special");
+    special.createDirectory();
+    // Before 0.3 these sat loose in Factory under their short names.
+    for (auto old : { "General - Clean Stereo", "Tight Rhythm Double", "Lead Mono", "Octave Down Fuzz", "Guitar + Bass", "Drop D Shift" })
+        factoryDir.getChildFile (juce::String (old) + extension).deleteFile();
 
     for (const auto& preset : factory)
     {
-        if (fileIn (factoryDir, preset.name).existsAsFile())
+        if (special.getChildFile (juce::String (preset.name) + extension).existsAsFile())
             continue;
 
         for (auto* p : processor.getParameters())
@@ -188,7 +211,7 @@ void PresetManager::writeFactoryPresets()
             if (auto* p = apvts.getParameter (id))
                 p->setValueNotifyingHost (p->convertTo0to1 (value));
 
-        processor.createStateXml (false)->writeTo (fileIn (factoryDir, preset.name));
+        processor.createStateXml (false)->writeTo (special.getChildFile (juce::String (preset.name) + extension));
     }
 
     apvts.replaceState (saved);

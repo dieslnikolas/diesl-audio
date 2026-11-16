@@ -22,6 +22,49 @@ GainControl::GainControl (juce::AudioProcessorValueTreeState& state, const juce:
     knob.setDoubleClickReturnValue (true, 0.0);
 }
 
+namespace
+{
+    // Small text pill: green outline when on, red when off, filled while it is working.
+    class Pill : public juce::ToggleButton
+    {
+    public:
+        explicit Pill (const juce::String& t) : juce::ToggleButton (t) {}
+        bool active = false;
+        void paintButton (juce::Graphics& g, bool over, bool) override
+        {
+            const auto colour = getToggleState() ? palette::on : palette::off;
+            auto r = getLocalBounds().toFloat().reduced (1.0f);
+            if (getToggleState() && active)
+            {
+                g.setColour (colour.withAlpha (0.35f));
+                g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+            }
+            g.setColour (colour.withAlpha (over ? 1.0f : 0.8f));
+            g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 1.2f);
+            g.setFont (AmpLookAndFeel::font (10.5f, true));
+            g.drawText (getButtonText(), r, juce::Justification::centred);
+        }
+    };
+} // namespace
+
+void GainControl::addSwitch (juce::AudioProcessorValueTreeState& state, const juce::String& paramId, const juce::String& label)
+{
+    pill = std::make_unique<Pill> (label);
+    pill->setTooltip (parameterHelp (paramId) + " Lights up while it is catching peaks.");
+    pillAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, paramId, *pill);
+    addAndMakeVisible (*pill);
+    resized();
+}
+
+void GainControl::setSwitchActive (bool limiting)
+{
+    if (auto* p = dynamic_cast<Pill*> (pill.get()); p != nullptr && p->active != limiting)
+    {
+        p->active = limiting;
+        p->repaint();
+    }
+}
+
 void GainControl::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().withTrimmedRight (56).reduced (0, 8);
@@ -40,6 +83,8 @@ void GainControl::resized()
     knob.setBounds (r.removeFromRight (50).withSizeKeepingCentre (48, 48));
     r.removeFromRight (6);
     meter.setBounds (r.reduced (0, 8).withTrimmedTop (24).withHeight (8));
+    if (pill != nullptr)
+        pill->setBounds (r.reduced (0, 8).removeFromTop (18).withSizeKeepingCentre (46, 16).translated (-6, 0));
 }
 
 HeaderBar::HeaderBar (AmpStackProcessor& p)
@@ -47,6 +92,7 @@ HeaderBar::HeaderBar (AmpStackProcessor& p)
       input (p.getState(), ids::inGain, "IN"),
       output (p.getState(), ids::outGain, "OUT")
 {
+    output.addSwitch (p.getState(), ids::limOn, "LIMIT");
     auto& presets = processor.getPresets();
     prevPreset.onClick = [this] { guardPresetChange ([this] { processor.getPresets().step (-1); }); };
     nextPreset.onClick = [this] { guardPresetChange ([this] { processor.getPresets().step (1); }); };
@@ -96,31 +142,44 @@ void HeaderBar::showPresetMenu()
     juce::StringArray all;
     juce::PopupMenu menu;
 
-    // Factory presets grouped by the part before " - " (Pop Punk, Pair, Nikous, ...).
-    menu.addSectionHeader ("Factory");
-    std::map<juce::String, juce::PopupMenu> groups;
-    juce::StringArray groupOrder;
-    for (const auto& name : presets.getFactoryNames())
+    // Factory presets grouped by their folder (genres, Special); the genre prefix in the name is dropped
+    // inside its own submenu. User presets: top-level ones directly, subfolders as submenus.
+    auto addGrouped = [&] (const juce::StringArray& names, bool factory)
     {
-        all.add (name);
-        const auto group = name.contains (" - ") ? name.upToFirstOccurrenceOf (" - ", false, false) : juce::String ("General");
-        const auto label = name.contains (" - ") ? name.fromFirstOccurrenceOf (" - ", false, false) : name;
-        if (! groupOrder.contains (group))
-            groupOrder.add (group);
-        groups[group].addItem (all.size(), label, true, name == current);
-    }
-    for (const auto& g : groupOrder)
-        menu.addSubMenu (g, groups[g], true, nullptr, current.startsWith (g + " - ") || (g == "General" && presets.isFactory (current) && ! current.contains (" - ")));
+        std::map<juce::String, juce::PopupMenu> groups;
+        juce::StringArray order;
+        for (const auto& name : names)
+        {
+            all.add (name);
+            auto group = presets.groupOf (name);
+            if (factory && group.isEmpty())
+                group = name.contains (" - ") ? name.upToFirstOccurrenceOf (" - ", false, false) : juce::String ("Special");
+            if (group.isEmpty())
+            {
+                menu.addItem (all.size(), name, true, name == current);
+                continue;
+            }
+            const auto label = name.startsWith (group + " - ") ? name.fromFirstOccurrenceOf (" - ", false, false) : name;
+            if (! order.contains (group))
+                order.add (group);
+            groups[group].addItem (all.size(), label, true, name == current);
+        }
+        order.sortNatural();
+        // Special goes last among the factory folders.
+        if (order.removeString ("Special"), groups.count ("Special"))
+            order.add ("Special");
+        for (const auto& g : order)
+            menu.addSubMenu (g, groups[g], true, nullptr, presets.groupOf (current) == g);
+    };
+
+    menu.addSectionHeader ("Factory");
+    addGrouped (presets.getFactoryNames(), true);
 
     menu.addSectionHeader ("User");
     const auto user = presets.getUserNames();
     if (user.isEmpty())
         menu.addItem (-1, "Nothing saved yet - edit a preset and press Save", false);
-    for (const auto& name : user)
-    {
-        all.add (name);
-        menu.addItem (all.size(), name, true, name == current);
-    }
+    addGrouped (user, false);
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetButton).withMinimumWidth (presetButton.getWidth()),
                         [this, all] (int r) {
@@ -268,6 +327,7 @@ void HeaderBar::timerCallback()
 {
     input.setLevel (processor.inputPeak.exchange (0.0f));
     output.setLevel (processor.outputPeak.exchange (0.0f));
+    output.setSwitchActive (processor.getLimiterReduction() < -0.1f);
 
     const auto text = "CPU " + juce::String (juce::roundToInt (processor.getCpuLoad() * 100.0)) + "%";
     if (text != cpuText)

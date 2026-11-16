@@ -99,8 +99,12 @@ public:
 
     // --- Metering ------------------------------------------------------------------------------
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
+    // For the gate / compressor graphs: input peak (linear) and deepest gain reduction (dB, <= 0)
+    // since the UI last took them with exchange().
+    std::atomic<float> gateInputPeak { 0.0f }, compInputPeak { 0.0f }, gateMaxReduction { 0.0f }, compMaxReduction { 0.0f };
     float getGateReduction() const { return gate.reduction.load(); }
     float getCompReduction() const { return comp.reduction.load(); }
+    float getLimiterReduction() const { return limiter.reduction.load(); }
     double getCpuLoad() { return loadMeasurer.getLoadAsProportion(); }
 
     // --- Tuner ---------------------------------------------------------------------------------
@@ -143,6 +147,7 @@ private:
     juce::dsp::Convolution cab;
     StereoDelay delay;
     Reverb reverb;
+    Limiter limiter;
     double bpm = 120.0;
 
     struct NamSlot

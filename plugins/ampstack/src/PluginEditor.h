@@ -30,7 +30,7 @@ public:
 private:
     AmpStackProcessor& processor;
     AmpLookAndFeel lookAndFeel;
-    juce::TooltipWindow tooltips { this, 600 };
+    DelayedTooltipWindow tooltips { this };
     HeaderBar header;
     ChainStrip chain;
     ModulePanel modulePanel;

@@ -69,8 +69,11 @@ juce::String parameterHelp (const juce::String& id)
 {
     static const std::map<juce::String, juce::String> help {
         { ids::inGain, "How hard your guitar hits the plugin. If the IN meter stays low, turn it up; if it hits red, turn it down." },
+        { ids::limOn, "Safety limiter at the very end: catches peaks so the track never clips. Leave it on." },
+        { ids::limCeiling, "Highest level the limiter lets through." },
         { ids::outGain, "Overall volume of everything. Use it to match the level of your other tracks." },
         { ids::gateThreshold, "Below this level the sound is muted, which kills hum and hiss between notes. Raise it until the noise is gone, lower it if note endings get cut." },
+        { ids::gateAttack, "How fast the gate opens when you hit a string. Fast keeps the pick attack, slower gives a soft swell." },
         { ids::gateRelease, "How fast the gate closes after you stop playing. Short is tight for metal, long lets notes ring out." },
         { ids::compThreshold, "Level where squeezing starts. Lower it for a more even, sustaining sound." },
         { ids::compRatio, "How hard loud notes are pushed down. 2:1 is gentle, 8:1 and more is a strong squash." },
@@ -104,7 +107,8 @@ juce::String parameterHelp (const juce::String& id)
         { ids::dlyFeedback, "How many echoes you hear: low = one or two, high = a long trail." },
         { ids::dlyMix, "How loud the echoes are compared to your guitar." },
         { ids::dlyTone, "Darkens the echoes so they sit behind the guitar instead of fighting it." },
-        { ids::revSize, "Size of the room: small for a tight space, large for a hall." },
+        { ids::revSize, "Size of the space: small for a booth or room, large for a hall. Bigger also spreads the echoes further apart." },
+        { ids::revDecay, "How long the reverb rings after you stop: under 1 s for a room, 2-4 s for a hall." },
         { ids::revPredelay, "Small gap before the reverb starts, keeps the attack clear." },
         { ids::revTone, "Brightness of the reverb tail. Lower is darker and softer." },
         { ids::revMix, "How much reverb you hear." },
@@ -122,10 +126,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     Layout layout;
 
     addFloat (layout, ids::inGain, "Input", Range (-24.0f, 24.0f, 0.1f), 0.0f, formatDb);
+    addBool (layout, ids::limOn, "Limiter", true);
+    addFloat (layout, ids::limCeiling, "Limiter Ceiling", Range (-12.0f, 0.0f, 0.1f), -1.0f, formatDb);
     addFloat (layout, ids::outGain, "Output", Range (-36.0f, 12.0f, 0.1f), 0.0f, formatDb);
 
     addBool (layout, ids::gateOn, "Gate On", true);
     addFloat (layout, ids::gateThreshold, "Gate Threshold", Range (-90.0f, -20.0f, 0.1f), -60.0f, formatDb);
+    addFloat (layout, ids::gateAttack, "Gate Attack", skewed (0.1f, 50.0f, 2.0f), 0.8f, formatMs);
     addFloat (layout, ids::gateRelease, "Gate Release", skewed (5.0f, 500.0f, 60.0f), 60.0f, formatMs);
 
     addBool (layout, ids::compOn, "Comp On", false);
@@ -184,6 +191,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 
     addBool (layout, ids::revOn, "Reverb On", false);
     addFloat (layout, ids::revSize, "Reverb Size", Range (0.0f, 1.0f), 0.4f, formatPercent);
+    addFloat (layout, ids::revDecay, "Reverb Decay", skewed (0.2f, 10.0f, 1.5f), 1.5f,
+              [] (float v, int) { return juce::String (v, v < 10.0f ? 2 : 1) + " s"; });
     addFloat (layout, ids::revPredelay, "Reverb Pre-delay", Range (0.0f, 150.0f, 0.1f), 15.0f, formatMs);
     addFloat (layout, ids::revTone, "Reverb Tone", skewed (1000.0f, 16000.0f, 5000.0f), 6000.0f, formatHz);
     addFloat (layout, ids::revMix, "Reverb Mix", Range (0.0f, 1.0f), 0.2f, formatPercent);

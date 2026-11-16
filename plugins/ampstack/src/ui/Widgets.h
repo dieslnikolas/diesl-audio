@@ -8,6 +8,34 @@
 namespace ampstack
 {
 
+// Tooltips that wait on every element. JUCE's TooltipWindow shows the next tip at once while one was just
+// visible, so sweeping across the UI pops help everywhere; here each newly hovered element starts its own
+// delay from zero.
+class DelayedTooltipWindow : public juce::TooltipWindow
+{
+public:
+    explicit DelayedTooltipWindow (juce::Component* parent, int delayMs = 800)
+        : juce::TooltipWindow (parent, 30), delay ((juce::uint32) delayMs) {}
+
+    juce::String getTipFor (juce::Component& c) override
+    {
+        const auto now = juce::Time::getApproximateMillisecondCounter();
+        const auto tip = juce::TooltipWindow::getTipFor (c);
+        if (&c != hovered.getComponent() || tip != hoveredTip)
+        {
+            hovered = &c;
+            hoveredTip = tip;
+            since = now;
+        }
+        return now - since >= delay ? tip : juce::String();
+    }
+
+private:
+    juce::Component::SafePointer<juce::Component> hovered;
+    juce::String hoveredTip;
+    juce::uint32 since = 0, delay;
+};
+
 // Rotary knob with its name underneath, bound to a parameter. Double-click resets to default.
 class Knob : public juce::Component
 {

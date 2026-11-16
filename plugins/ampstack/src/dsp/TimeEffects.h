@@ -142,12 +142,14 @@ public:
         static constexpr double lengthsMs[numLines] = { 29.7, 37.1, 41.1, 43.7, 53.3, 59.1, 67.9, 73.1 };
         for (int k = 0; k < numLines; ++k)
         {
-            lengths[k] = (float) (lengthsMs[k] * 0.001 * sr);
-            lines[k].resize ((int) lengths[k] + 64);
+            baseLengths[k] = (float) (lengthsMs[k] * 0.001 * sr);
+            lengths[k] = baseLengths[k];
+            lines[k].resize ((int) (baseLengths[k] * maxScale) + 64);
             lfoRate[k] = (float) (2.0 * std::numbers::pi * (0.31 + 0.13 * k) / sr);
             lfoPhase[k] = 0.7f * (float) k;
         }
-        lastSize = lastTone = -1.0f;
+        lastScale = lastDecay = lastTone = -1.0f;
+        roomScale = -1.0f;
         reset();
     }
 
@@ -161,16 +163,25 @@ public:
         damp.fill (0.0f);
     }
 
-    // size 0..1 (decay ~0.4 s .. 8 s), predelayMs 0..150, toneHz damping cutoff, mix 0..1, width 0..1
-    void process (float* left, float* right, int n, float size, float predelayMs, float toneHz, float mix, float width = 1.0f)
+    // size 0..1 = room dimensions (small booth .. big hall), decay = RT60 in seconds, predelayMs 0..150,
+    // toneHz damping cutoff, mix 0..1, width 0..1
+    void process (float* left, float* right, int n, float size, float decaySeconds, float predelayMs, float toneHz, float mix,
+                  float width = 1.0f)
     {
-        if (size != lastSize || toneHz != lastTone)
+        // Size scales the delay lines; it glides per block so turning the knob does not click.
+        const float targetScale = minScale + (maxScale - minScale) * std::clamp (size, 0.0f, 1.0f);
+        roomScale = roomScale < 0.0f ? targetScale : roomScale + 0.25f * (targetScale - roomScale);
+        if (std::abs (roomScale - lastScale) > 1.0e-4f || decaySeconds != lastDecay || toneHz != lastTone)
         {
-            const double t60 = 0.4 * std::pow (20.0, (double) size);
+            const double t60 = std::max (0.1, (double) decaySeconds);
             for (int k = 0; k < numLines; ++k)
+            {
+                lengths[k] = baseLengths[k] * roomScale;
                 gain[k] = (float) std::pow (10.0, -3.0 * lengths[k] / (t60 * sampleRate));
+            }
             dampCoeff = (float) std::exp (-2.0 * std::numbers::pi * toneHz / sampleRate);
-            lastSize = size;
+            lastScale = roomScale;
+            lastDecay = decaySeconds;
             lastTone = toneHz;
         }
 
@@ -233,7 +244,10 @@ private:
     DelayLine lines[numLines];
     float lengths[numLines] {}, gain[numLines] {}, lfoRate[numLines] {}, lfoPhase[numLines] {};
     std::array<float, numLines> damp {};
-    float dampCoeff = 0.5f, lastSize = -1.0f, lastTone = -1.0f;
+    static constexpr float minScale = 0.35f, maxScale = 1.6f;
+    float baseLengths[numLines] {};
+    float roomScale = -1.0f, lastScale = -1.0f, lastDecay = -1.0f;
+    float dampCoeff = 0.5f, lastTone = -1.0f;
 };
 
 } // namespace ampstack

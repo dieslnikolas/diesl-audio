@@ -10,8 +10,8 @@ struct AmpStackProcessor::Params
     explicit Params (juce::AudioProcessorValueTreeState& s)
     {
         auto get = [&s] (const char* id) { return s.getRawParameterValue (id); };
-        inGain = get (ids::inGain); outGain = get (ids::outGain);
-        gateOn = get (ids::gateOn); gateThreshold = get (ids::gateThreshold); gateRelease = get (ids::gateRelease);
+        inGain = get (ids::inGain); outGain = get (ids::outGain); limOn = get (ids::limOn); limCeiling = get (ids::limCeiling);
+        gateOn = get (ids::gateOn); gateThreshold = get (ids::gateThreshold); gateRelease = get (ids::gateRelease); gateAttack = get (ids::gateAttack);
         compOn = get (ids::compOn); compThreshold = get (ids::compThreshold); compRatio = get (ids::compRatio);
         compAttack = get (ids::compAttack); compRelease = get (ids::compRelease); compMakeup = get (ids::compMakeup);
         pitchOn = get (ids::pitchOn); pitchMode = get (ids::pitchMode);
@@ -20,7 +20,7 @@ struct AmpStackProcessor::Params
         pedalOn = get (ids::pedalOn); pedalInput = get (ids::pedalInput); pedalOutput = get (ids::pedalOutput);
         dlyOn = get (ids::dlyOn); dlyTime = get (ids::dlyTime); dlySync = get (ids::dlySync); dlyDivision = get (ids::dlyDivision);
         dlyFeedback = get (ids::dlyFeedback); dlyMix = get (ids::dlyMix); dlyTone = get (ids::dlyTone); dlyPingPong = get (ids::dlyPingPong);
-        revOn = get (ids::revOn); revSize = get (ids::revSize); revPredelay = get (ids::revPredelay); revTone = get (ids::revTone);
+        revOn = get (ids::revOn); revSize = get (ids::revSize); revDecay = get (ids::revDecay); revPredelay = get (ids::revPredelay); revTone = get (ids::revTone);
         revMix = get (ids::revMix);
         ampOn = get (ids::ampOn); ampInput = get (ids::ampInput); ampOutput = get (ids::ampOutput); ampNormalise = get (ids::ampNormalise);
         cabOn = get (ids::cabOn); cabLevel = get (ids::cabLevel);
@@ -33,13 +33,13 @@ struct AmpStackProcessor::Params
         guitarLevel = get (ids::guitarLevel);
     }
 
-    std::atomic<float>* inGain, *outGain;
-    std::atomic<float>* gateOn, *gateThreshold, *gateRelease;
+    std::atomic<float>* inGain, *outGain, *limOn, *limCeiling;
+    std::atomic<float>* gateOn, *gateThreshold, *gateRelease, *gateAttack;
     std::atomic<float>* compOn, *compThreshold, *compRatio, *compAttack, *compRelease, *compMakeup;
     std::atomic<float>* pitchOn, *pitchMode, *octDown, *octUp, *octDry, *shiftSemitones, *shiftMix;
     std::atomic<float>* pedalOn, *pedalInput, *pedalOutput;
     std::atomic<float>* dlyOn, *dlyTime, *dlySync, *dlyDivision, *dlyFeedback, *dlyMix, *dlyTone, *dlyPingPong;
-    std::atomic<float>* revOn, *revSize, *revPredelay, *revTone, *revMix;
+    std::atomic<float>* revOn, *revSize, *revDecay, *revPredelay, *revTone, *revMix;
     std::atomic<float>* ampOn, *ampInput, *ampOutput, *ampNormalise;
     std::atomic<float>* cabOn, *cabLevel;
     std::atomic<float>* eqOn, *eqLowCut, *eqLow, *eqMid1, *eqMid1Freq, *eqMid2, *eqMid2Freq, *eqHigh, *eqHighCut;
@@ -69,6 +69,12 @@ namespace
         }
         for (int i = 0; i < n; ++i)
             d[i] *= g.getNextValue();
+    }
+
+    void storeMin (std::atomic<float>& a, float v)
+    {
+        float cur = a.load (std::memory_order_relaxed);
+        while (v < cur && ! a.compare_exchange_weak (cur, v, std::memory_order_relaxed)) {}
     }
 
     void storeMax (std::atomic<float>& a, float v)
@@ -154,6 +160,7 @@ void AmpStackProcessor::prepareDsp()
     cab.prepare ({ sampleRate, (juce::uint32) maxBlock, 1 });
     delay.prepare (sampleRate);
     reverb.prepare (sampleRate);
+    limiter.prepare (sampleRate);
 
     for (auto* buf : { &octDownBuf, &octUpBuf, &subBuf, &bassBuf, &rightBuf })
         buf->assign ((size_t) maxBlock, 0.0f);
@@ -237,8 +244,10 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
 
     if (const bool isOn = on (p->gateOn); enabled (Module::gate, isOn) || isOn)
     {
-        gate.setParameters (val (p->gateThreshold), val (p->gateRelease));
+        gate.setParameters (val (p->gateThreshold), val (p->gateRelease), val (p->gateAttack));
+        storeMax (gateInputPeak, peakOf (x, n));
         gate.process (x, n);
+        storeMin (gateMaxReduction, gate.reduction.load());
     }
     else
         gate.reduction.store (0.0f);
@@ -246,7 +255,9 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
     if (const bool isOn = on (p->compOn); enabled (Module::comp, isOn) || isOn)
     {
         comp.setParameters (val (p->compThreshold), val (p->compRatio), val (p->compAttack), val (p->compRelease), val (p->compMakeup));
+        storeMax (compInputPeak, peakOf (x, n));
         comp.process (x, n);
+        storeMin (compMaxReduction, comp.reduction.load());
     }
     else
         comp.reduction.store (0.0f);
@@ -403,7 +414,7 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
         {
             if (enabled (Module::reverb, true))
                 reverb.reset();
-            reverb.process (left, right, n, val (p->revSize), val (p->revPredelay), val (p->revTone), val (p->revMix));
+            reverb.process (left, right, n, val (p->revSize), val (p->revDecay), val (p->revPredelay), val (p->revTone), val (p->revMix));
         }
         else
             wasOn[(size_t) Module::reverb] = false;
@@ -462,6 +473,11 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
         if (numOut > 1)
             juce::FloatVectorOperations::multiply (right, outGain.getTargetValue(), n);
     }
+
+    if (on (p->limOn))
+        limiter.process (left, numOut > 1 ? right : nullptr, n, val (p->limCeiling));
+    else
+        limiter.reduction.store (0.0f);
 
     storeMax (outputPeak, std::max (peakOf (left, n), numOut > 1 ? peakOf (right, n) : 0.0f));
 }
