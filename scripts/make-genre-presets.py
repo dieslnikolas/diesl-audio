@@ -29,13 +29,14 @@ DEFAULTS = {
 # The old channel names map onto the kit: the JCM800 capture is one high-gain setting, so the lower
 # "channels" are that capture with less input gain; the cleaner British sounds come from the AC30 pack.
 TWIN, AC30, JCM, EVH = "@Amps/Fender Twin Reverb|", "@Amps/Vox AC30|", "@Amps/Marshall JCM800|", "@Amps/EVH 5150 III|"
+ORANGE = "@Amps/Orange Rockerverb|"
 BASSMAN = "@Cabs/Fender Bassman 2x12|sm57 - cap edge"
 GREENBACK = "@Cabs/Marshall 4x12 Greenback|sm57 1.75in"
 V30 = "@Cabs/Mesa 4x12 V30|v30 sm57 1"
 
 def jcm(ch):
     if ch == "CLEAN":
-        return (AC30 + "historic chime", GREENBACK, {})
+        return (AC30 + "historic chime", GREENBACK, {"amp_input": -6})
     if ch == "EDGE":
         return (AC30 + "edge of breakup", GREENBACK, {})
     gain = {"CRUNCH": -6, "HOT": -2, "LEAD": 2, "HI GAIN": 4}[ch]
@@ -45,8 +46,14 @@ def evh(ch, ts9=False):
     flavour = "mid forward" if ts9 else "balanced"
     return (EVH + f"{ch.lower()} {flavour}", V30, {})
 
+def orange(ch):
+    # Rockerverb amp head captures: "Crunchy" and "Nasty" channels, through the V30 4x12 like an Orange PPC412.
+    return (ORANGE + ("crunchy" if ch == "CRUNCH" else "nasty"), V30, {})
+
 def twin(ch):
-    return (TWIN, BASSMAN, {"amp_input": 2} if ch == "WARM" else {})
+    # The Twin capture was taken at volume 4 and breaks up when pushed; with the compressor in front (its
+    # makeup gain goes into the amp) a clean preset needs the input well down to stay clean.
+    return (TWIN, BASSMAN, {"amp_input": -6 if ch == "WARM" else -10})
 
 room = dict(rev_on=1, rev_size=0.3, rev_decay=0.8, rev_predelay=10, rev_tone=5000, rev_mix=0.15)
 hall = dict(rev_on=1, rev_size=0.7, rev_decay=2.4, rev_predelay=30, rev_tone=6000, rev_mix=0.25)
@@ -61,6 +68,12 @@ PRESETS = {
     "Pop Punk - Modern Wall": (evh("Blue", ts9=True), dict(
         gate_threshold=-52, gate_release=35, eq_lowcut=100, eq_low=1.5, eq_mid1=-3, eq_mid1_freq=500,
         eq_mid2=1, eq_mid2_freq=2500, eq_highcut=9000, **tight_double)),
+    "Pop Punk - Orange Crunch": (orange("CRUNCH"), dict(
+        gate_threshold=-56, gate_release=40, eq_lowcut=95, eq_low=1, eq_mid1=-1.5, eq_mid1_freq=500,
+        eq_mid2=2, eq_mid2_freq=1800, eq_highcut=9500, **tight_double)),
+    "Pop Punk - Orange Wall": (orange("NASTY"), dict(
+        gate_threshold=-52, gate_release=35, eq_lowcut=100, eq_low=1.5, eq_mid1=-2.5, eq_mid1_freq=450,
+        eq_mid2=1.5, eq_mid2_freq=2200, eq_highcut=9000, **tight_double)),
     "Alternative - Grunge": (jcm("HI GAIN"), dict(
         gate_threshold=-55, eq_lowcut=80, eq_low=2, eq_mid1=-3.5, eq_mid1_freq=600, eq_mid2=0.5, eq_mid2_freq=1800,
         eq_highcut=8000, dbl_on=1, dbl_mix=0.8, dbl_spread=18, dbl_humanize=0.6)),
@@ -69,7 +82,7 @@ PRESETS = {
         eq_highcut=8500, **tight_double)),
     "Blues - Warm Clean": (twin("WARM"), dict(
         gate_threshold=-72, comp_on=1, comp_threshold=-28, comp_ratio=2.5, comp_attack=15, comp_release=180,
-        comp_makeup=4, amp_input=3, eq_low=-1, eq_mid1=1.5, eq_mid1_freq=700, eq_highcut=7500, **room, **slap)),
+        comp_makeup=4, eq_low=-1, eq_mid1=1.5, eq_mid1_freq=700, eq_highcut=7500, **room, **slap)),
     "Blues - Edge of Breakup": (jcm("EDGE"), dict(
         gate_threshold=-68, amp_input=-3, eq_lowcut=80, eq_mid1=2, eq_mid1_freq=800, eq_high=-1, eq_highcut=8000, **room)),
     "Crunch - Classic Rock": (jcm("CRUNCH"), dict(
@@ -91,7 +104,7 @@ PRESETS = {
         eq_mid2=2, eq_mid2_freq=1200, eq_highcut=8000, **tight_double)),
     "Blues - Mayer-ish Clean": (twin("CLEAN"), dict(
         gate_threshold=-75, comp_on=1, comp_threshold=-26, comp_ratio=3, comp_attack=12, comp_release=200,
-        comp_makeup=5, amp_input=2, eq_lowcut=80, eq_low=1, eq_mid1=1, eq_mid1_freq=350, eq_high=-1.5, eq_highcut=7000, **hall, **slap)),
+        comp_makeup=5, eq_lowcut=80, eq_low=1, eq_mid1=1, eq_mid1_freq=350, eq_high=-1.5, eq_highcut=7000, **hall, **slap)),
     "Pop Punk - Blink-ish": (jcm("HI GAIN"), dict(
         gate_threshold=-55, gate_release=40, eq_lowcut=95, eq_low=1.5, eq_mid1=-4, eq_mid1_freq=500,
         eq_mid2=1, eq_mid2_freq=2500, eq_highcut=9000, **tight_double)),
@@ -100,7 +113,7 @@ PRESETS = {
     "Pair - Pop Punk L": (jcm("HOT"), dict(
         gate_threshold=-55, gate_release=40, eq_lowcut=90, eq_mid1=-2, eq_mid1_freq=450, eq_mid2=2, eq_mid2_freq=1000,
         eq_highcut=9000)),
-    "Pair - Pop Punk R": (evh("Blue", ts9=True), dict(
+    "Pair - Pop Punk R": (orange("NASTY"), dict(
         gate_threshold=-55, gate_release=40, eq_lowcut=100, eq_mid1=-2.5, eq_mid1_freq=500, eq_mid2=2, eq_mid2_freq=2200,
         eq_highcut=9500)),
     "Pair - Alternative L": (jcm("HI GAIN"), dict(
@@ -151,6 +164,14 @@ def targets(name):
     folder = "Special" if group in ("Pair", "General") else group
     return [d / folder for d in factory_dirs]
 
+# Output gains as they are now, for --relative (read before the clean-up below deletes the files).
+current_gain = {}
+for d in factory_dirs:
+    for f in d.rglob("*.ampstack") if d.exists() else []:
+        text = f.read_text()
+        gains = [float(v) for v in re.findall(r'id="(?:out_gain|amp_output)" value="(-?[\d.]+)"', text)]
+        current_gain.setdefault(f.stem, sum(gains))
+
 # Start clean: everything this script wrote before (any layout), but not the plugin's General presets.
 generated_names = set(PRESETS) | {"Style - Gojira-ish Tight Metal", "Style - Mayer-ish Clean", "Style - Blink-ish Pop Punk",
                                   "Nikous - Rhythm L (blues crunch)", "Nikous - Rhythm R (blues crunch)", "Nikous - Bass (DI)",
@@ -175,7 +196,15 @@ target = -18.0  # loudness of a -20 dB RMS guitar take after the preset (test: g
 
 for name, (model, overrides) in PRESETS.items():
     if name in levels:
-        overrides = {**overrides, "out_gain": round(max(-12.0, min(12.0, target - levels[name])), 1)}
+        # --relative: the presets were measured with their current output gain, so correct it; otherwise
+        # they were measured at 0 dB. A second relative pass settles presets that hit the limiter.
+        base = current_gain.get(name, 0.0) if "--relative" in sys.argv else 0.0
+        gain = round(max(-30.0, min(30.0, base + target - levels[name])), 1)
+        # The output knob stops at +12 dB; what is left goes onto the amp's output (quiet clean captures).
+        out = min(gain, 12.0)
+        overrides = {**overrides, "out_gain": out}
+        if gain > out and model:
+            overrides["amp_output"] = round(gain - out, 1)
     impulse = ""
     if isinstance(model, tuple):
         model, impulse, rig = model

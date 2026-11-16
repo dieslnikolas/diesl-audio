@@ -1,5 +1,7 @@
 #include "HeaderBar.h"
 
+#include "../SoundKit.h"
+
 #include <map>
 
 #include "ChangelogData.h"
@@ -110,8 +112,14 @@ HeaderBar::HeaderBar (AmpStackProcessor& p)
     moreButton.setTooltip ("Presets, settings, version and what's new");
     moreButton.onClick = [this] { showMainMenu(); };
 
+    kitWarning.setColour (juce::TextButton::buttonColourId, palette::off.withAlpha (0.25f));
+    kitWarning.setColour (juce::TextButton::textColourOffId, palette::text);
+    kitWarning.setTooltip ("Some amps or cabinets the factory presets need are not downloaded yet. Click to see what and where.");
+    kitWarning.onClick = [this] { if (onOpenKit) onOpenKit(); };
+    addChildComponent (kitWarning);
+
     tunerButton.setClickingTogglesState (true);
-    tunerButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff3ec9b6));
+    tunerButton.onColour = juce::Colour (0xff3ec9b6);
     tunerButton.setTooltip ("Tuner (T). Mutes the output while open.");
 
     for (auto* c : std::initializer_list<juce::Component*> { &tunerButton, &prevPreset, &nextPreset, &presetButton, &saveButton, &moreButton,
@@ -332,12 +340,37 @@ void HeaderBar::timerCallback()
     output.setLevel (processor.outputPeak.exchange (0.0f));
     output.setSwitchActive (processor.getLimiterReduction() < -0.1f);
 
-    const auto text = "CPU " + juce::String (juce::roundToInt (processor.getCpuLoad() * 100.0)) + "%";
-    if (text != cpuText)
+    if (--kitCheckCountdown <= 0)
+    {
+        kitCheckCountdown = 60; // every ~2 s
+        int ready = 0;
+        for (const auto& item : soundKit())
+            ready += kitFiles (item).isEmpty() ? 0 : 1;
+        const bool show = ready < (int) soundKit().size();
+        kitWarning.setButtonText ("SOUND KIT " + juce::String (ready) + "/" + juce::String ((int) soundKit().size()));
+        if (show != kitWarning.isVisible())
+        {
+            kitWarning.setVisible (show);
+            resized();
+        }
+    }
+
+    const auto text = "CPU " + juce::String (juce::roundToInt (processor.getCpuLoad() * 100.0)) + " %";
+    const auto ram = "RAM " + juce::String (juce::jmax (1, (int) (processor.getMemoryEstimate() / (1024 * 1024)))) + " MB";
+    if (text != cpuText || ram != ramText)
     {
         cpuText = text;
+        ramText = ram;
         repaint (cpuArea);
     }
+}
+
+juce::String HeaderBar::getTooltip()
+{
+    if (cpuArea.contains (getMouseXYRelative()))
+        return "CPU: how much of each audio buffer AmpStack itself needs (this instance only, not the whole computer). "
+               "RAM: roughly what this instance holds - captures, cabinet IRs, delay and reverb memory.";
+    return {};
 }
 
 void HeaderBar::paint (juce::Graphics& g)
@@ -364,7 +397,9 @@ void HeaderBar::paint (juce::Graphics& g)
 
     g.setColour (palette::textDim);
     g.setFont (AmpLookAndFeel::font (13.0f, true));
-    g.drawText (cpuText, cpuArea, juce::Justification::centredRight);
+    auto usage = cpuArea.reduced (0, 8);
+    g.drawText (cpuText, usage.removeFromTop (usage.getHeight() / 2), juce::Justification::bottomRight);
+    g.drawText (ramText, usage, juce::Justification::topRight);
 
 }
 
@@ -381,13 +416,19 @@ void HeaderBar::resized()
     r.removeFromRight (10);
     cpuArea = r.removeFromRight (70);
     r.removeFromRight (10);
-    tunerButton.setBounds (r.removeFromRight (84).withSizeKeepingCentre (84, 38));
-    r.removeFromRight (16);
+    tunerButton.setBounds (r.removeFromRight (44).withSizeKeepingCentre (42, 40));
+    r.removeFromRight (10);
+    if (kitWarning.isVisible())
+    {
+        kitWarning.setBounds (r.removeFromRight (120).withSizeKeepingCentre (120, 38));
+        r.removeFromRight (10);
+    }
+    r.removeFromRight (6);
 
     auto presets = r.withSizeKeepingCentre (std::min (r.getWidth(), 470), 38);
     prevPreset.setBounds (presets.removeFromLeft (38));
     presets.removeFromLeft (4);
-    saveButton.setBounds (presets.removeFromRight (64));
+    saveButton.setBounds (presets.removeFromRight (42).withSizeKeepingCentre (40, 38));
     presets.removeFromRight (6);
     nextPreset.setBounds (presets.removeFromRight (38));
     presets.removeFromRight (4);

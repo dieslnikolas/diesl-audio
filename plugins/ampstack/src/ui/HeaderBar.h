@@ -29,12 +29,14 @@ private:
 };
 
 // Top bar: brand, preset browser, CPU, input/output level and gain.
-class HeaderBar : public juce::Component, private juce::Timer, private juce::ChangeListener
+class HeaderBar : public juce::Component, public juce::TooltipClient, private juce::Timer, private juce::ChangeListener
 {
 public:
     explicit HeaderBar (AmpStackProcessor& p);
 
-    juce::TextButton tunerButton { "TUNER" };
+    IconButton tunerButton { "Tuner", icons::tuningFork() };
+    // Shown while the sound kit is incomplete, every time the plugin opens; opens the Sound kit.
+    juce::TextButton kitWarning;
     // Called when the "Show the library panel" setting changes.
     std::function<void()> onLibraryToggled;
     std::function<void()> onOpenKit;
@@ -42,6 +44,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    juce::String getTooltip() override;
 
 private:
     void timerCallback() override;
@@ -57,10 +60,12 @@ private:
 
     AmpStackProcessor& processor;
     IconButton prevPreset { "Previous preset", icons::chevron (false) }, nextPreset { "Next preset", icons::chevron (true) };
-    juce::TextButton presetButton, saveButton { "Save" };
+    juce::TextButton presetButton;
+    IconButton saveButton { "Save", icons::save() };
     IconButton moreButton { "Menu: presets, settings, links, what's new", icons::hamburger() };
     GainControl input, output;
-    juce::String cpuText;
+    juce::String cpuText, ramText;
+    int kitCheckCountdown = 0;
     juce::Rectangle<int> cpuArea;
     std::unique_ptr<juce::AlertWindow> saveDialog, askDialog;
 };

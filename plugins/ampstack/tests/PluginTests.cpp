@@ -413,6 +413,155 @@ TEST ("state: a missing sound-kit file is reported and its reference survives sa
     CHECK (saved->getStringAttribute ("impulse") == "@Cabs/Nothing|sm57");
 }
 
+TEST ("eq: delta plays only what the EQ removes, compare bypasses it")
+{
+    AmpStackProcessor p;
+    p.prepareToPlay (sr, 512);
+    for (auto id : { ids::gateOn, ids::compOn, ids::pitchOn, ids::pedalOn, ids::ampOn, ids::cabOn, ids::dblOn,
+                     ids::dlyOn, ids::revOn, ids::bassOn })
+        set (p, id, 0.0f);
+    set (p, ids::eqOn, 1.0f);
+    set (p, ids::eqLowCut, 400.0f); // removes a 60 Hz tone almost completely
+
+    auto low = [&] { return rms (run (p, 512, 24000, 0.2f, 60.0).getReadPointer (0, 12000), 12000); };
+    const float eqOnly = low();
+    p.eqDelta = true;
+    const float delta = low();
+    p.eqDelta = false;
+    p.eqCompare = true;
+    const float bypassed = low();
+    p.eqCompare = false;
+    INFO ("60 Hz: EQ " << db (eqOnly) << " dB, delta " << db (delta) << " dB, compare " << db (bypassed) << " dB");
+    CHECK_LT (db (eqOnly), db (0.2f / std::sqrt (2.0f)) - 20.0);    // the cut works
+    CHECK_NEAR (db (delta), db (0.2f / std::sqrt (2.0f)), 1.0);      // delta = what was cut = nearly all of it
+    CHECK_NEAR (db (bypassed), db (0.2f / std::sqrt (2.0f)), 0.5);   // compare = untouched
+}
+
+// AMPSTACK_DIAG=<preset name>: prints the spectrum balance of a factory preset with and without its cabinet.
+TEST ("diagnose: cabinet really shapes the preset (optional)")
+{
+    const auto name = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_DIAG", {});
+    if (name.isEmpty())
+        return;
+    const auto dir = juce::File (AMPSTACK_SOURCE_DIR).getChildFile ("presets");
+    juce::File file;
+    for (const auto& f : dir.findChildFiles (juce::File::findFiles, true, "*.ampstack"))
+        if (f.getFileNameWithoutExtension() == name)
+            file = f;
+    CHECK (file.existsAsFile());
+    auto xml = juce::XmlDocument::parse (file);
+
+    for (bool cab : { true, false })
+    {
+        AmpStackProcessor p;
+        p.prepareToPlay (sr, 256);
+        p.applyStateXml (*xml, true);
+        p.waitForModel (20000);
+        pumpMessages (500); // the convolution loads its IR on a background thread
+        set (p, ids::cabOn, cab ? 1.0f : 0.0f);
+        const auto di = guitarDI();
+        juce::AudioBuffer<float> out (2, (int) di.size());
+        juce::MidiBuffer midi;
+        for (int start = 0; start < out.getNumSamples(); start += 256)
+        {
+            const int n = std::min (256, out.getNumSamples() - start);
+            juce::AudioBuffer<float> block (2, n);
+            for (int c = 0; c < 2; ++c)
+                block.copyFrom (c, 0, di.data() + start, n);
+            p.processBlock (block, midi);
+            out.copyFrom (0, start, block, 0, 0, n);
+        }
+        auto band = [&] (double lo, double hi) {
+            Biquad a, b;
+            a.set (Biquad::Type::highPass, sr, lo, 0.7);
+            b.set (Biquad::Type::lowPass, sr, hi, 0.7);
+            double sum = 0;
+            for (int i = 0; i < out.getNumSamples(); ++i)
+            {
+                const float v = b.processSample (a.processSample (out.getSample (0, i)));
+                sum += (double) v * v;
+            }
+            return db ((float) std::sqrt (sum / out.getNumSamples()));
+        };
+        INFO ((cab ? "with cab:    " : "without cab: ") << "model " << p.getModelStatus().file.getFileName() << " | IR "
+              << p.getImpulseStatus().file.getFileName() << " | 100-500 Hz " << band (100, 500) << " dB, 1-3 kHz " << band (1000, 3000)
+              << " dB, 5-12 kHz " << band (5000, 12000) << " dB");
+    }
+}
+
+// A real cabinet IR must shape white noise like its own spectrum: highs well below the mids.
+TEST ("cab: the convolution keeps the IR's tone")
+{
+    // Synthetic cab-like IR: a decaying 2-pole low-pass ringing (strong high-frequency roll-off).
+    const auto irFile = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ampstack-lp-ir.wav");
+    {
+        juce::AudioBuffer<float> ir (1, 2400);
+        Biquad lp;
+        lp.set (Biquad::Type::lowPass, sr, 2500.0, 0.9);
+        for (int i = 0; i < ir.getNumSamples(); ++i)
+            ir.setSample (0, i, lp.processSample (i == 0 ? 1.0f : 0.0f));
+        irFile.deleteFile();
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (irFile), sr, 1, 24, {}, 0));
+        w->writeFromAudioSampleBuffer (ir, 0, ir.getNumSamples());
+    }
+
+    AmpStackProcessor p;
+    p.prepareToPlay (sr, 256);
+    for (auto id : { ids::gateOn, ids::compOn, ids::pitchOn, ids::pedalOn, ids::ampOn, ids::eqOn, ids::dblOn,
+                     ids::dlyOn, ids::revOn, ids::bassOn, ids::limOn })
+        set (p, id, 0.0f);
+    set (p, ids::cabOn, 1.0f);
+    const auto realIr = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_DIAG_IR", {});
+    p.loadImpulse (realIr.isNotEmpty() ? juce::File (realIr) : irFile);
+    pumpMessages (300);
+
+    juce::Random rng (5);
+    const int len = (int) sr * 2;
+    juce::AudioBuffer<float> out (1, len);
+    juce::MidiBuffer midi;
+    for (int start = 0; start < len; start += 256)
+    {
+        juce::AudioBuffer<float> block (2, 256);
+        for (int i = 0; i < 256; ++i)
+        {
+            const float v = 0.2f * (rng.nextFloat() * 2.0f - 1.0f);
+            block.setSample (0, i, v);
+            block.setSample (1, i, v);
+        }
+        p.processBlock (block, midi);
+        out.copyFrom (0, start, block, 0, 0, 256);
+        if (start % 4096 == 0)
+            pumpMessages (2);
+    }
+    auto band = [&] (double lo, double hi) {
+        Biquad a, b;
+        a.set (Biquad::Type::highPass, sr, lo, 0.7);
+        b.set (Biquad::Type::lowPass, sr, hi, 0.7);
+        double sum = 0;
+        for (int i = len / 2; i < len; ++i)
+        {
+            const float v = b.processSample (a.processSample (out.getSample (0, i)));
+            sum += (double) v * v;
+        }
+        return db ((float) std::sqrt (sum / (len / 2)));
+    };
+    if (realIr.isNotEmpty())
+    {
+        // Dump the output for an exact transfer function check outside (input = same seeded noise).
+        const auto dump = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ampstack-cab-out.wav");
+        dump.deleteFile();
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (dump), sr, 1, 24, {}, 0));
+        w->writeFromAudioSampleBuffer (out, 0, len);
+    }
+    const float mids = band (500, 1500), highs = band (6000, 12000);
+    INFO ("noise through a 2.5 kHz low-pass IR: 0.5-1.5 kHz " << mids << " dB, 6-12 kHz " << highs << " dB");
+    // White noise has more energy in the wider 6-12 kHz band (+7.8 dB); the IR takes ~20 dB off there.
+    if (realIr.isEmpty())
+        CHECK_GT (mids - highs, 8.0);
+}
+
 TEST ("library: scans folders, favourites, recent, stepping")
 {
     const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ampstack-lib");
@@ -465,9 +614,26 @@ TEST ("editor: opens, renders, survives switching every module")
         p.loadModel (exampleModel ("A2.nam"));
         p.waitForModel (10000);
         pumpMessages (200);
+        e->setKitOpen (false);
         for (int m = 0; m < numModules; ++m)
         {
             e->selectModule ((Module) m);
+            // Play a guitar take through the chain while the page is open, so graphs and spectra show something.
+            {
+                const auto di = guitarDI();
+                juce::MidiBuffer midi;
+                for (auto id : { ids::gateOn, ids::compOn, ids::eqOn })
+                    set (p, id, 1.0f);
+                for (int start = 0; start + 512 <= (int) di.size() / 2; start += 512)
+                {
+                    juce::AudioBuffer<float> block (2, 512);
+                    for (int c = 0; c < 2; ++c)
+                        block.copyFrom (c, 0, di.data() + start, 512);
+                    p.processBlock (block, midi);
+                    if (start % (512 * 4) == 0)
+                        pumpMessages (8);
+                }
+            }
             pumpMessages (50);
             const auto file = juce::File (shotDir).getChildFile (juce::String ("ampstack-") + infoFor ((Module) m).shortName + ".png");
             file.deleteFile();
@@ -483,6 +649,14 @@ TEST ("editor: opens, renders, survives switching every module")
             juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), hs);
         }
         e->setLibraryOpen (true, false);
+        e->setKitOpen (true);
+        {
+            const auto kitShot = juce::File (shotDir).getChildFile ("ampstack-SOUNDKIT.png");
+            kitShot.deleteFile();
+            juce::FileOutputStream ks (kitShot);
+            juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), ks);
+        }
+        e->setKitOpen (false);
         e->setTunerOpen (true);
         const auto file = juce::File (shotDir).getChildFile ("ampstack-TUNER.png");
         file.deleteFile();

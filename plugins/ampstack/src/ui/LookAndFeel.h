@@ -48,6 +48,8 @@ namespace icons
     juce::Path search();
     juce::Path folder();
     juce::Path hamburger();
+    juce::Path tuningFork();
+    juce::Path save();
 } // namespace icons
 
 } // namespace ampstack

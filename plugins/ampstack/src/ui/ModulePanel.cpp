@@ -7,10 +7,27 @@ namespace ampstack
 
 // --- EQ curve -----------------------------------------------------------------------------------
 
-class ModulePanel::EqCurve : public juce::Component, private juce::Timer
+// The EQ curve over a live spectrum: grey = what goes into the EQ, colour = what comes out, so a cut or a
+// boost shows as the gap between the two.
+class ModulePanel::EqCurve : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
 {
 public:
-    EqCurve (AmpStackProcessor& p, juce::Colour c) : processor (p), colour (c) { startTimerHz (15); }
+    EqCurve (AmpStackProcessor& p, juce::Colour c) : processor (p), colour (c)
+    {
+        inDb.fill (floorDb);
+        outDb.fill (floorDb);
+        processor.eqTapIn.active = true;
+        processor.eqTapOut.active = true;
+        setTooltip ("The line is your EQ. Behind it: grey = the guitar going in, colour = what comes out. "
+                    "Where colour sits under grey, the EQ takes something away.");
+        startTimerHz (30);
+    }
+
+    ~EqCurve() override
+    {
+        processor.eqTapIn.active = false;
+        processor.eqTapOut.active = false;
+    }
 
     void paint (juce::Graphics& g) override
     {
@@ -21,6 +38,7 @@ public:
         auto plot = r.reduced (12.0f, 10.0f);
         auto xFor = [&] (double f) { return plot.getX() + plot.getWidth() * (float) (std::log (f / 20.0) / std::log (1000.0)); };
         auto yFor = [&] (float db) { return plot.getCentreY() - db / 15.0f * plot.getHeight() * 0.5f; };
+        auto ySpec = [&] (float db) { return juce::jmap (juce::jlimit (floorDb, 0.0f, db), floorDb, 0.0f, plot.getBottom(), plot.getY()); };
 
         g.setFont (AmpLookAndFeel::font (11.5f));
         for (double f : { 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 })
@@ -37,6 +55,23 @@ public:
             g.drawHorizontalLine ((int) yFor (db), plot.getX(), plot.getRight());
         }
 
+        // Spectra.
+        juce::Path inArea, outLine;
+        inArea.startNewSubPath (plot.getX(), plot.getBottom());
+        for (int i = 0; i < points; ++i)
+        {
+            const float x = plot.getX() + plot.getWidth() * (float) i / (float) (points - 1);
+            inArea.lineTo (x, ySpec (inDb[(size_t) i]));
+            const juce::Point<float> o (x, ySpec (outDb[(size_t) i]));
+            i == 0 ? outLine.startNewSubPath (o) : outLine.lineTo (o);
+        }
+        inArea.lineTo (plot.getRight(), plot.getBottom());
+        inArea.closeSubPath();
+        g.setColour (palette::textDim.withAlpha (0.22f));
+        g.fillPath (inArea);
+        g.setColour (colour.withAlpha (0.55f));
+        g.strokePath (outLine, juce::PathStrokeType (1.3f, juce::PathStrokeType::curved));
+
         const auto s = settings();
         juce::Path curve;
         for (int i = 0; i <= 200; ++i)
@@ -47,17 +82,39 @@ public:
             i == 0 ? curve.startNewSubPath (pt) : curve.lineTo (pt);
         }
         const bool isOn = processor.getState().getRawParameterValue (ids::eqOn)->load() > 0.5f;
+        const bool active = isOn && ! processor.eqCompare.load();
         juce::Path fill (curve);
         fill.lineTo (plot.getRight(), yFor (0.0f));
         fill.lineTo (plot.getX(), yFor (0.0f));
         fill.closeSubPath();
-        g.setColour (colour.withAlpha (isOn ? 0.15f : 0.05f));
+        g.setColour (colour.withAlpha (active ? 0.15f : 0.05f));
         g.fillPath (fill);
-        g.setColour (isOn ? colour : palette::textDim);
-        g.strokePath (curve, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved));
+        juce::Path stroke;
+        juce::PathStrokeType (2.2f, juce::PathStrokeType::curved).createStrokedPath (stroke, curve);
+        if (active)
+            juce::DropShadow (colour.withAlpha (0.5f), 8, {}).drawForPath (g, stroke);
+        g.setColour (active ? colour : palette::textDim);
+        g.fillPath (stroke);
+
+        g.setFont (AmpLookAndFeel::font (11.5f, true));
+        auto legend = plot.removeFromTop (14.0f).removeFromRight (220.0f);
+        const std::pair<const char*, juce::Colour> keys[] { { "IN", palette::textDim }, { "OUT", colour },
+                                                             { processor.eqDelta.load() ? "DELTA" : (processor.eqCompare.load() ? "BYPASSED" : "EQ"),
+                                                               processor.eqDelta.load() ? palette::danger : colour } };
+        for (auto& [label, c] : keys)
+        {
+            auto item = legend.removeFromLeft (label[0] == 'B' ? 90.0f : 60.0f);
+            g.setColour (c);
+            g.fillRoundedRectangle (item.removeFromLeft (10.0f).withSizeKeepingCentre (10.0f, 4.0f), 2.0f);
+            g.setColour (palette::textDim);
+            g.drawText (label, item.withTrimmedLeft (4.0f), juce::Justification::centredLeft);
+        }
     }
 
 private:
+    static constexpr int order = 12, size = 1 << order, points = 240;
+    static constexpr float floorDb = -96.0f;
+
     Equalizer::Settings settings() const
     {
         auto& st = processor.getState();
@@ -66,19 +123,38 @@ private:
                  v (ids::eqMid2Freq), v (ids::eqMid2), v (ids::eqHigh), v (ids::eqHighCut) };
     }
 
+    // FFT of the tap, resampled to log-spaced points; peaks fall slowly so the picture is calm.
+    void analyse (const SignalTap& tap, std::array<float, points>& shown)
+    {
+        tap.read (fftData.data(), size);
+        std::fill (fftData.begin() + size, fftData.end(), 0.0f);
+        window.multiplyWithWindowingTable (fftData.data(), (size_t) size);
+        fft.performFrequencyOnlyForwardTransform (fftData.data());
+        const double rate = processor.getSampleRate() > 0.0 ? processor.getSampleRate() : 48000.0;
+        for (int i = 0; i < points; ++i)
+        {
+            const double f = 20.0 * std::pow (1000.0, (double) i / (points - 1));
+            const int bin = juce::jlimit (1, size / 2 - 1, (int) std::round (f * size / rate));
+            const float mag = fftData[(size_t) bin] / (float) (size / 4);
+            const float db = juce::Decibels::gainToDecibels (mag, floorDb) + 4.5f * (float) std::log2 (f / 1000.0); // tilt: guitars read flat
+            auto& v = shown[(size_t) i];
+            v = db > v ? db : v - 1.2f;
+        }
+    }
+
     void timerCallback() override
     {
-        const auto s = settings();
-        if (! (s == last))
-        {
-            last = s;
-            repaint();
-        }
+        analyse (processor.eqTapIn, inDb);
+        analyse (processor.eqTapOut, outDb);
+        repaint();
     }
 
     AmpStackProcessor& processor;
     juce::Colour colour;
-    Equalizer::Settings last;
+    juce::dsp::FFT fft { order };
+    juce::dsp::WindowingFunction<float> window { (size_t) size, juce::dsp::WindowingFunction<float>::hann };
+    std::array<float, size * 2> fftData {};
+    std::array<float, points> inDb {}, outDb {};
 };
 
 // --- Gate / compressor graph ---------------------------------------------------------------------
@@ -397,7 +473,12 @@ ModulePanel::ModulePanel (AmpStackProcessor& p) : processor (p)
     startTimerHz (20);
 }
 
-ModulePanel::~ModulePanel() { processor.fileStatusChanged.removeChangeListener (this); }
+ModulePanel::~ModulePanel()
+{
+    processor.eqDelta = false;
+    processor.eqCompare = false;
+    processor.fileStatusChanged.removeChangeListener (this);
+}
 
 void ModulePanel::setModule (Module m)
 {
@@ -463,8 +544,8 @@ juce::String ModulePanel::descriptionFor (Module m)
         case Module::gate: return "Silences hum and pick noise between phrases. Set the threshold just above the noise you hear.";
         case Module::comp: return "Evens out picking dynamics before the amp. Great for clean and funk parts.";
         case Module::pitch: return "Sub: a clean octave down for single notes and riffs. Octaver and Shift are lo-fi, polyphonic effects (for a clean drop tuning pitch the DI item in Reaper).";
-        case Module::amp: return "Neural Amp Modeler capture (A1 or A2). Most captures already include the cabinet.";
-        case Module::cab: return "Cabinet impulse response. Leave it off when the amp capture already contains a cab.";
+        case Module::amp: return "The amp itself (a NAM capture of the head, no speaker). The speaker comes from the CAB block next to it.";
+        case Module::cab: return "The speaker cabinet (an impulse response). Leave it off only for amp captures that already include a cabinet.";
         case Module::pedal: return "A captured drive, fuzz or boost pedal in front of the amp (any .nam pedal capture).";
         case Module::delay: return "Stereo echo with darker repeats and a little tape wobble. Sync follows the project tempo.";
         case Module::reverb: return "Room to hall. Size sets how big the space is, Decay how long it rings, Tone darkens the tail.";
@@ -481,6 +562,8 @@ void ModulePanel::rebuild()
     colour = juce::Colour (info.colour);
 
     knobs.clear();
+    processor.eqDelta = false;
+    processor.eqCompare = false;
     switchAttachments.clear();
     switches.clear();
     divisionAttachment.reset();
@@ -593,6 +676,27 @@ void ModulePanel::rebuild()
         case Module::eq:
             eqCurve = std::make_unique<EqCurve> (processor, colour);
             addAndMakeVisible (*eqCurve);
+            {
+                // Listening aids, not saved with the preset.
+                auto* delta = switches.add (new OnOffButton ("Delta"));
+                delta->setToggleState (false, juce::dontSendNotification);
+                delta->setTooltip ("Plays only what the EQ adds or removes. Turn a knob and you hear exactly that part of the sound.");
+                delta->onClick = [this, delta] {
+                    processor.eqDelta = delta->getToggleState();
+                    if (delta->getToggleState() && switches.size() > 1)
+                        switches[1]->setToggleState (false, juce::sendNotification);
+                };
+                auto* compare = switches.add (new OnOffButton ("Bypass EQ"));
+                compare->setToggleState (false, juce::dontSendNotification);
+                compare->setTooltip ("Switch the EQ off for a moment to compare, without touching the preset.");
+                compare->onClick = [this, compare] {
+                    processor.eqCompare = compare->getToggleState();
+                    if (compare->getToggleState() && switches.size() > 0)
+                        switches[0]->setToggleState (false, juce::sendNotification);
+                };
+                addAndMakeVisible (delta);
+                addAndMakeVisible (compare);
+            }
             addKnob (ids::eqLowCut, "Low cut");
             addKnob (ids::eqLow, "Low");
             addKnob (ids::eqMid1, "Low mid");

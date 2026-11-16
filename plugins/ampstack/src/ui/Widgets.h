@@ -160,6 +160,7 @@ public:
 
     juce::Colour iconColour = palette::text;
     bool solid = false; // round raised background, for buttons that float over other content
+    juce::Colour onColour = palette::accent; // background tint while toggled on (toggle buttons)
 
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {
@@ -175,6 +176,13 @@ public:
             g.setColour (palette::accent.withAlpha (over ? 0.9f : 0.5f));
             g.drawEllipse (circle, 1.2f);
         }
+        else if (getToggleState())
+        {
+            g.setColour (onColour.withAlpha (0.28f));
+            g.fillRoundedRectangle (r, 7.0f);
+            g.setColour (onColour);
+            g.drawRoundedRectangle (r.reduced (0.5f), 7.0f, 1.2f);
+        }
         else if (over || down)
         {
             g.setColour (palette::panelRaised.brighter (down ? 0.05f : 0.12f));
@@ -183,7 +191,7 @@ public:
         auto p = path;
         const float inset = std::min (r.getWidth(), r.getHeight()) * 0.3f;
         p.applyTransform (p.getTransformToScaleToFit (r.reduced (inset), true));
-        g.setColour (isEnabled() ? iconColour : palette::outline);
+        g.setColour (! isEnabled() ? palette::outline : (getToggleState() ? onColour.brighter (0.3f) : iconColour));
         if (filled)
             g.fillPath (p);
         else

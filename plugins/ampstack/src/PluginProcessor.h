@@ -13,6 +13,7 @@
 #include "dsp/BandShifter.h"
 #include "dsp/PitchShifter.h"
 #include "dsp/SubOctave.h"
+#include "dsp/SignalTap.h"
 #include "dsp/TimeEffects.h"
 
 namespace ampstack
@@ -111,12 +112,19 @@ public:
     float getCompReduction() const { return comp.reduction.load(); }
     float getLimiterReduction() const { return limiter.reduction.load(); }
     double getCpuLoad() { return loadMeasurer.getLoadAsProportion(); }
+    // Rough memory this instance holds: model weights, IR, delay / reverb buffers.
+    size_t getMemoryEstimate() const;
 
     // --- Tuner ---------------------------------------------------------------------------------
     // While the tuner is open the input is copied to a ring buffer; with mute on, nothing is processed
     // and the output is silent.
     std::atomic<bool> tunerActive { false }, tunerMute { true };
     static constexpr int tunerRingSize = 8192;
+
+    // EQ page: the signal before and after the EQ for the spectrum, and two listening aids that are not
+    // saved: Delta plays only what the EQ changes (after - before), Compare bypasses the EQ.
+    SignalTap eqTapIn, eqTapOut;
+    std::atomic<bool> eqDelta { false }, eqCompare { false };
     // Copies the most recent n input samples (n <= tunerRingSize). Message thread only.
     void readTunerInput (float* dest, int n) const;
 
@@ -174,6 +182,7 @@ private:
     std::vector<float> tunerRing = std::vector<float> (tunerRingSize, 0.0f);
     std::atomic<int> tunerWrite { 0 };
 
+    std::vector<float> eqDryBuf;
     std::vector<float> octDownBuf, octUpBuf, subBuf, bassBuf, rightBuf;
     std::array<bool, numModules> wasOn {};
     bool octaverRunning = false, subRunning = false;

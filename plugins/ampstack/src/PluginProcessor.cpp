@@ -164,7 +164,7 @@ void AmpStackProcessor::prepareDsp()
     reverb.prepare (sampleRate);
     limiter.prepare (sampleRate);
 
-    for (auto* buf : { &octDownBuf, &octUpBuf, &subBuf, &bassBuf, &rightBuf })
+    for (auto* buf : { &octDownBuf, &octUpBuf, &subBuf, &bassBuf, &rightBuf, &eqDryBuf })
         buf->assign ((size_t) maxBlock, 0.0f);
 
     for (auto* g : { &inGain, &outGain, &pedalIn, &pedalOut, &ampIn, &ampOut, &cabGain, &guitarGain, &bassGain })
@@ -370,7 +370,19 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
             eq.reset();
         eq.setSettings ({ val (p->eqLowCut), val (p->eqLow), val (p->eqMid1Freq), val (p->eqMid1),
                           val (p->eqMid2Freq), val (p->eqMid2), val (p->eqHigh), val (p->eqHighCut) });
-        eq.process (x, n);
+        const bool delta = eqDelta.load(), compare = eqCompare.load();
+        if (eqTapIn.active.load())
+            eqTapIn.push (x, n);
+        if (delta || compare)
+            std::copy (x, x + n, eqDryBuf.begin());
+        eq.process (x, n); // keeps running while comparing, so switching back is seamless
+        if (compare)
+            std::copy (eqDryBuf.begin(), eqDryBuf.begin() + n, x);
+        else if (delta)
+            for (int i = 0; i < n; ++i)
+                x[i] -= eqDryBuf[(size_t) i];
+        if (eqTapOut.active.load())
+            eqTapOut.push (x, n);
     }
     else
         wasOn[(size_t) Module::eq] = false;
@@ -484,6 +496,24 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
     storeMax (outputPeak, std::max (peakOf (left, n), numOut > 1 ? peakOf (right, n) : 0.0f));
 }
 
+size_t AmpStackProcessor::getMemoryEstimate() const
+{
+    // NAM weights take about a third of the .nam text size as floats; an IR is held by the convolution
+    // in a few FFT-sized partitions (about 4x the samples); delay and reverb lines are fixed.
+    size_t bytes = 0;
+    for (int slot = 0; slot < (int) slots.size(); ++slot)
+        if (const auto f = getNamStatus (slot).file; f.existsAsFile())
+            bytes += (size_t) f.getSize() / 3;
+    if (const auto f = getImpulseStatus().file; f.existsAsFile())
+        bytes += (size_t) f.getSize() / 3 * 4 * 4;
+    const double rate = sampleRate > 0.0 ? sampleRate : 48000.0;
+    bytes += (size_t) (rate * StereoDelay::maxSeconds * 2 * sizeof (float)); // delay lines
+    bytes += (size_t) (rate * 0.4 * 12 * sizeof (float));                    // reverb lines, pre-delay
+    bytes += (size_t) (rate * 0.08 * 2 * sizeof (float));                    // doubler
+    bytes += (size_t) (tunerRingSize + 2 * 8192) * sizeof (float);           // tuner and EQ taps
+    return bytes;
+}
+
 void AmpStackProcessor::readTunerInput (float* dest, int n) const
 {
     const int end = tunerWrite.load (std::memory_order_acquire);
@@ -580,8 +610,8 @@ void AmpStackProcessor::loadImpulse (const juce::File& file)
     else
     {
         // Convolution loads and resamples on its own background thread and swaps in when ready.
-        cab.loadImpulseResponse (file, juce::dsp::Convolution::Stereo::no, juce::dsp::Convolution::Trim::yes,
-                                 (size_t) (0.5 * 192000), juce::dsp::Convolution::Normalise::yes);
+        cab.loadImpulseResponse (file, juce::dsp::Convolution::Stereo::no, juce::dsp::Convolution::Trim::no,
+                                 0, juce::dsp::Convolution::Normalise::yes);
         const juce::ScopedLock sl (statusLock);
         impulseStatus = { file, LoadState::ready, {} };
         impulseLoaded = true;

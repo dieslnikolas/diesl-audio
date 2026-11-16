@@ -20,6 +20,7 @@ public:
 
     void selectModule (Module m);
     void setTunerOpen (bool open);
+    void setKitOpen (bool open) { kit.setOpen (open); }
     void setLibraryOpen (bool open, bool animate);
 
     void paint (juce::Graphics&) override;

@@ -256,6 +256,36 @@ namespace icons
         return p;
     }
 
+    juce::Path tuningFork()
+    {
+        juce::Path p;
+        p.startNewSubPath (-0.45f, -1.0f);
+        p.lineTo (-0.45f, 0.05f);
+        p.quadraticTo (-0.45f, 0.45f, 0.0f, 0.45f);
+        p.quadraticTo (0.45f, 0.45f, 0.45f, 0.05f);
+        p.lineTo (0.45f, -1.0f);
+        p.startNewSubPath (0.0f, 0.45f);
+        p.lineTo (0.0f, 1.0f);
+        return p;
+    }
+
+    juce::Path save()
+    {
+        juce::Path p; // floppy disk
+        p.startNewSubPath (-1.0f, -1.0f);
+        p.lineTo (0.6f, -1.0f);
+        p.lineTo (1.0f, -0.6f);
+        p.lineTo (1.0f, 1.0f);
+        p.lineTo (-1.0f, 1.0f);
+        p.closeSubPath();
+        p.startNewSubPath (-0.5f, -1.0f);
+        p.lineTo (-0.5f, -0.45f);
+        p.lineTo (0.4f, -0.45f);
+        p.lineTo (0.4f, -1.0f);
+        p.addRectangle (-0.55f, 0.15f, 1.1f, 0.85f);
+        return p;
+    }
+
     juce::Path hamburger()
     {
         juce::Path p;

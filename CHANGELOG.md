@@ -2,6 +2,16 @@
 
 ## 2026-11-16
 
+- Sound kit: Check per item (captures must load, IRs must read, every preset must find its exact file),
+  Recheck all, a red "SOUND KIT x/8" button in the header whenever something is missing.
+- Orange Rockerverb 50 added to the kit; new Pop Punk - Orange Crunch / Orange Wall, Pair - Pop Punk R uses it.
+- Clean presets were driven too hard (compressor makeup into a Twin captured at volume 4): amp input down 10 dB.
+- Presets level-matched on the real downloaded kit in two passes (limiter-aware); extra gain spills onto the
+  amp output when the output knob runs out.
+- EQ: live before/after spectrum under the curve, Delta (hear only what the EQ changes), Bypass EQ.
+- Tuner and Save are icons; the header shows CPU and RAM of this instance on two lines, with hover help.
+- Verified the cabinet convolution against the IR files (exact match); tests can run against the real kit
+  with AMPSTACK_KIT_FROM=<library>.
 - Sound kit: the factory presets are now amp-head captures (no cabinet inside) plus separate cabinet IRs, all
   free on TONE3000: Fender Twin '75, Vox AC30S1 pack, Marshall JCM800 2203, EVH 5150 III pack; Fender Bassman
   2x12, Marshall 4x12 Greenback and Mesa 4x12 V30 cabinets. Menu > Sound kit lists them with a tick per item,

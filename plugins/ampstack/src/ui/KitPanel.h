@@ -27,17 +27,22 @@ private:
     struct Row
     {
         const KitItem* item;
-        juce::TextButton download { "Download page" }, folder { "Open folder" };
+        juce::TextButton download { "Download page" }, folder { "Open folder" }, check { "Check" };
         int files = 0;
+        enum class State { missing, unchecked, ok, problem } state = State::missing;
+        juce::String result; // what the last check found
     };
 
     void timerCallback() override;
     void refresh();
+    // Really tries the files: every capture must load, every IR must read, and every preset that uses this
+    // folder must find its file by keyword.
+    void check (Row& row);
 
     AmpStackProcessor& processor;
     juce::OwnedArray<Row> rows;
-    juce::TextButton closeButton { "Done" };
-    juce::ToggleButton showAtStart { "Show this at start while something is missing" };
+    juce::TextButton closeButton { "Done" }, recheckAll { "Recheck all" };
+    OnOffButton showAtStart { "Show at start while something is missing" };
     bool wasComplete = false;
 };
 

@@ -1,11 +1,15 @@
 #include "KitPanel.h"
 
+#include "../dsp/NamAmp.h"
+
+#include <juce_audio_formats/juce_audio_formats.h>
+
 namespace ampstack
 {
 
 namespace
 {
-    constexpr int rowHeight = 50, top = 132;
+    constexpr int rowHeight = 48, top = 128;
 }
 
 KitPanel::KitPanel (AmpStackProcessor& p) : processor (p)
@@ -22,16 +26,24 @@ KitPanel::KitPanel (AmpStackProcessor& p) : processor (p)
             dir.createDirectory();
             dir.startAsProcess();
         };
+        row->check.setTooltip ("Tries every file: captures must load, IRs must read, and each preset using this folder must find its file.");
+        row->check.onClick = [this, row] { check (*row); };
         addAndMakeVisible (row->download);
         addAndMakeVisible (row->folder);
+        addAndMakeVisible (row->check);
     }
 
     closeButton.onClick = [this] { if (onClose) onClose(); };
     addAndMakeVisible (closeButton);
+    recheckAll.setTooltip ("Checks every item again: loads all captures and IRs and the files each preset needs");
+    recheckAll.onClick = [this] {
+        refresh();
+        for (auto* row : rows)
+            check (*row);
+    };
+    addAndMakeVisible (recheckAll);
 
     showAtStart.setToggleState (processor.getLibrary().getSetting ("kit_at_start", true), juce::dontSendNotification);
-    showAtStart.setColour (juce::ToggleButton::textColourId, palette::textDim);
-    showAtStart.setColour (juce::ToggleButton::tickColourId, palette::on);
     showAtStart.onClick = [this] { processor.getLibrary().setSetting ("kit_at_start", showAtStart.getToggleState()); };
     addAndMakeVisible (showAtStart);
 
@@ -69,8 +81,74 @@ void KitPanel::refresh()
     for (auto* row : rows)
     {
         Library::unpackZips (Library::dataDirectory().getChildFile (row->item->folder));
-        row->files = kitFiles (*row->item).size();
+        const int files = kitFiles (*row->item).size();
+        if (files == 0)
+            row->state = Row::State::missing;
+        else if (files != row->files || row->state == Row::State::missing)
+        {
+            row->files = files;
+            check (*row); // new files arrived: check them right away
+        }
+        row->files = files;
     }
+    repaint();
+}
+
+void KitPanel::check (Row& row)
+{
+    const auto files = kitFiles (*row.item);
+    row.files = files.size();
+    if (files.isEmpty())
+    {
+        row.state = Row::State::missing;
+        row.result = {};
+        repaint();
+        return;
+    }
+
+    juce::StringArray problems;
+    if (row.item->kind == Library::Kind::cab)
+    {
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        for (const auto& f : files)
+        {
+            std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (f));
+            if (reader == nullptr || reader->lengthInSamples < 16 || reader->numChannels > 2)
+                problems.add (f.getFileName() + " is not a usable IR");
+        }
+    }
+    else
+    {
+        for (const auto& f : files)
+        {
+            std::string error;
+            if (NamAmp::load (f.getFullPathName().toStdString(), 48000.0, 512, error) == nullptr)
+                problems.add (f.getFileName() + ": " + juce::String (error));
+        }
+    }
+
+    // Every factory preset that uses this folder must find its exact file.
+    int presetRefs = 0;
+    const auto presetsDir = Library::dataDirectory().getChildFile ("Presets").getChildFile ("Factory");
+    for (const auto& pf : presetsDir.findChildFiles (juce::File::findFiles, true, "*.ampstack"))
+        if (auto xml = juce::XmlDocument::parse (pf))
+            for (auto attr : { "model", "pedal", "impulse" })
+            {
+                const auto ref = xml->getStringAttribute (attr);
+                if (! Library::isReference (ref) || ref.substring (1).upToFirstOccurrenceOf ("|", false, false) != row.item->folder)
+                    continue;
+                ++presetRefs;
+                if (Library::resolve (ref, true) == juce::File())
+                    problems.addIfNotAlreadyThere ("no file matches \"" + ref.fromFirstOccurrenceOf ("|", false, false)
+                                                   + "\" (preset " + pf.getFileNameWithoutExtension() + ")");
+            }
+
+    row.state = problems.isEmpty() ? Row::State::ok : Row::State::problem;
+    row.result = problems.isEmpty()
+                     ? "OK: " + juce::String (files.size()) + (row.item->kind == Library::Kind::cab ? " IRs read" : " captures load")
+                           + (presetRefs > 0 ? ", every preset finds its file" : juce::String())
+                     : problems[0] + (problems.size() > 1 ? " (+" + juce::String (problems.size() - 1) + " more)" : juce::String());
     repaint();
 }
 
@@ -105,7 +183,7 @@ void KitPanel::paint (juce::Graphics& g)
 
     int ready = 0;
     for (auto* row : rows)
-        ready += row->files > 0 ? 1 : 0;
+        ready += row->state == Row::State::ok ? 1 : 0;
     g.setFont (AmpLookAndFeel::font (14.5f));
     g.setColour (palette::textDim);
     const juce::String steps = ready == rows.size()
@@ -122,7 +200,7 @@ void KitPanel::paint (juce::Graphics& g)
         g.setColour (palette::panel);
         g.fillRoundedRectangle (line.toFloat(), 8.0f);
 
-        const bool ok = row->files > 0;
+        const bool ok = row->state == Row::State::ok || row->state == Row::State::unchecked;
         auto mark = line.removeFromLeft (44).toFloat().withSizeKeepingCentre (22.0f, 22.0f);
         juce::Path tick;
         if (ok)
@@ -138,22 +216,25 @@ void KitPanel::paint (juce::Graphics& g)
             tick.startNewSubPath (mark.getRight() - 5.0f, mark.getY() + 5.0f);
             tick.lineTo (mark.getX() + 5.0f, mark.getBottom() - 5.0f);
         }
-        const auto colour = ok ? palette::on : palette::off;
+        const auto colour = row->state == Row::State::ok ? palette::on
+                            : (row->state == Row::State::unchecked ? palette::accent : palette::off);
         g.setColour (colour.withAlpha (0.18f));
         g.fillEllipse (mark.expanded (4.0f));
         g.setColour (colour);
         g.strokePath (tick, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-        line.removeFromRight (290);
+        line.removeFromRight (420);
         auto textArea = line.reduced (4, 4);
         g.setColour (palette::text);
         g.setFont (AmpLookAndFeel::font (15.0f, true));
         g.drawFittedText (row->item->title, textArea.removeFromTop (textArea.getHeight() / 2), juce::Justification::bottomLeft, 1);
         g.setColour (palette::textDim);
         g.setFont (AmpLookAndFeel::font (12.5f));
-        const auto detail = juce::String (row->item->usedFor) + "   |   "
-                            + (ok ? juce::String (row->files) + (row->files == 1 ? " file in " : " files in ") : juce::String ("put it into "))
-                            + row->item->folder;
+        const auto detail = row->state == Row::State::missing
+                                ? juce::String (row->item->usedFor) + "   |   put it into " + row->item->folder
+                                : row->result.isNotEmpty() ? row->result
+                                                           : juce::String (row->files) + " files in " + row->item->folder;
+        g.setColour (row->state == Row::State::problem ? palette::off : palette::textDim);
         g.drawFittedText (detail, textArea, juce::Justification::topLeft, 1, 0.8f);
     }
 }
@@ -163,14 +244,18 @@ void KitPanel::resized()
     for (int i = 0; i < rows.size(); ++i)
     {
         auto line = juce::Rectangle<int> (40, top + i * rowHeight, getWidth() - 80, rowHeight - 6);
-        auto buttons = line.removeFromRight (290).reduced (6, 8);
+        auto buttons = line.removeFromRight (420).reduced (6, 8);
+        rows[i]->check.setBounds (buttons.removeFromRight (110));
+        buttons.removeFromRight (8);
         rows[i]->folder.setBounds (buttons.removeFromRight (130));
         buttons.removeFromRight (8);
         rows[i]->download.setBounds (buttons.removeFromRight (140));
     }
     auto bottom = getLocalBounds().reduced (40, 20).removeFromBottom (36);
     closeButton.setBounds (bottom.removeFromRight (120));
-    showAtStart.setBounds (bottom.removeFromLeft (420));
+    bottom.removeFromRight (10);
+    recheckAll.setBounds (bottom.removeFromRight (140));
+    showAtStart.setBounds (bottom.removeFromLeft (380));
 }
 
 } // namespace ampstack
