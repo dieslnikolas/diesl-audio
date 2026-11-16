@@ -28,7 +28,7 @@ DEFAULTS = {
 # cabinet plus cabinet IRs, both referenced inside the library as "@<folder>|<keyword in the file name>".
 # The old channel names map onto the kit: the JCM800 capture is one high-gain setting, so the lower
 # "channels" are that capture with less input gain; the cleaner British sounds come from the AC30 pack.
-TWIN, AC30, JCM, EVH = "@Amps/Fender Twin Reverb|", "@Amps/Vox AC30|", "@Amps/Marshall JCM800|", "@Amps/EVH 5150 III|"
+AC30, JCM, EVH = "@Amps/Vox AC30|", "@Amps/Marshall JCM800|", "@Amps/EVH 5150 III|"
 ORANGE = "@Amps/Orange Rockerverb|"
 BASSMAN = "@Cabs/Fender Bassman 2x12|sm57 - cap edge"
 GREENBACK = "@Cabs/Marshall 4x12 Greenback|sm57 1.75in"
@@ -51,9 +51,9 @@ def orange(ch):
     return (ORANGE + ("crunchy" if ch == "CRUNCH" else "nasty"), V30, {})
 
 def twin(ch):
-    # The Twin capture was taken at volume 4 and breaks up when pushed; with the compressor in front (its
-    # makeup gain goes into the amp) a clean preset needs the input well down to stay clean.
-    return (TWIN, BASSMAN, {"amp_input": -6 if ch == "WARM" else -10})
+    # Clean sounds come from the AC30 pack's lowest gain steps through the Bassman 2x12: the Twin capture in
+    # the first kit broke up too early for a clean. WARM = one step more gain.
+    return (AC30 + ("historic chime" if ch == "WARM" else "pedal clean"), BASSMAN, {})
 
 room = dict(rev_on=1, rev_size=0.3, rev_decay=0.8, rev_predelay=10, rev_tone=5000, rev_mix=0.15)
 hall = dict(rev_on=1, rev_size=0.7, rev_decay=2.4, rev_predelay=30, rev_tone=6000, rev_mix=0.25)

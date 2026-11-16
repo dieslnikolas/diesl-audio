@@ -2,6 +2,10 @@
 
 ## 2026-11-16
 
+- Clean presets run on the AC30 pack's Pedal Clean / Historic Chime through the Bassman 2x12; the Fender
+  Twin capture (broke up too early) left the sound kit, which now has 7 items.
+- EQ: the spectrum shows before the EQ in blue and after it in green, with a Both / Before EQ / After EQ
+  switch; the Bypass EQ button is gone (the block's power button does that).
 - Sound kit: Check per item (captures must load, IRs must read, every preset must find its exact file),
   Recheck all, a red "SOUND KIT x/8" button in the header whenever something is missing.
 - Orange Rockerverb 50 added to the kit; new Pop Punk - Orange Crunch / Orange Wall, Pair - Pop Punk R uses it.

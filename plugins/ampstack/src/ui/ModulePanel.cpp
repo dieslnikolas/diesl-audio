@@ -14,12 +14,25 @@ class ModulePanel::EqCurve : public juce::Component, public juce::SettableToolti
 public:
     EqCurve (AmpStackProcessor& p, juce::Colour c) : processor (p), colour (c)
     {
+        // What the spectrum shows: both, only before the EQ (blue) or only after it (block colour).
+        const std::pair<juce::TextButton*, View> buttons[] { { &showBoth, View::both }, { &showBefore, View::before }, { &showAfter, View::after } };
+        for (auto [b, v] : buttons)
+        {
+            b->setClickingTogglesState (false);
+            b->setColour (juce::TextButton::buttonOnColourId, v == View::before ? beforeColour : (v == View::after ? colour : palette::panelRaised.brighter (0.3f)));
+            b->setColour (juce::TextButton::textColourOnId, palette::background);
+            b->onClick = [this, v = v] { setView (v); };
+            addAndMakeVisible (b);
+        }
+        showBefore.setTooltip ("Spectrum of the guitar before the EQ (blue)");
+        showAfter.setTooltip ("Spectrum after the EQ (green): what you hear");
+        showBoth.setTooltip ("Both on top of each other: where green sits under blue, the EQ takes something away");
+        setView (View::both);
         inDb.fill (floorDb);
         outDb.fill (floorDb);
         processor.eqTapIn.active = true;
         processor.eqTapOut.active = true;
-        setTooltip ("The line is your EQ. Behind it: grey = the guitar going in, colour = what comes out. "
-                    "Where colour sits under grey, the EQ takes something away.");
+        setTooltip ("The bright line is your EQ. Behind it: blue = the guitar before the EQ, green = after it.");
         startTimerHz (30);
     }
 
@@ -55,22 +68,37 @@ public:
             g.drawHorizontalLine ((int) yFor (db), plot.getX(), plot.getRight());
         }
 
-        // Spectra.
-        juce::Path inArea, outLine;
-        inArea.startNewSubPath (plot.getX(), plot.getBottom());
-        for (int i = 0; i < points; ++i)
+        // Spectra: blue = before the EQ, block colour = after it.
+        auto spectrumPath = [&] (const std::array<float, points>& v, bool closed) {
+            juce::Path path;
+            if (closed)
+                path.startNewSubPath (plot.getX(), plot.getBottom());
+            for (int i = 0; i < points; ++i)
+            {
+                const juce::Point<float> pt (plot.getX() + plot.getWidth() * (float) i / (float) (points - 1), ySpec (v[(size_t) i]));
+                closed || i > 0 ? path.lineTo (pt) : path.startNewSubPath (pt);
+            }
+            if (closed)
+            {
+                path.lineTo (plot.getRight(), plot.getBottom());
+                path.closeSubPath();
+            }
+            return path;
+        };
+        if (view != View::after)
         {
-            const float x = plot.getX() + plot.getWidth() * (float) i / (float) (points - 1);
-            inArea.lineTo (x, ySpec (inDb[(size_t) i]));
-            const juce::Point<float> o (x, ySpec (outDb[(size_t) i]));
-            i == 0 ? outLine.startNewSubPath (o) : outLine.lineTo (o);
+            g.setColour (beforeColour.withAlpha (0.22f));
+            g.fillPath (spectrumPath (inDb, true));
+            g.setColour (beforeColour.withAlpha (0.8f));
+            g.strokePath (spectrumPath (inDb, false), juce::PathStrokeType (1.3f, juce::PathStrokeType::curved));
         }
-        inArea.lineTo (plot.getRight(), plot.getBottom());
-        inArea.closeSubPath();
-        g.setColour (palette::textDim.withAlpha (0.22f));
-        g.fillPath (inArea);
-        g.setColour (colour.withAlpha (0.55f));
-        g.strokePath (outLine, juce::PathStrokeType (1.3f, juce::PathStrokeType::curved));
+        if (view != View::before)
+        {
+            g.setColour (colour.withAlpha (0.22f));
+            g.fillPath (spectrumPath (outDb, true));
+            g.setColour (colour.withAlpha (0.9f));
+            g.strokePath (spectrumPath (outDb, false), juce::PathStrokeType (1.3f, juce::PathStrokeType::curved));
+        }
 
         const auto s = settings();
         juce::Path curve;
@@ -82,7 +110,7 @@ public:
             i == 0 ? curve.startNewSubPath (pt) : curve.lineTo (pt);
         }
         const bool isOn = processor.getState().getRawParameterValue (ids::eqOn)->load() > 0.5f;
-        const bool active = isOn && ! processor.eqCompare.load();
+        const bool active = isOn;
         juce::Path fill (curve);
         fill.lineTo (plot.getRight(), yFor (0.0f));
         fill.lineTo (plot.getX(), yFor (0.0f));
@@ -96,23 +124,30 @@ public:
         g.setColour (active ? colour : palette::textDim);
         g.fillPath (stroke);
 
-        g.setFont (AmpLookAndFeel::font (11.5f, true));
-        auto legend = plot.removeFromTop (14.0f).removeFromRight (220.0f);
-        const std::pair<const char*, juce::Colour> keys[] { { "IN", palette::textDim }, { "OUT", colour },
-                                                             { processor.eqDelta.load() ? "DELTA" : (processor.eqCompare.load() ? "BYPASSED" : "EQ"),
-                                                               processor.eqDelta.load() ? palette::danger : colour } };
-        for (auto& [label, c] : keys)
-        {
-            auto item = legend.removeFromLeft (label[0] == 'B' ? 90.0f : 60.0f);
-            g.setColour (c);
-            g.fillRoundedRectangle (item.removeFromLeft (10.0f).withSizeKeepingCentre (10.0f, 4.0f), 2.0f);
-            g.setColour (palette::textDim);
-            g.drawText (label, item.withTrimmedLeft (4.0f), juce::Justification::centredLeft);
-        }
+    }
+
+    void resized() override
+    {
+        auto row = getLocalBounds().reduced (14, 10).removeFromTop (22).removeFromRight (276);
+        for (auto* b : { &showBoth, &showBefore, &showAfter })
+            b->setBounds (row.removeFromLeft (92).withTrimmedRight (4));
     }
 
 private:
+    enum class View { both, before, after };
+    void setView (View v)
+    {
+        view = v;
+        showBoth.setToggleState (v == View::both, juce::dontSendNotification);
+        showBefore.setToggleState (v == View::before, juce::dontSendNotification);
+        showAfter.setToggleState (v == View::after, juce::dontSendNotification);
+        repaint();
+    }
+
     static constexpr int order = 12, size = 1 << order, points = 240;
+    inline static const juce::Colour beforeColour { 0xff6fa8ff };
+    View view = View::both;
+    juce::TextButton showBoth { "Both" }, showBefore { "Before EQ" }, showAfter { "After EQ" };
     static constexpr float floorDb = -96.0f;
 
     Equalizer::Settings settings() const
@@ -683,19 +718,8 @@ void ModulePanel::rebuild()
                 delta->setTooltip ("Plays only what the EQ adds or removes. Turn a knob and you hear exactly that part of the sound.");
                 delta->onClick = [this, delta] {
                     processor.eqDelta = delta->getToggleState();
-                    if (delta->getToggleState() && switches.size() > 1)
-                        switches[1]->setToggleState (false, juce::sendNotification);
-                };
-                auto* compare = switches.add (new OnOffButton ("Bypass EQ"));
-                compare->setToggleState (false, juce::dontSendNotification);
-                compare->setTooltip ("Switch the EQ off for a moment to compare, without touching the preset.");
-                compare->onClick = [this, compare] {
-                    processor.eqCompare = compare->getToggleState();
-                    if (compare->getToggleState() && switches.size() > 0)
-                        switches[0]->setToggleState (false, juce::sendNotification);
                 };
                 addAndMakeVisible (delta);
-                addAndMakeVisible (compare);
             }
             addKnob (ids::eqLowCut, "Low cut");
             addKnob (ids::eqLow, "Low");
