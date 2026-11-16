@@ -2,6 +2,14 @@
 
 ## 2026-11-16
 
+- Doubler page: the stage from above (you in the middle, the doubles left / right by Width and Double) and
+  live lanes showing how late each double plays, with a trail for the Humanize drift.
+- Reverb page: a picture of one pluck through the reverb (pre-delay, early reflections by Size, tail over
+  Decay, brightness) and the band it keeps; new Low cut / High cut on the reverb tail.
+- EQ spectrum fixed: a high cut now shows (Blackman-Harris window, averaged bins; tested).
+- The hidden library no longer pops open when picking Amp / Pedal / Cab; Browse opens it on purpose.
+- Prev / next arrows step through the library list as shown (search, filter, folder).
+- Library: folder filter (one pack at a time).
 - Clean presets run on the AC30 pack's Pedal Clean / Historic Chime through the Bassman 2x12; the Fender
   Twin capture (broke up too early) left the sound kit, which now has 7 items.
 - EQ: the spectrum shows before the EQ in blue and after it in green, with a Both / Before EQ / After EQ

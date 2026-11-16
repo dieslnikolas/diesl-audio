@@ -20,6 +20,8 @@ public:
     Library::Kind getKind() const { return kind; }
     void focusList() { list.grabKeyboardFocus(); }
     std::function<void()> onHide;
+    // The file before / after current in the list as shown (wraps); falls back to the whole library.
+    juce::File neighbour (Library::Kind k, const juce::File& current, int delta);
 
     void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
@@ -52,6 +54,8 @@ private:
     juce::HyperlinkButton getMoreLink { "Get more here (free on TONE3000)", juce::URL ("https://www.tone3000.com") };
     juce::TextButton allButton { "All" }, favButton { "Favourites" }, recentButton { "Recent" };
     juce::TextEditor search;
+    juce::ComboBox folderBox; // narrows the list to one pack / folder
+    void updateFolders();
     juce::ListBox list { "library", this };
     juce::TextButton foldersButton { "Folders..." };
     juce::Array<Library::Item> visible;

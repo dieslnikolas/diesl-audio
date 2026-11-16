@@ -3,6 +3,7 @@
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "SoundKit.h"
+#include "dsp/Spectrum.h"
 #include "dsp/Filters.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -560,6 +561,53 @@ TEST ("cab: the convolution keeps the IR's tone")
     // White noise has more energy in the wider 6-12 kHz band (+7.8 dB); the IR takes ~20 dB off there.
     if (realIr.isEmpty())
         CHECK_GT (mids - highs, 8.0);
+}
+
+TEST ("eq: the after-EQ spectrum shows a high cut")
+{
+    AmpStackProcessor p;
+    p.prepareToPlay (sr, 512);
+    for (auto id : { ids::gateOn, ids::compOn, ids::pitchOn, ids::pedalOn, ids::ampOn, ids::cabOn, ids::dblOn,
+                     ids::dlyOn, ids::revOn, ids::bassOn, ids::limOn })
+        set (p, id, 0.0f);
+    set (p, ids::eqOn, 1.0f);
+    set (p, ids::eqHighCut, 2000.0f);
+    p.eqTapIn.active = true;
+    p.eqTapOut.active = true;
+
+    // Pink-ish noise: a guitar-like spectrum, strong lows.
+    juce::Random rng (9);
+    juce::MidiBuffer midi;
+    float lp = 0.0f;
+    for (int start = 0; start < (int) sr; start += 512)
+    {
+        juce::AudioBuffer<float> b (2, 512);
+        for (int i = 0; i < 512; ++i)
+        {
+            lp += 0.05f * ((rng.nextFloat() * 2.0f - 1.0f) - lp);
+            const float v = 0.3f * lp + 0.02f * (rng.nextFloat() * 2.0f - 1.0f);
+            b.setSample (0, i, v);
+            b.setSample (1, i, v);
+        }
+        p.processBlock (b, midi);
+    }
+
+    constexpr int points = 240;
+    SpectrumAnalyser<points> analyser;
+    std::vector<float> samples (SpectrumAnalyser<points>::size);
+    std::array<float, points> before {}, after {};
+    p.eqTapIn.read (samples.data(), (int) samples.size());
+    analyser.analyse (samples.data(), sr, before);
+    p.eqTapOut.read (samples.data(), (int) samples.size());
+    analyser.analyse (samples.data(), sr, after);
+
+    auto at = [&] (const std::array<float, points>& v, double f) {
+        return v[(size_t) juce::jlimit (0, points - 1, (int) (std::log (f / 20.0) / std::log (1000.0) * points))];
+    };
+    INFO ("500 Hz: before " << at (before, 500) << " after " << at (after, 500) << " | 10 kHz: before " << at (before, 10000)
+          << " after " << at (after, 10000));
+    CHECK_NEAR (at (after, 500), at (before, 500), 3.0);
+    CHECK_GT (at (before, 10000) - at (after, 10000), 20.0); // a 2 kHz high cut is ~28 dB down at 10 kHz
 }
 
 TEST ("library: scans folders, favourites, recent, stepping")

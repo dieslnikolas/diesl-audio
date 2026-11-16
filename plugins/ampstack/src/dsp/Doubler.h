@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -85,7 +86,13 @@ public:
             left[i] = dryGain * x + sideA * out[0] + sideB * out[1];
             right[i] = dryGain * x + sideA * out[1] + sideB * out[0];
         }
+        for (int k = 0; k < 2; ++k)
+            liveDelayMs[k].store ((baseDelay[k] * 0.001f * (float) sampleRate + voices[k].drift) * 1000.0f / (float) sampleRate,
+                                  std::memory_order_relaxed);
     }
+
+    // Current delay of the left / right double in ms (for the UI).
+    std::atomic<float> liveDelayMs[2] { 0.0f, 0.0f };
 
 private:
     struct Voice

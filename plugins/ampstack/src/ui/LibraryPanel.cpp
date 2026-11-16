@@ -34,6 +34,15 @@ LibraryPanel::LibraryPanel (AmpStackProcessor& p) : processor (p), library (p.ge
     favButton.onClick = [setFilter] { setFilter (Filter::favourites); };
     recentButton.onClick = [setFilter] { setFilter (Filter::recent); };
 
+    folderBox.setTextWhenNothingSelected ("All folders");
+    folderBox.setTooltip ("Show only one pack or folder, e.g. just the Vox AC30 captures");
+    folderBox.setColour (juce::ComboBox::backgroundColourId, palette::background);
+    folderBox.setColour (juce::ComboBox::outlineColourId, palette::outline);
+    folderBox.setColour (juce::ComboBox::textColourId, palette::text);
+    folderBox.setColour (juce::ComboBox::arrowColourId, palette::textDim);
+    folderBox.onChange = [this] { refilter(); };
+    addAndMakeVisible (folderBox);
+
     search.setTextToShowWhenEmpty ("Search name or folder", palette::textDim);
     search.setFont (AmpLookAndFeel::font (15.0f));
     search.setIndents (32, 8);
@@ -82,12 +91,29 @@ void LibraryPanel::showKind (Library::Kind k)
     ampsTab.setToggleState (k == Library::Kind::amp, juce::dontSendNotification);
     pedalsTab.setToggleState (k == Library::Kind::pedal, juce::dontSendNotification);
     cabsTab.setToggleState (k == Library::Kind::cab, juce::dontSendNotification);
+    folderBox.setSelectedId (1, juce::dontSendNotification);
+    updateFolders();
     refilter();
 }
 
 juce::File LibraryPanel::currentFile() const
 {
     return processor.getStatus (kind).file;
+}
+
+void LibraryPanel::updateFolders()
+{
+    juce::StringArray folders;
+    for (const auto& item : library.getItems (kind))
+        folders.addIfNotAlreadyThere (item.folder);
+    folders.sortNatural();
+    const auto previous = folderBox.getText();
+    folderBox.clear (juce::dontSendNotification);
+    folderBox.addItem ("All folders", 1);
+    for (int i = 0; i < folders.size(); ++i)
+        folderBox.addItem (folders[i], i + 2);
+    const int keep = folders.indexOf (previous);
+    folderBox.setSelectedId (keep >= 0 ? keep + 2 : 1, juce::dontSendNotification);
 }
 
 void LibraryPanel::refilter()
@@ -120,7 +146,8 @@ void LibraryPanel::refilter()
     else
     {
         for (const auto& item : library.getItems (kind))
-            if ((filter == Filter::all || library.isFavourite (item.file)) && matches (item))
+            if ((filter == Filter::all || library.isFavourite (item.file)) && matches (item)
+                && (folderBox.getSelectedId() <= 1 || item.folder == folderBox.getText()))
                 visible.add (item);
     }
 
@@ -147,6 +174,21 @@ void LibraryPanel::syncSelection()
         }
     }
     list.deselectAllRows();
+}
+
+juce::File LibraryPanel::neighbour (Library::Kind k, const juce::File& current, int delta)
+{
+    if (k != kind)
+        showKind (k);
+    if (visible.isEmpty())
+        return library.step (k, current, delta);
+    int index = -1;
+    for (int i = 0; i < visible.size(); ++i)
+        if (visible.getReference (i).file == current)
+            index = i;
+    if (index < 0)
+        return visible.getReference (delta > 0 ? 0 : visible.size() - 1).file;
+    return visible.getReference ((index + delta + visible.size()) % visible.size()).file;
 }
 
 void LibraryPanel::load (int row)
@@ -235,7 +277,10 @@ void LibraryPanel::paintListBoxItem (int row, juce::Graphics& g, int width, int 
 void LibraryPanel::changeListenerCallback (juce::ChangeBroadcaster* source)
 {
     if (source == &library)
+    {
+        updateFolders();
         refilter();
+    }
     else
     {
         syncSelection();
@@ -336,7 +381,9 @@ void LibraryPanel::resized()
     r.removeFromTop (12);
 
     search.setBounds (r.removeFromTop (36));
-    r.removeFromTop (10);
+    r.removeFromTop (8);
+    folderBox.setBounds (r.removeFromTop (32));
+    r.removeFromTop (8);
 
     auto filters = r.removeFromTop (30);
     const int w = filters.getWidth() / 3;

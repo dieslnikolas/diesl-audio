@@ -112,6 +112,8 @@ juce::String parameterHelp (const juce::String& id)
         { ids::revPredelay, "Small gap before the reverb starts, keeps the attack clear." },
         { ids::revTone, "Brightness of the reverb tail. Lower is darker and softer." },
         { ids::revMix, "How much reverb you hear." },
+        { ids::revLowCut, "Removes low end from the reverb only, so the space does not muddy the guitar." },
+        { ids::revHighCut, "Removes the top from the reverb only, for a darker, less splashy space." },
         { ids::bassLevel, "Volume of the added bass." },
         { ids::bassTone, "Brightness of the bass: low for a round sub, higher for a growly bass." },
         { ids::bassDrive, "Adds grit to the bass so it is heard on small speakers." },
@@ -195,6 +197,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
               [] (float v, int) { return juce::String (v, v < 10.0f ? 2 : 1) + " s"; });
     addFloat (layout, ids::revPredelay, "Reverb Pre-delay", Range (0.0f, 150.0f, 0.1f), 15.0f, formatMs);
     addFloat (layout, ids::revTone, "Reverb Tone", skewed (1000.0f, 16000.0f, 5000.0f), 6000.0f, formatHz);
+    addFloat (layout, ids::revLowCut, "Reverb Low Cut", skewed (20.0f, 1000.0f, 200.0f), 150.0f, formatHz);
+    addFloat (layout, ids::revHighCut, "Reverb High Cut", skewed (1000.0f, 20000.0f, 6000.0f), 9000.0f, formatHz);
     addFloat (layout, ids::revMix, "Reverb Mix", Range (0.0f, 1.0f), 0.2f, formatPercent);
 
     addBool (layout, ids::bassOn, "Bass On", false);

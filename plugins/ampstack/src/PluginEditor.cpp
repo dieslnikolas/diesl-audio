@@ -27,7 +27,12 @@ AmpStackEditor::AmpStackEditor (AmpStackProcessor& p)
     tuner.onClose = [this] { setTunerOpen (false); };
 
     chain.onSelect = [this] (Module m) { selectModule (m); };
+    modulePanel.neighbour = [this] (Library::Kind k, const juce::File& current, int delta) {
+        return libraryOpen ? libraryPanel.neighbour (k, current, delta) : processor.getLibrary().step (k, current, delta);
+    };
     modulePanel.onBrowse = [this] (Library::Kind k) {
+        if (! libraryOpen)
+            setLibraryOpen (true, true);
         libraryPanel.showKind (k);
         libraryPanel.focusList();
     };
@@ -66,8 +71,7 @@ void AmpStackEditor::selectModule (Module m)
     processor.selectedModule = (int) m;
     chain.setSelected (m);
     modulePanel.setModule (m);
-    if ((m == Module::amp || m == Module::pedal || m == Module::cab) && ! libraryOpen)
-        setLibraryOpen (true, true);
+    // A hidden library stays hidden; only Browse (or its tab) brings it back.
     if (m == Module::amp)
         libraryPanel.showKind (Library::Kind::amp);
     else if (m == Module::pedal)

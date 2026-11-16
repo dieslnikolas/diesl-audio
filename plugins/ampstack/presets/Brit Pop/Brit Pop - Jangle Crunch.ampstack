@@ -57,6 +57,8 @@
   <PARAM id="pitch_mode" value="0.0"/>
   <PARAM id="pitch_on" value="0.0"/>
   <PARAM id="rev_decay" value="2.4"/>
+  <PARAM id="rev_highcut" value="9000.0"/>
+  <PARAM id="rev_lowcut" value="150.0"/>
   <PARAM id="rev_mix" value="0.25"/>
   <PARAM id="rev_on" value="1.0"/>
   <PARAM id="rev_predelay" value="30.0"/>

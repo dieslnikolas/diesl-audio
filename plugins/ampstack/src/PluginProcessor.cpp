@@ -21,7 +21,7 @@ struct AmpStackProcessor::Params
         dlyOn = get (ids::dlyOn); dlyTime = get (ids::dlyTime); dlySync = get (ids::dlySync); dlyDivision = get (ids::dlyDivision);
         dlyFeedback = get (ids::dlyFeedback); dlyMix = get (ids::dlyMix); dlyTone = get (ids::dlyTone); dlyPingPong = get (ids::dlyPingPong);
         revOn = get (ids::revOn); revSize = get (ids::revSize); revDecay = get (ids::revDecay); revPredelay = get (ids::revPredelay); revTone = get (ids::revTone);
-        revMix = get (ids::revMix);
+        revMix = get (ids::revMix); revLowCut = get (ids::revLowCut); revHighCut = get (ids::revHighCut);
         ampOn = get (ids::ampOn); ampInput = get (ids::ampInput); ampOutput = get (ids::ampOutput); ampNormalise = get (ids::ampNormalise);
         cabOn = get (ids::cabOn); cabLevel = get (ids::cabLevel);
         eqOn = get (ids::eqOn); eqLowCut = get (ids::eqLowCut); eqLow = get (ids::eqLow);
@@ -39,7 +39,7 @@ struct AmpStackProcessor::Params
     std::atomic<float>* pitchOn, *pitchMode, *octDown, *octUp, *octDry, *shiftSemitones, *shiftMix;
     std::atomic<float>* pedalOn, *pedalInput, *pedalOutput;
     std::atomic<float>* dlyOn, *dlyTime, *dlySync, *dlyDivision, *dlyFeedback, *dlyMix, *dlyTone, *dlyPingPong;
-    std::atomic<float>* revOn, *revSize, *revDecay, *revPredelay, *revTone, *revMix;
+    std::atomic<float>* revOn, *revSize, *revDecay, *revPredelay, *revTone, *revMix, *revLowCut, *revHighCut;
     std::atomic<float>* ampOn, *ampInput, *ampOutput, *ampNormalise;
     std::atomic<float>* cabOn, *cabLevel;
     std::atomic<float>* eqOn, *eqLowCut, *eqLow, *eqMid1, *eqMid1Freq, *eqMid2, *eqMid2Freq, *eqHigh, *eqHighCut;
@@ -428,6 +428,7 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
         {
             if (enabled (Module::reverb, true))
                 reverb.reset();
+            reverb.setCuts (val (p->revLowCut), val (p->revHighCut));
             reverb.process (left, right, n, val (p->revSize), val (p->revDecay), val (p->revPredelay), val (p->revTone), val (p->revMix));
         }
         else

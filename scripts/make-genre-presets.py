@@ -15,7 +15,7 @@ DEFAULTS = {
     "pedal_on": 0, "pedal_input": 0, "pedal_output": 0,
     "dly_on": 0, "dly_time": 380, "dly_sync": 1, "dly_division": 5, "dly_feedback": 0.3, "dly_mix": 0.25,
     "dly_tone": 4000, "dly_pingpong": 0,
-    "rev_on": 0, "rev_size": 0.4, "rev_decay": 1.5, "rev_predelay": 15, "rev_tone": 6000, "rev_mix": 0.2,
+    "rev_on": 0, "rev_size": 0.4, "rev_decay": 1.5, "rev_predelay": 15, "rev_tone": 6000, "rev_mix": 0.2, "rev_lowcut": 150, "rev_highcut": 9000,
     "amp_on": 1, "amp_input": 0, "amp_output": 0, "amp_normalise": 1,
     "cab_on": 0, "cab_level": 0,
     "eq_on": 1, "eq_lowcut": 70, "eq_low": 0, "eq_mid1": 0, "eq_mid1_freq": 450, "eq_mid2": 0, "eq_mid2_freq": 2000,

@@ -111,6 +111,7 @@ public:
     float getGateReduction() const { return gate.reduction.load(); }
     float getCompReduction() const { return comp.reduction.load(); }
     float getLimiterReduction() const { return limiter.reduction.load(); }
+    float getDoubleDelayMs (int voice) const { return doubler.liveDelayMs[voice].load(); }
     double getCpuLoad() { return loadMeasurer.getLoadAsProportion(); }
     // Rough memory this instance holds: model weights, IR, delay / reverb buffers.
     size_t getMemoryEstimate() const;

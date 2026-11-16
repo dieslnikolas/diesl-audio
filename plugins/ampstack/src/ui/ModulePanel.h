@@ -20,6 +20,8 @@ public:
 
     // Asks the editor to show the library tab for amps or cabs.
     std::function<void (Library::Kind)> onBrowse;
+    // Next / previous file for the arrows: follows the library list as it is shown (search, filters).
+    std::function<juce::File (Library::Kind, const juce::File&, int)> neighbour;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -27,6 +29,8 @@ public:
 private:
     class EqCurve;
     class DynamicsGraph;
+    class ReverbPicture;
+    class DoublerPicture;
     class FileSlot;
 
     void rebuild();
@@ -48,6 +52,8 @@ private:
     std::unique_ptr<FileSlot> fileSlot;
     std::unique_ptr<EqCurve> eqCurve;
     std::unique_ptr<DynamicsGraph> dynamicsGraph;
+    std::unique_ptr<ReverbPicture> reverbPicture;
+    std::unique_ptr<DoublerPicture> doublerPicture;
     juce::OwnedArray<juce::TextButton> modeButtons;
     std::unique_ptr<OnOffButton> normaliseButton;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> normaliseAttachment;

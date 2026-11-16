@@ -1,4 +1,5 @@
 #include "ModulePanel.h"
+#include "../dsp/Spectrum.h"
 
 #include <map>
 
@@ -51,7 +52,7 @@ public:
         auto plot = r.reduced (12.0f, 10.0f);
         auto xFor = [&] (double f) { return plot.getX() + plot.getWidth() * (float) (std::log (f / 20.0) / std::log (1000.0)); };
         auto yFor = [&] (float db) { return plot.getCentreY() - db / 15.0f * plot.getHeight() * 0.5f; };
-        auto ySpec = [&] (float db) { return juce::jmap (juce::jlimit (floorDb, 0.0f, db), floorDb, 0.0f, plot.getBottom(), plot.getY()); };
+        auto ySpec = [&] (float db) { return juce::jmap (juce::jlimit (floorDb, topDb, db), floorDb, topDb, plot.getBottom(), plot.getY()); };
 
         g.setFont (AmpLookAndFeel::font (11.5f));
         for (double f : { 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 })
@@ -144,11 +145,11 @@ private:
         repaint();
     }
 
-    static constexpr int order = 12, size = 1 << order, points = 240;
+    static constexpr int points = 240;
     inline static const juce::Colour beforeColour { 0xff6fa8ff };
     View view = View::both;
     juce::TextButton showBoth { "Both" }, showBefore { "Before EQ" }, showAfter { "After EQ" };
-    static constexpr float floorDb = -96.0f;
+    static constexpr float floorDb = -110.0f, topDb = -15.0f; // spectrum plot range
 
     Equalizer::Settings settings() const
     {
@@ -158,22 +159,16 @@ private:
                  v (ids::eqMid2Freq), v (ids::eqMid2), v (ids::eqHigh), v (ids::eqHighCut) };
     }
 
-    // FFT of the tap, resampled to log-spaced points; peaks fall slowly so the picture is calm.
+    // Spectrum of a tap; peaks fall slowly so the picture is calm.
     void analyse (const SignalTap& tap, std::array<float, points>& shown)
     {
-        tap.read (fftData.data(), size);
-        std::fill (fftData.begin() + size, fftData.end(), 0.0f);
-        window.multiplyWithWindowingTable (fftData.data(), (size_t) size);
-        fft.performFrequencyOnlyForwardTransform (fftData.data());
-        const double rate = processor.getSampleRate() > 0.0 ? processor.getSampleRate() : 48000.0;
+        tap.read (samples.data(), (int) samples.size());
+        std::array<float, points> now {};
+        analyser.analyse (samples.data(), processor.getSampleRate() > 0.0 ? processor.getSampleRate() : 48000.0, now);
         for (int i = 0; i < points; ++i)
         {
-            const double f = 20.0 * std::pow (1000.0, (double) i / (points - 1));
-            const int bin = juce::jlimit (1, size / 2 - 1, (int) std::round (f * size / rate));
-            const float mag = fftData[(size_t) bin] / (float) (size / 4);
-            const float db = juce::Decibels::gainToDecibels (mag, floorDb) + 4.5f * (float) std::log2 (f / 1000.0); // tilt: guitars read flat
             auto& v = shown[(size_t) i];
-            v = db > v ? db : v - 1.2f;
+            v = now[(size_t) i] > v ? now[(size_t) i] : v - 1.5f;
         }
     }
 
@@ -186,9 +181,8 @@ private:
 
     AmpStackProcessor& processor;
     juce::Colour colour;
-    juce::dsp::FFT fft { order };
-    juce::dsp::WindowingFunction<float> window { (size_t) size, juce::dsp::WindowingFunction<float>::hann };
-    std::array<float, size * 2> fftData {};
+    SpectrumAnalyser<points> analyser;
+    std::vector<float> samples = std::vector<float> ((size_t) SpectrumAnalyser<points>::size);
     std::array<float, points> inDb {}, outDb {};
 };
 
@@ -398,13 +392,252 @@ private:
     int pos = 0;
 };
 
+// --- Reverb picture -------------------------------------------------------------------------------
+
+// What the reverb does to one pluck: the dry hit, the pre-delay gap, early reflections (denser and later
+// for a bigger room) and the tail fading over the decay time, coloured by how bright it is. Below, the
+// band the reverb keeps between its low and high cut.
+class ModulePanel::ReverbPicture : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+{
+public:
+    ReverbPicture (AmpStackProcessor& p, juce::Colour c) : processor (p), colour (c)
+    {
+        setTooltip ("One pluck through the reverb: white = your note, then the pre-delay gap, the first reflections "
+                    "(more and later in a bigger room) and the tail fading out over the Decay time. "
+                    "The bar below is the part of the sound the reverb keeps (between Low cut and High cut).");
+        startTimerHz (15);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto& st = processor.getState();
+        auto v = [&st] (const char* id) { return st.getRawParameterValue (id)->load(); };
+        const float size = v (ids::revSize), decay = v (ids::revDecay), pre = v (ids::revPredelay) * 0.001f;
+        const float tone = v (ids::revTone), lowCut = v (ids::revLowCut), highCut = v (ids::revHighCut), mix = v (ids::revMix);
+        const bool isOn = v (ids::revOn) > 0.5f;
+
+        auto r = getLocalBounds().toFloat();
+        g.setColour (palette::background);
+        g.fillRoundedRectangle (r, 8.0f);
+        auto area = r.reduced (12.0f, 10.0f);
+        auto bandArea = area.removeFromBottom (22.0f);
+        area.removeFromBottom (8.0f);
+
+        const float span = std::max (0.6f, pre + decay * 1.15f);
+        auto xFor = [&] (float t) { return area.getX() + area.getWidth() * t / span; };
+        auto yFor = [&] (float db) { return juce::jmap (juce::jlimit (-60.0f, 0.0f, db), -60.0f, 0.0f, area.getBottom(), area.getY() + 14.0f); };
+
+        g.setFont (AmpLookAndFeel::font (11.0f));
+        for (float t = 0.0f; t <= span; t += span > 3.0f ? 1.0f : (span > 1.2f ? 0.5f : 0.1f))
+        {
+            g.setColour (palette::outline.withAlpha (0.45f));
+            g.drawVerticalLine ((int) xFor (t), area.getY(), area.getBottom());
+            g.setColour (palette::textDim.withAlpha (0.7f));
+            g.drawText (t < 1.0f ? juce::String (juce::roundToInt (t * 1000)) + " ms" : juce::String (t, 1) + " s",
+                        juce::Rectangle<float> (xFor (t) + 3.0f, area.getBottom() - 13.0f, 50.0f, 12.0f), juce::Justification::left);
+        }
+
+        const auto tail = colour.interpolatedWith (juce::Colours::white, juce::jlimit (0.0f, 0.6f, (std::min (tone, highCut) - 2000.0f) / 20000.0f));
+        const float level = juce::Decibels::gainToDecibels (std::max (mix, 0.01f));
+
+        // Tail: from the end of the early reflections down by 60 dB over the decay time.
+        const float tailStart = pre + 0.01f + 0.06f * size;
+        juce::Path tailPath;
+        tailPath.startNewSubPath (xFor (tailStart), yFor (-60.0f));
+        for (int i = 0; i <= 80; ++i)
+        {
+            const float t = tailStart + (span - tailStart) * (float) i / 80.0f;
+            tailPath.lineTo (xFor (t), yFor (level - 6.0f - 60.0f * (t - tailStart) / std::max (0.05f, decay)));
+        }
+        tailPath.lineTo (xFor (span), yFor (-60.0f));
+        tailPath.closeSubPath();
+        g.setGradientFill (juce::ColourGradient (tail.withAlpha (isOn ? 0.55f : 0.15f), xFor (tailStart), area.getY(),
+                                                 tail.withAlpha (0.0f), xFor (span), area.getBottom(), false));
+        g.fillPath (tailPath);
+
+        // Early reflections.
+        juce::Random rng (17);
+        const int count = 6 + (int) (size * 18.0f);
+        for (int k = 0; k < count; ++k)
+        {
+            const float t = pre + 0.004f + (0.01f + 0.06f * size) * rng.nextFloat();
+            const float db = level - 4.0f - 14.0f * rng.nextFloat() - 10.0f * (t - pre) / 0.07f;
+            g.setColour (tail.withAlpha (isOn ? 0.9f : 0.3f));
+            g.drawLine (xFor (t), yFor (-60.0f), xFor (t), yFor (db), 1.6f);
+        }
+
+        // Dry hit and pre-delay.
+        g.setColour (palette::text);
+        g.drawLine (xFor (0.0f) + 1.0f, yFor (-60.0f), xFor (0.0f) + 1.0f, yFor (0.0f), 2.4f);
+        if (pre > 0.002f)
+        {
+            g.setColour (palette::textDim.withAlpha (0.12f));
+            g.fillRect (juce::Rectangle<float> (xFor (0.0f) + 3.0f, area.getY(), xFor (pre) - xFor (0.0f) - 3.0f, area.getHeight()));
+        }
+        g.setColour (palette::textDim);
+        g.setFont (AmpLookAndFeel::font (11.5f, true));
+        g.drawText ("PRE-DELAY " + juce::String (juce::roundToInt (pre * 1000.0f)) + " ms   DECAY " + juce::String (decay, 2) + " s",
+                    area.withHeight (14.0f), juce::Justification::topRight);
+
+        // Kept band (log 20 Hz - 20 kHz).
+        auto fx = [&] (float f) { return bandArea.getX() + bandArea.getWidth() * std::log (f / 20.0f) / std::log (1000.0f); };
+        g.setColour (palette::panelRaised);
+        g.fillRoundedRectangle (bandArea, 4.0f);
+        g.setGradientFill (juce::ColourGradient (tail.withAlpha (0.25f), fx (lowCut), 0.0f, tail.withAlpha (0.7f), fx (highCut), 0.0f, false));
+        g.fillRoundedRectangle (juce::Rectangle<float> (fx (lowCut), bandArea.getY(), fx (highCut) - fx (lowCut), bandArea.getHeight()), 4.0f);
+        g.setColour (palette::text);
+        g.setFont (AmpLookAndFeel::font (11.0f, true));
+        g.drawText ("REVERB KEEPS " + juce::String (juce::roundToInt (lowCut)) + " Hz - " + juce::String (highCut / 1000.0f, 1) + " kHz",
+                    bandArea, juce::Justification::centred);
+    }
+
+private:
+    void timerCallback() override { repaint(); }
+    AmpStackProcessor& processor;
+    juce::Colour colour;
+};
+
+// --- Doubler picture ------------------------------------------------------------------------------
+
+// Left: the stage from above - your guitar in the middle, the two doubles left and right as far out as
+// Width puts them, as big as Double makes them. Right: their timing against your note, live, with a fading
+// trail that shows how much Humanize lets them wander.
+class ModulePanel::DoublerPicture : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+{
+public:
+    DoublerPicture (AmpStackProcessor& p, juce::Colour c) : processor (p), colour (c)
+    {
+        setTooltip ("Left: where the sound sits - you in the middle, the two doubles left and right. "
+                    "Right: how late each double plays after you, live; the trail shows the timing drift (Humanize).");
+        for (auto& h : history)
+            h.fill (-1.0f);
+        startTimerHz (30);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto& st = processor.getState();
+        auto v = [&st] (const char* id) { return st.getRawParameterValue (id)->load(); };
+        const float mix = v (ids::dblMix), width = v (ids::dblWidth);
+        const bool isOn = v (ids::dblOn) > 0.5f;
+
+        auto r = getLocalBounds().toFloat();
+        auto stage = r.removeFromLeft (r.getWidth() * 0.42f);
+        r.removeFromLeft (12.0f);
+        for (auto box : { stage, r })
+        {
+            g.setColour (palette::background);
+            g.fillRoundedRectangle (box, 8.0f);
+        }
+
+        // Stage: listener at the bottom, an arc of positions from hard left to hard right.
+        auto s = stage.reduced (16.0f, 14.0f);
+        const juce::Point<float> listener (s.getCentreX(), s.getBottom() - 6.0f);
+        const float radius = std::min (s.getWidth() * 0.46f, s.getHeight() - 20.0f);
+        juce::Path arc;
+        arc.addCentredArc (listener.x, listener.y, radius, radius, 0.0f, -1.3f, 1.3f, true);
+        g.setColour (palette::outline);
+        g.strokePath (arc, juce::PathStrokeType (1.2f));
+        g.setColour (palette::textDim);
+        g.fillEllipse (juce::Rectangle<float> (8.0f, 8.0f).withCentre (listener));
+
+        auto drawVoice = [&] (float pan, float gain, juce::Colour c, const char* label) {
+            const float angle = pan * 1.3f;
+            const auto pos = listener.getPointOnCircumference (radius, angle);
+            const float dotSize = 10.0f + 16.0f * gain;
+            juce::Path dot;
+            dot.addEllipse (juce::Rectangle<float> (dotSize, dotSize).withCentre (pos));
+            if (isOn)
+                juce::DropShadow (c.withAlpha (0.7f), 12, {}).drawForPath (g, dot);
+            g.setColour (c.withAlpha (isOn ? 1.0f : 0.35f));
+            g.fillPath (dot);
+            g.setColour (palette::textDim);
+            g.setFont (AmpLookAndFeel::font (11.0f, true));
+            g.drawText (label, juce::Rectangle<float> (70.0f, 14.0f).withCentre (pos.translated (0.0f, -dotSize * 0.5f - 10.0f)),
+                        juce::Justification::centred);
+        };
+        drawVoice (0.0f, 1.0f - 0.35f * mix, palette::text, "YOU");
+        drawVoice (-(0.25f + 0.75f * width), mix, colour, "DOUBLE L");
+        drawVoice (0.25f + 0.75f * width, mix, colour.withRotatedHue (0.08f), "DOUBLE R");
+
+        // Timing lanes: 0..45 ms.
+        auto t = r.reduced (14.0f, 12.0f);
+        t.removeFromTop (14.0f);
+        g.setColour (palette::textDim);
+        g.setFont (AmpLookAndFeel::font (11.5f, true));
+        g.drawText ("HOW LATE THE DOUBLES PLAY", r.reduced (14.0f, 8.0f).withHeight (14.0f), juce::Justification::topLeft);
+        const auto labels = t.removeFromLeft (72.0f);
+        auto xFor = [&] (float ms) { return t.getX() + t.getWidth() * juce::jlimit (0.0f, 45.0f, ms) / 45.0f; };
+        g.setFont (AmpLookAndFeel::font (11.0f));
+        for (float ms : { 0.0f, 10.0f, 20.0f, 30.0f, 40.0f })
+        {
+            g.setColour (palette::outline.withAlpha (0.5f));
+            g.drawVerticalLine ((int) xFor (ms), t.getY(), t.getBottom() - 14.0f);
+            g.setColour (palette::textDim.withAlpha (0.7f));
+            g.drawText (juce::String ((int) ms) + " ms", juce::Rectangle<float> (xFor (ms) + 3.0f, t.getBottom() - 13.0f, 50.0f, 12.0f),
+                        juce::Justification::left);
+        }
+        const float laneH = (t.getHeight() - 16.0f) / 3.0f;
+        const char* names[] { "YOU", "DOUBLE L", "DOUBLE R" };
+        for (int lane = 0; lane < 3; ++lane)
+        {
+            const float y = t.getY() + laneH * ((float) lane + 0.5f);
+            g.setColour (palette::textDim);
+            g.drawText (names[lane], juce::Rectangle<float> (labels.getX(), y - 7.0f, 70.0f, 14.0f), juce::Justification::left);
+            const auto c = lane == 0 ? palette::text : (lane == 1 ? colour : colour.withRotatedHue (0.08f));
+            if (lane == 0)
+            {
+                g.setColour (c);
+                g.fillRoundedRectangle (juce::Rectangle<float> (4.0f, laneH * 0.6f).withCentre ({ xFor (0.0f) + 2.0f, y }), 2.0f);
+                continue;
+            }
+            const auto& h = history[(size_t) (lane - 1)];
+            for (int i = 0; i < trail; ++i)
+            {
+                const float ms = h[(size_t) ((pos + i) % trail)];
+                if (ms < 0.0f)
+                    continue;
+                const float age = (float) i / (float) trail; // 0 = oldest
+                g.setColour (c.withAlpha ((isOn ? 0.6f : 0.2f) * age * age));
+                g.fillEllipse (juce::Rectangle<float> (4.0f, 4.0f).withCentre ({ xFor (ms), y }));
+            }
+            const float now = h[(size_t) ((pos + trail - 1) % trail)];
+            if (now >= 0.0f)
+            {
+                juce::Path mark;
+                mark.addRoundedRectangle (juce::Rectangle<float> (4.0f, laneH * 0.6f).withCentre ({ xFor (now), y }), 2.0f);
+                if (isOn)
+                    juce::DropShadow (c.withAlpha (0.8f), 10, {}).drawForPath (g, mark);
+                g.setColour (c.withAlpha (isOn ? 1.0f : 0.35f));
+                g.fillPath (mark);
+            }
+        }
+    }
+
+private:
+    static constexpr int trail = 90;
+
+    void timerCallback() override
+    {
+        for (int k = 0; k < 2; ++k)
+            history[(size_t) k][(size_t) pos] = processor.getDoubleDelayMs (k);
+        pos = (pos + 1) % trail;
+        repaint();
+    }
+
+    AmpStackProcessor& processor;
+    juce::Colour colour;
+    std::array<std::array<float, trail>, 2> history {};
+    int pos = 0;
+};
+
 // --- Current model / IR with prev/next ----------------------------------------------------------
 
 class ModulePanel::FileSlot : public juce::Component
 {
 public:
-    FileSlot (AmpStackProcessor& p, Library::Kind k, juce::Colour c)
-        : processor (p), kind (k), colour (c),
+    FileSlot (ModulePanel& owner, AmpStackProcessor& p, Library::Kind k, juce::Colour c)
+        : panel (owner), processor (p), kind (k), colour (c),
           prev ("Previous (in library order)", icons::chevron (false)),
           next ("Next (in library order)", icons::chevron (true))
     {
@@ -485,13 +718,14 @@ private:
     {
         auto& lib = processor.getLibrary();
         const auto current = processor.getStatus (kind).file;
-        const auto file = lib.step (kind, current, delta);
+        const auto file = panel.neighbour ? panel.neighbour (kind, current, delta) : lib.step (kind, current, delta);
         if (file == juce::File())
             return;
         lib.markUsed (kind, file);
         processor.loadFile (kind, file);
     }
 
+    ModulePanel& panel;
     AmpStackProcessor& processor;
     Library::Kind kind;
     juce::Colour colour;
@@ -606,6 +840,8 @@ void ModulePanel::rebuild()
     fileSlot.reset();
     eqCurve.reset();
     dynamicsGraph.reset();
+    reverbPicture.reset();
+    doublerPicture.reset();
     normaliseAttachment.reset();
     normaliseButton.reset();
     modeButtons.clear();
@@ -655,7 +891,7 @@ void ModulePanel::rebuild()
         }
 
         case Module::amp:
-            fileSlot = std::make_unique<FileSlot> (processor, Library::Kind::amp, colour);
+            fileSlot = std::make_unique<FileSlot> (*this, processor, Library::Kind::amp, colour);
             fileSlot->browse.onClick = [this] { if (onBrowse) onBrowse (Library::Kind::amp); };
             addAndMakeVisible (*fileSlot);
             addKnob (ids::ampInput, "Input / Gain");
@@ -668,7 +904,7 @@ void ModulePanel::rebuild()
             break;
 
         case Module::pedal:
-            fileSlot = std::make_unique<FileSlot> (processor, Library::Kind::pedal, colour);
+            fileSlot = std::make_unique<FileSlot> (*this, processor, Library::Kind::pedal, colour);
             fileSlot->browse.onClick = [this] { if (onBrowse) onBrowse (Library::Kind::pedal); };
             addAndMakeVisible (*fileSlot);
             addKnob (ids::pedalInput, "Drive / Input");
@@ -694,15 +930,19 @@ void ModulePanel::rebuild()
             break;
 
         case Module::reverb:
+            reverbPicture = std::make_unique<ReverbPicture> (processor, colour);
+            addAndMakeVisible (*reverbPicture);
             addKnob (ids::revSize, "Size");
             addKnob (ids::revDecay, "Decay");
             addKnob (ids::revPredelay, "Pre-delay");
             addKnob (ids::revTone, "Tone");
+            addKnob (ids::revLowCut, "Low cut");
+            addKnob (ids::revHighCut, "High cut");
             addKnob (ids::revMix, "Mix");
             break;
 
         case Module::cab:
-            fileSlot = std::make_unique<FileSlot> (processor, Library::Kind::cab, colour);
+            fileSlot = std::make_unique<FileSlot> (*this, processor, Library::Kind::cab, colour);
             fileSlot->browse.onClick = [this] { if (onBrowse) onBrowse (Library::Kind::cab); };
             addAndMakeVisible (*fileSlot);
             addKnob (ids::cabLevel, "Level");
@@ -732,6 +972,8 @@ void ModulePanel::rebuild()
             break;
 
         case Module::doubler:
+            doublerPicture = std::make_unique<DoublerPicture> (processor, colour);
+            addAndMakeVisible (*doublerPicture);
             addKnob (ids::dblMix, "Double");
             addKnob (ids::dblWidth, "Width");
             addKnob (ids::dblSpread, "Spread");
@@ -802,6 +1044,12 @@ void ModulePanel::resized()
         fileSlot->setBounds (r.removeFromTop (92));
         r.removeFromTop (20);
     }
+    for (juce::Component* picture : { (juce::Component*) reverbPicture.get(), (juce::Component*) doublerPicture.get() })
+        if (picture != nullptr)
+        {
+            picture->setBounds (r.removeFromTop (190));
+            r.removeFromTop (14);
+        }
     if (dynamicsGraph != nullptr)
     {
         dynamicsGraph->setBounds (r.removeFromTop (190));

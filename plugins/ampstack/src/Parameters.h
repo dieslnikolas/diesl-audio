@@ -75,6 +75,8 @@ namespace ids
     inline constexpr auto revPredelay = "rev_predelay";
     inline constexpr auto revTone = "rev_tone";
     inline constexpr auto revMix = "rev_mix";
+    inline constexpr auto revLowCut = "rev_lowcut";
+    inline constexpr auto revHighCut = "rev_highcut";
 
     inline constexpr auto bassOn = "bass_on";
     inline constexpr auto bassMode = "bass_mode";
