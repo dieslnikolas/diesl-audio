@@ -874,6 +874,11 @@ void ModulePanel::rebuild()
     presetBar.reset();
     if (auto spec = blockPresetSpec (module))
     {
+        if (module == Module::reverb)
+        {
+            spec->currentFile = [this] { return processor.getSpaceReference(); };
+            spec->loadFile = [this] (const juce::String& ref) { processor.loadSpaceReference (ref); };
+        }
         presetBar = std::make_unique<BlockPresetBar> (processor.getState(), std::move (*spec), colour);
         addAndMakeVisible (*presetBar);
     }

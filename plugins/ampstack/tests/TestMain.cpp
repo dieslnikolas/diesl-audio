@@ -35,10 +35,10 @@ int main (int argc, char** argv)
     setenv ("AMPSTACK_HOME", home.getFullPathName().toRawUTF8(), 1);
    #endif
 
-    // AMPSTACK_KIT_FROM=<library> links its Amps / Pedals / Cabs into the test home (read-only use), so the
+    // AMPSTACK_KIT_FROM=<library> links its Amps / Pedals / Cabs / Spaces into the test home (read-only use), so the
     // level pass and the sound-kit checks run on the real downloads without touching the real presets.
     if (const auto kit = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_KIT_FROM", {}); kit.isNotEmpty())
-        for (auto sub : { "Amps", "Pedals", "Cabs" })
+        for (auto sub : { "Amps", "Pedals", "Cabs", "Spaces" })
             if (juce::File (kit).getChildFile (sub).isDirectory())
                 juce::File (kit).getChildFile (sub).createSymbolicLink (home.getChildFile (sub), true);
 

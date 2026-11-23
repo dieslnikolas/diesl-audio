@@ -39,12 +39,16 @@ juce::File BlockPresets::fileIn (const juce::File& dir, const juce::String& name
     return dir.getChildFile (juce::File::createLegalFileName (name.trim()) + extension);
 }
 
-BlockPresets::Values BlockPresets::read (const juce::File& file)
+BlockPresets::Values BlockPresets::read (const juce::File& file, juce::String& fileRef)
 {
     Values values;
+    fileRef = {};
     if (auto xml = juce::XmlDocument::parse (file); xml != nullptr && xml->hasTagName (rootTag))
+    {
+        fileRef = xml->getStringAttribute ("file");
         for (auto* child : xml->getChildWithTagNameIterator ("PARAM"))
             values[child->getStringAttribute ("id")] = (float) child->getDoubleAttribute ("value");
+    }
     return values;
 }
 
@@ -60,6 +64,8 @@ void BlockPresets::refresh()
             continue;
         juce::XmlElement xml (rootTag);
         xml.setAttribute ("block", spec.folder);
+        if (juce::String (preset.file).isNotEmpty())
+            xml.setAttribute ("file", preset.file);
         for (const auto& id : paramIds)
         {
             auto* p = state.getParameter (id);
@@ -75,12 +81,18 @@ void BlockPresets::refresh()
     }
 
     cache.clear();
+    files.clear();
     auto scan = [this] (const juce::File& dir, juce::StringArray& names) {
         names.clear();
         for (const auto& f : dir.findChildFiles (juce::File::findFiles, false, juce::String ("*") + extension))
         {
             names.add (f.getFileNameWithoutExtension());
-            cache[f.getFileNameWithoutExtension()] = read (f);
+            juce::String fileRef;
+            cache[f.getFileNameWithoutExtension()] = read (f, fileRef);
+            if (fileRef.isNotEmpty())
+                files[f.getFileNameWithoutExtension()] = fileRef;
+            else
+                files.erase (f.getFileNameWithoutExtension());
         }
         names.sortNatural();
     };
@@ -163,6 +175,8 @@ bool BlockPresets::load (const juce::String& name)
     }
     if (state.getParameter (spec.enableId) != nullptr)
         set (spec.enableId, 1.0f);
+    if (const auto f = files.find (name); f != files.end() && spec.loadFile)
+        spec.loadFile (f->second);
     return true;
 }
 
@@ -174,6 +188,9 @@ bool BlockPresets::save (const juce::String& name)
 
     juce::XmlElement xml (rootTag);
     xml.setAttribute ("block", spec.folder);
+    if (spec.currentFile)
+        if (const auto f = spec.currentFile(); f.isNotEmpty())
+            xml.setAttribute ("file", f);
     for (const auto& id : paramIds)
     {
         auto* child = xml.createNewChildElement ("PARAM");
@@ -217,8 +234,12 @@ juce::String BlockPresets::neighbour (const juce::String& name, int delta) const
     return names[(index + delta % names.size() + names.size()) % names.size()];
 }
 
-bool BlockPresets::matches (const Values& values) const
+bool BlockPresets::matches (const juce::String& name) const
 {
+    // A preset with a file matches only while the block plays that file.
+    if (const auto f = files.find (name); f != files.end() && spec.currentFile && spec.currentFile() != f->second)
+        return false;
+    const auto& values = cache.at (name);
     for (const auto& id : paramIds)
     {
         auto* p = state.getParameter (id);
@@ -232,10 +253,10 @@ bool BlockPresets::matches (const Values& values) const
 
 juce::String BlockPresets::findMatch (const juce::String& preferred) const
 {
-    if (const auto it = cache.find (preferred); it != cache.end() && matches (it->second))
+    if (cache.count (preferred) > 0 && matches (preferred))
         return preferred;
     for (const auto& name : getAllNames())
-        if (matches (cache.at (name)))
+        if (matches (name))
             return name;
     return {};
 }

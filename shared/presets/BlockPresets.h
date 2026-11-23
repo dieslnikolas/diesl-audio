@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <functional>
 #include <map>
 #include <vector>
 
@@ -19,6 +20,9 @@ struct FactoryBlockPreset
     std::vector<std::pair<const char*, float>> values;
     const char* source = "Guitar";
     const char* hint = "";
+    // A file the preset plays with, as the host stores it (AmpStack: a library reference like
+    // "@Spaces/York Minster|minster1"); empty for presets that are only values.
+    const char* file = "";
 };
 
 // Menu order of the sources; anything else comes after these.
@@ -36,6 +40,11 @@ struct BlockPresetSpec
     juce::String idPrefix; // "eq_"
     juce::String enableId; // "eq_on": not stored; loading a preset switches the block on
     std::vector<FactoryBlockPreset> factory;
+
+    // Blocks that play a file (the Reverb's space): what the block plays now (stored with a saved preset,
+    // compared when matching) and how to load a preset's file. Unset: presets carry values only.
+    std::function<juce::String()> currentFile;
+    std::function<void (const juce::String&)> loadFile;
 
     // Folder from the plugin name ("Diesl EQ" -> "EQ"), prefix from the on/off id, presets from the module.
     static BlockPresetSpec forModule (const EffectModule&);
@@ -92,14 +101,15 @@ public:
 private:
     using Values = std::map<juce::String, float>; // id -> plain value
     juce::File fileIn (const juce::File& dir, const juce::String& name) const;
-    bool matches (const Values&) const;
-    static Values read (const juce::File&);
+    bool matches (const juce::String& name) const;
+    static Values read (const juce::File&, juce::String& file);
 
     juce::AudioProcessorValueTreeState& state;
     BlockPresetSpec spec;
     juce::File factoryDir, userDir;
     juce::StringArray paramIds, factoryNames, userNames;
     std::map<juce::String, Values> cache; // user entries replace factory ones of the same name
+    std::map<juce::String, juce::String> files; // the preset's file, where it has one
 };
 
 } // namespace diesl

@@ -154,6 +154,10 @@ public:
     // loader thread, the convolution swaps it in with a short crossfade. Presets store it as a library reference
     // ("@Spaces/<folder>|<file>") whenever it lies in the Spaces folder.
     void loadSpace (const juce::File& file);
+    // A space by library reference ("@Spaces/<folder>|<file>") or path, as presets store it; a reference whose
+    // download is missing leaves a message and is kept for saving. getSpaceReference: the playing one, likewise.
+    void loadSpaceReference (const juce::String& ref);
+    juce::String getSpaceReference() const;
     void clearSpace();
     FileStatus getSpaceStatus() const;
     // The space as it plays now: envelope for the picture, length and decay times (empty before one is loaded).

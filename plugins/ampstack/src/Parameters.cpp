@@ -61,6 +61,22 @@ std::optional<diesl::BlockPresetSpec> blockPresetSpec (Module m)
                                    { ids::revLowCut, 300 }, { ids::revHighCut, 10000 }, { ids::revMix, 0.15f } }, "Vox", "most lead vocals" },
                 { "Vocal room", { { ids::revSize, 0.25f }, { ids::revDecay, 0.7f }, { ids::revPredelay, 10 }, { ids::revTone, 7000 },
                                   { ids::revLowCut, 250 }, { ids::revMix, 0.12f } }, "Vox", "dry, close, punk" },
+                // Real space (#7): the OpenAIR spaces of the sound kit, as measured (Size 50 %, Decay at the top).
+                { "Real room", { { ids::revMode, 1 }, { ids::revSize, 0.5f }, { ids::revDecay, 10 }, { ids::revPredelay, 0 },
+                                 { ids::revTone, 8000 }, { ids::revLowCut, 150 }, { ids::revHighCut, 12000 }, { ids::revMix, 0.15f } },
+                  "Guitar", "rhythm, a natural room", "@Spaces/Terrys Typing Room|terrys_typing_ortf" },
+                { "Real chamber", { { ids::revMode, 1 }, { ids::revSize, 0.5f }, { ids::revDecay, 10 }, { ids::revPredelay, 10 },
+                                    { ids::revTone, 7000 }, { ids::revLowCut, 250 }, { ids::revHighCut, 10000 }, { ids::revMix, 0.18f } },
+                  "Guitar", "cleans, vintage leads", "@Spaces/Stairway York|stairwell_ortf" },
+                { "Real hall", { { ids::revMode, 1 }, { ids::revSize, 0.5f }, { ids::revDecay, 10 }, { ids::revPredelay, 20 },
+                                 { ids::revTone, 6000 }, { ids::revLowCut, 200 }, { ids::revHighCut, 10000 }, { ids::revMix, 0.22f } },
+                  "Guitar", "ballads, big chords", "@Spaces/Spokane Womans Club|spokane_womans_club_ir" },
+                { "Cathedral", { { ids::revMode, 1 }, { ids::revSize, 0.5f }, { ids::revDecay, 10 }, { ids::revPredelay, 30 },
+                                 { ids::revTone, 4500 }, { ids::revLowCut, 300 }, { ids::revHighCut, 8000 }, { ids::revMix, 0.3f } },
+                  "Guitar", "ambient, swells", "@Spaces/York Minster|minster1_000_ortf_48k" },
+                { "Vocal real hall", { { ids::revMode, 1 }, { ids::revSize, 0.5f }, { ids::revDecay, 2.5f }, { ids::revPredelay, 50 },
+                                       { ids::revTone, 7000 }, { ids::revLowCut, 300 }, { ids::revHighCut, 10000 }, { ids::revMix, 0.12f } },
+                  "Vox", "ballads, long notes", "@Spaces/Spokane Womans Club|spokane_womans_club_ir" },
             } };
 
         case Module::doubler:

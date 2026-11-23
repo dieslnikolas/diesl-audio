@@ -16,7 +16,7 @@ DEFAULTS = {
     "pedal_on": 0, "pedal_input": 0, "pedal_output": 0,
     "dly_on": 0, "dly_time": 380, "dly_sync": 1, "dly_division": 5, "dly_feedback": 0.3, "dly_mix": 0.25,
     "dly_tone": 4000, "dly_pingpong": 0,
-    "rev_on": 0, "rev_size": 0.4, "rev_decay": 1.5, "rev_predelay": 15, "rev_tone": 6000, "rev_mix": 0.2, "rev_lowcut": 150, "rev_highcut": 9000,
+    "rev_on": 0, "rev_mode": 0, "rev_size": 0.4, "rev_decay": 1.5, "rev_predelay": 15, "rev_tone": 6000, "rev_mix": 0.2, "rev_lowcut": 150, "rev_highcut": 9000,
     "amp_on": 1, "amp_input": 0, "amp_output": 0, "amp_normalise": 1,
     "cab_on": 0, "cab_level": 0,
     "eq_on": 1, "eq_lowcut": 70, "eq_low": 0, "eq_mid1": 0, "eq_mid1_freq": 450, "eq_mid2": 0, "eq_mid2_freq": 2000,
@@ -61,6 +61,13 @@ hall = dict(rev_on=1, rev_size=0.7, rev_decay=2.4, rev_predelay=30, rev_tone=600
 slap = dict(dly_on=1, dly_sync=0, dly_time=110, dly_feedback=0.1, dly_mix=0.18, dly_tone=3000)
 dotted = dict(dly_on=1, dly_sync=1, dly_division=1, dly_feedback=0.35, dly_mix=0.22, dly_tone=4000, dly_pingpong=1)
 tight_double = dict(dbl_on=1, dbl_mix=1.0, dbl_width=1, dbl_spread=12, dbl_humanize=0.3)
+
+# Real space reverb (the OpenAIR spaces of the sound kit, optional downloads): "space" is not a parameter,
+# it becomes the preset's space reference. Size 50 % and Decay at the top play the space as measured.
+MINSTER = "@Spaces/York Minster|minster1_000_ortf_48k"
+STAIRWAY = "@Spaces/Stairway York|stairwell_ortf"
+def real_space(space, **values):
+    return dict(rev_on=1, rev_mode=1, rev_size=0.5, rev_decay=10, space=space, **values)
 
 PRESETS = {
     "Pop Punk - Green Day Crunch": (jcm("HOT"), dict(
@@ -151,6 +158,14 @@ PRESETS = {
         amp_on=0, gate_threshold=-62, gate_release=40, pitch_on=1, shift_semitones=-12, shift_mix=1, pitch_tone=500,
         comp_on=1, comp_threshold=-20, comp_ratio=3, comp_attack=10, comp_makeup=3,
         eq_lowcut=30, eq_highcut=8000)),
+    "Ambient - Cathedral Clean": (twin("CLEAN"), dict(
+        gate_threshold=-75, comp_on=1, comp_threshold=-28, comp_ratio=3, comp_attack=15, comp_release=200, comp_makeup=4,
+        eq_lowcut=100, eq_low=-1, eq_high=1, eq_highcut=10000, dbl_on=1, dbl_mix=0.4, dbl_width=0.8, dbl_spread=20,
+        **dotted, **real_space(MINSTER, rev_predelay=40, rev_tone=4500, rev_lowcut=300, rev_highcut=8000, rev_mix=0.35))),
+    "Indie - Stairwell Jangle": (jcm("CLEAN"), dict(
+        gate_threshold=-68, amp_input=4, comp_on=1, comp_threshold=-26, comp_ratio=3, comp_attack=8, comp_makeup=4,
+        eq_lowcut=110, eq_low=-1.5, eq_mid2=2, eq_mid2_freq=2500, eq_highcut=10000,
+        **real_space(STAIRWAY, rev_predelay=10, rev_tone=7000, rev_lowcut=250, rev_highcut=10000, rev_mix=0.2))),
     "Lead - Singing Marshall": (jcm("LEAD"), dict(
         gate_threshold=-60, comp_on=1, comp_threshold=-22, comp_ratio=3, comp_attack=20, comp_makeup=3,
         eq_lowcut=90, eq_mid1=2, eq_mid1_freq=800, eq_highcut=8500, **hall, **dotted)),
@@ -208,6 +223,8 @@ for name, (model, overrides) in PRESETS.items():
         if gain > out and model:
             overrides["amp_output"] = round(gain - out, 1)
     impulse = ""
+    space = overrides.get("space", "")
+    overrides = {k: v for k, v in overrides.items() if k != "space"}
     if isinstance(model, tuple):
         model, impulse, rig = model
         # the preset's own amp_input adds to the channel's gain offset
@@ -220,7 +237,8 @@ for name, (model, overrides) in PRESETS.items():
     if unknown:
         raise SystemExit(f"{name}: unknown parameters {unknown}")
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', "",
-             f'<AmpStack model={quoteattr(model or "")} impulse={quoteattr(impulse)}>']
+             f'<AmpStack model={quoteattr(model or "")} impulse={quoteattr(impulse)}'
+             + (f' space={quoteattr(space)}' if space else "") + ">"]
     lines += [f'  <PARAM id="{k}" value="{float(v)}"/>' for k, v in sorted(values.items())]
     lines.append("</AmpStack>\n")
     for d in targets(name):

@@ -1266,23 +1266,7 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
     // The reverb space: like the IR, a preset without one keeps the current space.
     const auto spaceAttr = xml.getStringAttribute ("space");
     if (spaceAttr.isNotEmpty())
-    {
-        const auto file = Library::resolve (spaceAttr);
-        if (file == juce::File())
-        {
-            clearSpace();
-            {
-                const juce::ScopedLock sl (statusLock);
-                spaceStatus = { {}, LoadState::failed, missing (spaceAttr) };
-            }
-            fileStatusChanged.sendChangeMessage();
-        }
-        else if (file != getSpaceStatus().file || getSpaceStatus().state == LoadState::failed)
-            loadSpace (file);
-        // The reference stays as the preset wrote it, so it survives saving even before the download.
-        const juce::ScopedLock sl (refLock);
-        spaceRef = Library::isReference (spaceAttr) ? spaceAttr : juce::String();
-    }
+        loadSpaceReference (spaceAttr);
     else if (! fromPreset && xml.hasAttribute ("space"))
         clearSpace();
 
@@ -1290,6 +1274,37 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
         syncAmpStep (file);
     applyingState = false;
     markPresetClean();
+}
+
+void AmpStackProcessor::loadSpaceReference (const juce::String& ref)
+{
+    const auto file = Library::resolve (ref);
+    if (file == juce::File())
+    {
+        clearSpace();
+        {
+            const juce::ScopedLock sl (statusLock);
+            spaceStatus = { {}, LoadState::failed, "Not in your library yet: " + ref.substring (1).upToFirstOccurrenceOf ("|", false, false)
+                                                       + ". Menu > Sound kit shows where to get it." };
+        }
+        fileStatusChanged.sendChangeMessage();
+    }
+    else if (file != getSpaceStatus().file || getSpaceStatus().state == LoadState::failed)
+        loadSpace (file);
+    // The reference stays as the preset wrote it, so it survives saving even before the download.
+    const juce::ScopedLock sl (refLock);
+    spaceRef = Library::isReference (ref) ? ref : juce::String();
+}
+
+juce::String AmpStackProcessor::getSpaceReference() const
+{
+    const auto file = getSpaceStatus().file;
+    const juce::ScopedLock sl (refLock);
+    if (spaceRef.isNotEmpty() && (file == juce::File() || Library::resolve (spaceRef) == file))
+        return spaceRef;
+    if (const auto ref = spaceReference (file); ref.isNotEmpty())
+        return ref;
+    return file == juce::File() ? juce::String() : file.getFullPathName();
 }
 
 void AmpStackProcessor::setCurrentProgram (int index)

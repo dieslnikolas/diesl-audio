@@ -62,6 +62,7 @@
   <PARAM id="rev_highcut" value="9000.0"/>
   <PARAM id="rev_lowcut" value="150.0"/>
   <PARAM id="rev_mix" value="0.25"/>
+  <PARAM id="rev_mode" value="0.0"/>
   <PARAM id="rev_on" value="1.0"/>
   <PARAM id="rev_predelay" value="30.0"/>
   <PARAM id="rev_size" value="0.7"/>

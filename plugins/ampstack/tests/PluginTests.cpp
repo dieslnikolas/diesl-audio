@@ -568,7 +568,9 @@ TEST ("presets: every shipped genre preset loads its model and plays")
         const auto model = Library::resolve (xml->getStringAttribute ("model"));
         const bool usesAmp = xml->getStringAttribute ("model").isNotEmpty();
         const bool usesCab = xml->getStringAttribute ("impulse").isNotEmpty();
-        if ((usesAmp && ! model.existsAsFile()) || (usesCab && ! Library::resolve (xml->getStringAttribute ("impulse")).existsAsFile()))
+        const bool usesSpace = xml->getStringAttribute ("space").isNotEmpty();
+        if ((usesAmp && ! model.existsAsFile()) || (usesCab && ! Library::resolve (xml->getStringAttribute ("impulse")).existsAsFile())
+            || (usesSpace && ! Library::resolve (xml->getStringAttribute ("space")).existsAsFile()))
         {
             INFO ("skipped (sound kit not downloaded here): " << f.getFileName());
             continue;
@@ -579,6 +581,8 @@ TEST ("presets: every shipped genre preset loads its model and plays")
         CHECK (p.waitForModel (20000));
         const bool ready = ! usesAmp || p.getModelStatus().state == AmpStackProcessor::LoadState::ready;
         CHECK (ready);
+        if (usesSpace)
+            CHECK (p.waitForSpace (20000));
         // The cab IR loads on JUCE's convolution thread and swaps in while audio runs: give it time, then
         // play some silence so the swap (and its crossfade) is over before the take, or the level is random.
         juce::MidiBuffer midi;
@@ -626,7 +630,7 @@ TEST ("presets: every factory preset points into the sound kit, at a concrete fi
         CHECK (xml != nullptr);
         if (xml == nullptr)
             continue;
-        for (auto attr : { "model", "pedal", "impulse" })
+        for (auto attr : { "model", "pedal", "impulse", "space" })
         {
             const auto ref = xml->getStringAttribute (attr);
             if (ref.isEmpty())
@@ -656,6 +660,41 @@ TEST ("presets: every factory preset points into the sound kit, at a concrete fi
     }
     INFO (checked << " references checked, " << resolved << " resolved to downloaded files");
     CHECK_GT (checked, 30);
+}
+
+TEST ("reverb block presets: a Real space preset loads its space, saving keeps the space (#7)")
+{
+    AmpStackProcessor p;
+    p.prepareToPlay (sr, 256);
+    auto spec = blockPresetSpec (Module::reverb);
+    CHECK (spec.has_value());
+    spec->currentFile = [&p] { return p.getSpaceReference(); };
+    spec->loadFile = [&p] (const juce::String& ref) { p.loadSpaceReference (ref); };
+    diesl::BlockPresets presets (p.getState(), *spec);
+
+    // The space is not downloaded in the test library: the reference is kept and named in the message.
+    CHECK (presets.load ("Cathedral"));
+    CHECK (get (p, ids::revMode) == 1.0f);
+    CHECK (p.getSpaceReference() == "@Spaces/York Minster|minster1_000_ortf_48k");
+    CHECK (p.getSpaceStatus().state == AmpStackProcessor::LoadState::failed);
+    CHECK (p.getSpaceStatus().message.contains ("York Minster"));
+    CHECK (presets.findMatch ("Cathedral") == "Cathedral");
+
+    // Another space under the same values is no longer that preset.
+    p.loadSpaceReference ("@Spaces/Stairway York|stairwell_ortf");
+    CHECK (presets.findMatch ("Cathedral") != "Cathedral");
+
+    // A user preset stores the space the block plays, and brings it back.
+    CHECK (presets.save ("My stairwell"));
+    p.loadSpaceReference ("@Spaces/York Minster|minster1_000_ortf_48k");
+    CHECK (presets.load ("My stairwell"));
+    CHECK (p.getSpaceReference() == "@Spaces/Stairway York|stairwell_ortf");
+    CHECK (presets.remove ("My stairwell"));
+
+    // Algorithmic presets leave the space alone.
+    CHECK (presets.load ("Plate"));
+    CHECK (get (p, ids::revMode) == 0.0f);
+    CHECK (p.getSpaceReference() == "@Spaces/Stairway York|stairwell_ortf");
 }
 
 TEST ("sound kit: dropped downloads land in the right folder")
