@@ -166,7 +166,8 @@ public:
     float getLimiterReduction() const { return limiter.reduction.load(); }
     float getDoubleDelayMs (int voice) const { return doubler.liveDelayMs[voice].load(); }
     double getCpuLoad() { return loadMeasurer.getLoadAsProportion(); }
-    // Low latency mode (a global setting, not in presets): captures run without their resampler.
+    // Low latency mode (a global setting, not in presets): captures run without their resampler and
+    // Pitch uses its fast shifter.
     void setLowLatency (bool on);
     bool isLowLatency() const { return lowLatency.load(); }
     // What the latency is made of, one line each, for the header's hover help.

@@ -149,6 +149,7 @@ void AmpStackProcessor::prepareDsp()
     gate.prepare (sampleRate, maxBlock, 1);
     comp.prepare (sampleRate, maxBlock, 1);
     shifter.prepare (sampleRate, maxBlock);
+    shifter.setFast (lowLatency.load());
     eq.prepare (sampleRate, maxBlock, 1);
     doubler.prepare (sampleRate);
     cab.prepare ({ sampleRate, (juce::uint32) maxBlock, 1 });
@@ -206,8 +207,10 @@ juce::StringArray AmpStackProcessor::describeLatency() const
             lines.add (juce::String (names[slot]) + ": trained at " + trained + ", runs at the host rate (tone shifts a little)");
     }
     if (on (p->pitchOn))
-        lines.add ("Pitch: " + ms (shifter.latencySamples()) + " (pick attacks; a held note floats between about 4 and "
-                   "30 ms, which keeps the shifted sound clean)");
+        lines.add ("Pitch: " + ms (shifter.latencySamples())
+                   + (shifter.isFast() ? juce::String (" (pick attacks; a held note floats up to one period of it above, about 2-15 ms)")
+                                       : juce::String (" (pick attacks; a held note floats between about 4 and 30 ms, which keeps the shifted "
+                                                       "sound clean; Low latency mode makes it about 3 ms)")));
     lines.add ("Host buffer: " + juce::String (maxBlock) + " samples, " + ms (maxBlock) + " (set in the host's audio settings)");
     return lines;
 }
@@ -289,6 +292,7 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
 
     if (on (p->pitchOn))
     {
+        shifter.setFast (lowLatency.load()); // Low latency mode: the fast shifter (#28); starts over when it changes
         if (enabled (Module::pitch, true))
             shifter.reset();
         shifter.process (x, n, val (p->shiftSemitones), val (p->shiftMix), true, val (p->shiftGlide), val (p->pitchTone));

@@ -24,6 +24,10 @@ namespace ampstack
 // about 10.6 ms, so attacks come out after that at every interval. That is the latency reported to the
 // host, and the dry part of Dry / Wet is delayed by the same so both line up. No allocation after prepare;
 // the lag search runs only when a splice is due.
+//
+// Fast (AmpStack's Low latency mode, issue #28): jumps of a single period and 2 ms crossfades. Attacks come
+// out after about 3.3 ms and a held note floats only between about 2 ms and one period of it above that,
+// for about twice the pitch wobble on sustained notes.
 class PitchShifter
 {
 public:
@@ -38,6 +42,11 @@ public:
 
     // Delay of the dry part and of pick attacks in the shifted sound, for the host.
     int latencySamples() const { return dryDelay; }
+
+    // Fast: the low-latency setting. Safe to call between blocks on the audio thread (no allocation);
+    // the shifter starts over when it changes.
+    void setFast (bool on);
+    bool isFast() const { return fast; }
 
     // Where the shift currently is (follows the glide), for the UI.
     float currentSemitones() const { return position; }
@@ -55,9 +64,14 @@ public:
         dryDelay = std::min ((int) std::lround (attackDelay()), (int) dryRing.size() - 1);
     }
 
+    // A held note's delay in the last process() call, lowest and highest, in milliseconds (for tests).
+    double heldMinMs() const { return heldMin * 1000.0 / rate; }
+    double heldMaxMs() const { return heldMax * 1000.0 / rate; }
+
 private:
     float read (double delay) const;
     double attackDelay() const { return minDelay + 0.5 * minLagSamples; }
+    void configure(); // the timing that depends on rate and fast
     double findLag (double delay, int minLag, int maxLag, int direction, double& score);
     void startSplice (double newDelay, double maxFade);
 
@@ -83,7 +97,10 @@ private:
     diesl::Biquad tone1, tone2;
 
     float fastEnv = 0.0f, slowEnv = 0.0f, fastCoef = 0.0f, slowCoef = 0.0f;
-    int onsetHold = 0;
+    int onsetHold = 0, onsetHoldSamples = 0;
+    bool fast = false;
+    double acceptScore = 0.97;
+    double heldMin = 0.0, heldMax = 0.0;
 };
 
 } // namespace ampstack

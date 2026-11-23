@@ -323,6 +323,30 @@ juce::String balance (const std::vector<float>& y)
     return s;
 }
 
+// The shifter as it ships (fast = Low latency mode); prints how its delay floats while the DI plays.
+int spliceNow (std::vector<float>& v, float st, bool fast)
+{
+    PitchShifter p;
+    p.prepare (sr, 256);
+    p.setFast (fast);
+    double sum = 0.0, lo = 1e9, hi = 0.0;
+    int count = 0;
+    processInBlocks (v, 256, [&] (float* d, int n)
+    {
+        const bool loud = rms (d, n) > 0.003f;
+        p.process (d, n, st, 1.0f);
+        if (loud)
+        {
+            sum += p.delayMs();
+            lo = std::min (lo, p.delayMs());
+            hi = std::max (hi, p.delayMs());
+            ++count;
+        }
+    });
+    std::printf ("    delay while playing: mean %.1f ms, %.1f-%.1f ms\n", sum / std::max (1, count), lo, hi);
+    return p.latencySamples();
+}
+
 juce::String label (float st) { return (st > 0 ? "+" : "") + juce::String ((int) st); }
 } // namespace
 
@@ -354,28 +378,9 @@ TEST ("pitch render: A/B files and measurements (AMPSTACK_PITCH_RENDER)")
               processInBlocks (v, block, [&] (float* d, int n) { p.process (d, n, st, 1.0f); });
               return 0;
           } },
-        { "D splice new", [] (std::vector<float>& v, float st)
-          {
-              // The new default: jumps of at least 13 ms, crossfaded over half the jump, attacks on time.
-              PitchShifter p;
-              p.prepare (sr, block);
-              double sum = 0.0, lo = 1e9, hi = 0.0;
-              int count = 0;
-              processInBlocks (v, block, [&] (float* d, int n)
-              {
-                  const bool loud = rms (d, n) > 0.003f;
-                  p.process (d, n, st, 1.0f);
-                  if (loud)
-                  {
-                      sum += p.delayMs();
-                      lo = std::min (lo, p.delayMs());
-                      hi = std::max (hi, p.delayMs());
-                      ++count;
-                  }
-              });
-              std::printf ("    delay while playing: mean %.1f ms, %.1f-%.1f ms\n", sum / std::max (1, count), lo, hi);
-              return p.latencySamples();
-          } },
+        { "D splice new", [] (std::vector<float>& v, float st) { return spliceNow (v, st, false); } },
+        // Low latency mode (#28): single-period jumps, 2 ms crossfades.
+        { "E splice fast", [] (std::vector<float>& v, float st) { return spliceNow (v, st, true); } },
         { "B stretch 120ms", [] (std::vector<float>& v, float st)
           {
               StretchShifter p;

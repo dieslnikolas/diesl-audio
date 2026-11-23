@@ -307,6 +307,33 @@ TEST ("processor: low latency mode runs captures without the resampler")
     p.setLowLatency (false); // the setting is shared with other instances
 }
 
+TEST ("processor: low latency mode switches Pitch to its fast shifter, and the host is told (#28)")
+{
+    AmpStackProcessor p;
+    p.setLowLatency (false);
+    p.prepareToPlay (48000.0, 256);
+    set (p, ids::pitchOn, 1.0f);
+    set (p, ids::shiftSemitones, -12.0f);
+    juce::AudioBuffer<float> block (2, 256);
+    juce::MidiBuffer midi;
+    auto play = [&] {
+        block.clear();
+        p.processBlock (block, midi);
+        pumpMessages (300); // latency is reported from a 5 Hz timer
+    };
+    play();
+    const int normal = p.getLatencySamples();
+    p.setLowLatency (true);
+    play();
+    const int fast = p.getLatencySamples();
+    INFO ("pitch latency " << normal << " -> " << fast << " samples: " << p.describeLatency().joinIntoString (" | "));
+    CHECK_NEAR (normal * 1000.0 / 48000.0, 10.6, 0.2);
+    CHECK_LT (fast * 1000.0 / 48000.0, 3.5);
+    p.setLowLatency (false); // the setting is shared with other instances
+    play();
+    CHECK (p.getLatencySamples() == normal);
+}
+
 TEST ("presets: parameters missing from an older preset fall back to defaults")
 {
     AmpStackProcessor p;

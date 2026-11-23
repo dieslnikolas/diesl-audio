@@ -34,7 +34,9 @@ A full guitar chain in one native plugin (VST3, LV2, standalone):
   Prev/next arrows on the amp and cab blocks step through the library without opening anything.
 - **Pitch**: one shifter (see below), **Interval** -12..+12 semitones, **Dry / Wet**, **Tone** (a low-pass on the
   shifted sound only) and **Glide**. -12 with Tone around 500 Hz is a bass line from your guitar (Pitch at 100 %
-  and the amp off: the "Bass - From Guitar" preset), -2 is drop D, -5 / +7 are harmonies. Reports 10.6 ms to the host.
+  and the amp off: the "Bass - From Guitar" preset), -2 is drop D, -5 / +7 are harmonies. Reports 10.6 ms to the host;
+  in Low latency mode (menu > Settings) it jumps single periods with short crossfades: about 3 ms on pick attacks and
+  roughly half the delay on held notes, for a bit more wobble.
 - **Doubler**: turns a mono take into a wide double-tracked pair (two drifting voices, slightly different tone).
 - **Library folder** `Music/AmpStack` (same on Linux, macOS and Windows): `Amps/`, `Pedals/`, `Cabs/` are created on first run
   and always watched; drop files in (subfolders are fine). `Presets/Factory` and `Presets/User` hold the presets.

@@ -243,6 +243,7 @@ TEST ("pitch shifter: a pick attack is not smeared")
         return 1.0e9;
     };
     const int onset = 9600;
+    for (bool fast : { false, true })
     for (float st : { -12.0f, -5.0f, -2.0f, 7.0f, 12.0f })
     {
         auto note = harmonicNote (110.0, 28800, 0.4f, 7);
@@ -253,15 +254,16 @@ TEST ("pitch shifter: a pick attack is not smeared")
             x[(size_t) i] = note[(size_t) i] * (float) (std::min (1.0, t / 0.0005) * std::exp (-t / 0.3));
         }
         auto y = x;
-        shiftInBlocks (y, st);
+        PitchShifter shifter;
+        shifter.prepare (sr, 256);
+        shifter.setFast (fast);
+        processInBlocks (y, 256, [&] (float* d, int n) { shifter.process (d, n, st, 1.0f); });
         const auto ex = envelope (x), ey = envelope (y);
         const double delay = crossing (ey, 0.5f, onset) - crossing (ex, 0.5f, onset);
         const double riseIn = crossing (ex, 0.9f, onset) - crossing (ex, 0.1f, onset);
         const double riseOut = crossing (ey, 0.9f, onset) - crossing (ey, 0.1f, onset);
-        INFO (st << " st: attack " << delay << " ms later, rise " << riseOut << " ms (input " << riseIn << " ms)");
-        PitchShifter reference;
-        reference.prepare (sr, 256);
-        CHECK_NEAR (delay, reference.latencySamples() * 1000.0 / sr, 3.0); // on time with what the host is told
+        INFO ((fast ? "fast, " : "") << st << " st: attack " << delay << " ms later, rise " << riseOut << " ms (input " << riseIn << " ms)");
+        CHECK_NEAR (delay, shifter.latencySamples() * 1000.0 / sr, fast ? 1.5 : 3.0); // on time with what the host is told
         CHECK_LT (riseOut, riseIn + 10.0);
     }
 }
@@ -320,6 +322,54 @@ TEST ("pitch shifter: Tone darkens only the shifted sound, Dry / Wet blends")
     // (the octave down has a partial at 110 Hz too, so a little more than half the note's level)
     CHECK_NEAR (db (tone (half, 110.0, sr, 24000)), db (tone (note, 110.0, sr, 24000)) - 6.0, 3.0);
     CHECK_GT (db (tone (half, 55.0, sr, 24000)), db (tone (note, 110.0, sr, 24000)) - 12.0);
+}
+
+TEST ("pitch shifter: fast (Low latency mode) roughly halves the delay and stays clean (#28)")
+{
+    // A held note's delay, normal against fast, at the intervals players use; and the splice residue.
+    for (float st : { -12.0f, -5.0f, -2.0f, 12.0f })
+        for (double f0 : { 82.4, 110.0, 196.0, 440.0 })
+        {
+            double average[2] {}, residue = 0.0;
+            for (bool fast : { false, true })
+            {
+                auto x = harmonicNote (f0, 72000, 0.3f);
+                PitchShifter p;
+                p.prepare (sr, 64);
+                p.setFast (fast);
+                double sum = 0.0;
+                int count = 0;
+                for (int i = 0; i < (int) x.size(); i += 64)
+                {
+                    p.process (x.data() + i, std::min (64, (int) x.size() - i), st, 1.0f);
+                    if (i >= 24000)
+                    {
+                        sum += 0.5 * (p.heldMinMs() + p.heldMaxMs());
+                        ++count;
+                    }
+                }
+                average[fast ? 1 : 0] = sum / count;
+                if (fast)
+                {
+                    const double ratio = std::pow (2.0, st / 12.0);
+                    double explained = 0.0;
+                    for (int k = 1; k <= 24 && k * f0 < 6000.0; ++k)
+                        explained += std::pow (tone (x, k * f0 * ratio, sr, 24000), 2.0) / 2.0;
+                    residue = 10.0 * std::log10 (std::max (1.0e-12, 1.0 - explained / std::pow (rms (x, 24000), 2.0)));
+                }
+            }
+            INFO (st << " st on " << f0 << " Hz: held delay " << average[0] << " -> " << average[1] << " ms, fast residue " << residue << " dB");
+            CHECK_LT (average[1], 0.7 * average[0]);
+            CHECK_LT (residue, -25.0);
+        }
+
+    PitchShifter p;
+    p.prepare (sr, 256);
+    const int normal = p.latencySamples();
+    p.setFast (true);
+    CHECK_LT (p.latencySamples() * 1000.0 / sr, 3.5);
+    p.setFast (false);
+    CHECK (p.latencySamples() == normal);
 }
 
 TEST ("pitch shifter: cheap enough")

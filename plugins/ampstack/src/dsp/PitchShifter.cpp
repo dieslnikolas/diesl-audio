@@ -15,18 +15,46 @@ namespace
     constexpr double maxLagMs = 30.0;  // longest jump: two periods of a low E (or drop D), the common period of most chords
     constexpr double shortFadeMs = 1.5; // jumps over silence or just before a pick attack
     constexpr double accept = 0.97;    // a downshift jumps early only to a lag this well matched
+    constexpr double onsetHoldMs = 50.0; // after an attack, the next one counts this much later at the earliest
+
+    // Fast: the shortest jump is a high note's single period, the crossfade half as long, and the head sits
+    // closer to where an attack must start.
+    constexpr double fastFadeMs = 2.0, fastMinLagMs = 2.5, fastOnsetHoldMs = 25.0, fastShortFadeMs = 0.7;
+    // A downshift jumps back as soon as a lag matches this well, and at the latest after 20 ms (a period of
+    // anything above 50 Hz): a real DI rarely matches 0.97, so it used to float up to the 30 ms limit.
+    constexpr double fastAccept = 0.85, fastMaxLagMs = 20.0;
 } // namespace
+
+void PitchShifter::configure()
+{
+    const auto samples = [this] (double ms) { return (int) std::lround (ms * rate / 1000.0); };
+    fadeSamples = std::max (8, samples (fast ? fastFadeMs : fadeMs));
+    minLagSamples = std::max (4, samples (fast ? fastMinLagMs : minLagMs));
+    onsetHoldSamples = samples (fast ? fastOnsetHoldMs : onsetHoldMs);
+    shortFade = samples (fast ? fastShortFadeMs : shortFadeMs);
+    maxLagSamples = samples (fast ? fastMaxLagMs : maxLagMs);
+    acceptScore = fast ? fastAccept : accept;
+    minDelay = fadeSamples + 4.0;
+    dryDelay = std::min ((int) std::lround (attackDelay()), (int) dryRing.size() - 1);
+}
+
+void PitchShifter::setFast (bool on)
+{
+    if (on == fast)
+        return;
+    fast = on;
+    configure();
+    reset();
+}
 
 void PitchShifter::prepare (double sampleRate, int)
 {
     rate = sampleRate;
     const auto samples = [sampleRate] (double ms) { return (int) std::lround (ms * sampleRate / 1000.0); };
     window = std::max (8, samples (windowMs) / 8 * 8); // a multiple of 8 for the vectorised correlation
-    fadeSamples = std::max (8, samples (fadeMs));
-    minLagSamples = std::max (4, samples (minLagMs));
-    maxLagSamples = samples (maxLagMs);
-    shortFade = samples (shortFadeMs);
-    minDelay = fadeSamples + 4.0;
+    maxLagSamples = samples (maxLagMs); // the longest of both settings: the buffers are sized for it
+    // The dry ring holds the longer (normal) delay, so switching to fast and back never allocates.
+    const double normalAttack = std::max (8, samples (fadeMs)) + 4.0 + 0.5 * std::max (4, samples (minLagMs));
 
     int size = 1;
     while (size < (int) (sampleRate * 0.25))
@@ -35,11 +63,11 @@ void PitchShifter::prepare (double sampleRate, int)
     mask = size - 1;
     scratch.assign ((size_t) (maxLagSamples + window + 16), 0.0f);
     scores.assign ((size_t) (maxLagSamples + 1), 0.0f);
-    dryDelay = (int) std::lround (attackDelay());
     dryRing.assign (256, 0.0f);
-    while ((int) dryRing.size() <= dryDelay)
+    while ((double) dryRing.size() <= normalAttack + 1.0)
         dryRing.resize (dryRing.size() * 2);
     dryMask = (int) dryRing.size() - 1;
+    configure();
     fadeShare = 0.5;
     lastTone = -1.0f;
 
@@ -194,6 +222,8 @@ void PitchShifter::process (float* data, int numSamples, float semitones, float 
     }
 
     const double maxDelay = (double) (mask - 4);
+    heldMin = 1.0e9;
+    heldMax = 0.0;
     for (int i = 0; i < numSamples; ++i)
     {
         if (position != target)
@@ -209,7 +239,7 @@ void PitchShifter::process (float* data, int numSamples, float semitones, float 
         slowEnv += slowCoef * (energy - slowEnv);
         const bool onset = onsetHold == 0 && fastEnv > 6.0f * slowEnv + 1.0e-6f;
         if (onset)
-            onsetHold = (int) (0.05 * rate);
+            onsetHold = onsetHoldSamples;
         else if (onsetHold > 0)
             --onsetHold;
 
@@ -260,11 +290,14 @@ void PitchShifter::process (float* data, int numSamples, float semitones, float 
                     double score;
                     const double lag = findLag (delayA, minLagSamples, hi, +1, score);
                     // Early only at a real correlation peak inside the range; at the limit take the best.
-                    if (forced || (score >= accept && lag > minLagSamples + 1 && lag < hi - 2))
+                    if (forced || (score >= acceptScore && lag > minLagSamples + 1 && lag < hi - 2))
                         startSplice (delayA - lag, fadeSamples);
                 }
             }
         }
+
+        heldMin = std::min (heldMin, delayA);
+        heldMax = std::max (heldMax, delayA);
 
         if (toneOn)
             y = tone2.processSample (tone1.processSample (y));
