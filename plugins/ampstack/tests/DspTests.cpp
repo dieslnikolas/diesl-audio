@@ -1,5 +1,6 @@
 #include "TestFramework.h"
 
+#include "dsp/CabVoicing.h"
 #include "dsp/Doubler.h"
 #include "dsp/Dynamics.h"
 #include "shared/core/Biquad.h"
@@ -383,6 +384,35 @@ TEST ("pitch shifter: cheap enough")
         const double seconds = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
         INFO (st << " st: " << seconds * 10.0 << " % of one core");
         CHECK_LT (seconds * 10.0, 2.0);
+    }
+}
+
+TEST ("cab voicing: Mic, Distance and Resonance do what the picture shows (#29)")
+{
+    using S = CabVoicing::Settings;
+    CHECK (S {}.neutral());
+    for (double f : { 80.0, 1000.0, 8000.0 })
+        CHECK_NEAR (CabVoicing::responseDb (S {}, sr, f), 0.0, 1.0e-3);
+
+    // Centre brighter, edge darker, both by about 6 dB up top and nothing in the low mids.
+    CHECK_NEAR (CabVoicing::responseDb ({ 0.0f, 0.0f, 0.0f }, sr, 10000.0), 6.0, 0.7);
+    CHECK_NEAR (CabVoicing::responseDb ({ 1.0f, 0.0f, 0.0f }, sr, 10000.0), -6.0, 0.7);
+    CHECK_NEAR (CabVoicing::responseDb ({ 1.0f, 0.0f, 0.0f }, sr, 300.0), 0.0, 0.5);
+    // Backed off: less low end. Resonance: the bump at 110 Hz.
+    CHECK_LT (CabVoicing::responseDb ({ 0.5f, 1.0f, 0.0f }, sr, 60.0), -5.0);
+    CHECK_NEAR (CabVoicing::responseDb ({ 0.5f, 0.0f, 6.0f }, sr, 110.0), 6.0, 0.3);
+
+    // Running it agrees with the curve.
+    const S s { 0.2f, 0.6f, -3.0f };
+    for (double f : { 70.0, 110.0, 440.0, 3000.0, 9000.0 })
+    {
+        CabVoicing v;
+        v.prepare (sr);
+        auto x = sine (f, sr, 48000, 0.1f);
+        processInBlocks (x, 256, [&] (float* d, int n) { v.process (d, n, s); });
+        const double measured = db (tone (x, f, sr, 24000)) - db (0.1f);
+        INFO (f << " Hz: " << measured << " dB, curve " << CabVoicing::responseDb (s, sr, f));
+        CHECK_NEAR (measured, CabVoicing::responseDb (s, sr, f), 0.3);
     }
 }
 

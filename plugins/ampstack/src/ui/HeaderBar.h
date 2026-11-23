@@ -36,6 +36,7 @@ public:
     explicit HeaderBar (AmpStackProcessor& p);
 
     IconButton tunerButton { "Tuner", icons::tuningFork() };
+    IconButton lowLatencyButton { "Low latency mode", icons::bolt() };
     // Shown while the sound kit is incomplete, every time the plugin opens; opens the Sound kit.
     juce::TextButton kitWarning;
     // Called when the "Show the library panel" setting changes.

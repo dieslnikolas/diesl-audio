@@ -122,7 +122,17 @@ HeaderBar::HeaderBar (AmpStackProcessor& p)
     tunerButton.onColour = juce::Colour (0xff3ec9b6);
     tunerButton.setTooltip ("Tuner (T). Mutes the output while open.");
 
-    for (auto* c : std::initializer_list<juce::Component*> { &tunerButton, &prevPreset, &nextPreset, &presetButton, &saveButton, &moreButton,
+    // Low latency mode, also in menu > Settings (#31): lit while on.
+    lowLatencyButton.onColour = palette::on;
+    lowLatencyButton.setTooltip ("Low latency mode: captures run without resampling and Pitch uses its fast shifter "
+                                 "(about 3 ms instead of 10.6 on pick attacks, a bit more wobble). Applies to every AmpStack.");
+    lowLatencyButton.setToggleState (processor.isLowLatency(), juce::dontSendNotification);
+    lowLatencyButton.onClick = [this] {
+        processor.setLowLatency (! processor.isLowLatency());
+        lowLatencyButton.setToggleState (processor.isLowLatency(), juce::dontSendNotification);
+    };
+
+    for (auto* c : std::initializer_list<juce::Component*> { &tunerButton, &lowLatencyButton, &prevPreset, &nextPreset, &presetButton, &saveButton, &moreButton,
                                                             &input, &output })
         addAndMakeVisible (c);
 
@@ -284,7 +294,7 @@ void HeaderBar::showMainMenu()
     settings.addItem (10, "Ask before leaving a preset with unsaved changes", true, lib.getSetting ("ask_unsaved", true));
     settings.addItem (11, "Tuner mutes the output", true, lib.getSetting ("tuner_mute", true));
     settings.addItem (12, "Show the library panel", true, lib.getSetting ("library_open", true));
-    settings.addItem (13, "Low latency mode (captures without resampling)", true, processor.isLowLatency());
+    settings.addItem (13, "Low latency mode (captures without resampling, fast Pitch)", true, processor.isLowLatency());
 
     juce::PopupMenu menu;
     menu.addSubMenu ("Presets", presetsMenu);
@@ -364,6 +374,9 @@ void HeaderBar::timerCallback()
         }
     }
 
+    if (lowLatencyButton.getToggleState() != processor.isLowLatency())
+        lowLatencyButton.setToggleState (processor.isLowLatency(), juce::dontSendNotification);
+
     const auto text = "CPU " + juce::String (juce::roundToInt (processor.getCpuLoad() * 100.0)) + " %";
     const auto ram = "RAM " + juce::String (juce::jmax (1, (int) (processor.getMemoryEstimate() / (1024 * 1024)))) + " MB";
     const double rate = processor.getSampleRate() > 0.0 ? processor.getSampleRate() : 48000.0;
@@ -385,7 +398,7 @@ juce::String HeaderBar::getTooltip()
                "RAM: roughly what this instance holds - captures, cabinet IRs, delay and reverb memory.\n"
                "LAT: delay AmpStack adds and reports to the host. Made of:\n- "
                + processor.describeLatency().joinIntoString ("\n- ")
-               + "\nLow latency mode (menu > Settings) runs captures without resampling.";
+               + "\nLow latency mode (the bolt next to the tuner) runs captures without resampling and Pitch fast.";
     return {};
 }
 
@@ -437,6 +450,8 @@ void HeaderBar::resized()
     cpuArea = r.removeFromRight (70);
     r.removeFromRight (10);
     tunerButton.setBounds (r.removeFromRight (44).withSizeKeepingCentre (42, 40));
+    r.removeFromRight (6);
+    lowLatencyButton.setBounds (r.removeFromRight (44).withSizeKeepingCentre (42, 40));
     r.removeFromRight (10);
     if (kitWarning.isVisible())
     {

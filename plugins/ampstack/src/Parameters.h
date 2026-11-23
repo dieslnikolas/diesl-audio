@@ -56,6 +56,10 @@ namespace ids
 
     inline constexpr auto cabOn = "cab_on";
     inline constexpr auto cabLevel = "cab_level";
+    // Mic on the cabinet (issue #29): 0 centre .. 0.5 as measured .. 1 edge; 0 close .. 1 backed off; low bump in dB.
+    inline constexpr auto cabMic = "cab_mic";
+    inline constexpr auto cabDistance = "cab_distance";
+    inline constexpr auto cabResonance = "cab_resonance";
 
     inline constexpr auto eqOn = EqModule::ids::on;
     inline constexpr auto eqLowCut = EqModule::ids::lowCut;

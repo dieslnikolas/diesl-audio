@@ -50,6 +50,7 @@ namespace icons
     juce::Path hamburger();
     juce::Path tuningFork();
     juce::Path save();
+    juce::Path bolt(); // lightning: low latency
 } // namespace icons
 
 } // namespace diesl

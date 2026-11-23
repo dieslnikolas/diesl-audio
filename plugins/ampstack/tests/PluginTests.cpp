@@ -379,6 +379,20 @@ TEST ("processor: host state round trip keeps parameters and files")
     CHECK (q.selectedModule == (int) Module::eq);
 }
 
+TEST ("cab: Mic, Distance and Resonance start neutral, so older presets sound as before (#29)")
+{
+    AmpStackProcessor p;
+    CHECK (p.getCabVoicing().neutral());
+    auto xml = p.createStateXml (false);
+    for (auto id : { ids::cabMic, ids::cabDistance, ids::cabResonance })
+        if (auto* child = xml->getChildByAttribute ("id", id))
+            xml->removeChildElement (child, true);
+    set (p, ids::cabMic, 0.0f);
+    set (p, ids::cabResonance, 4.0f);
+    p.applyStateXml (*xml, true);
+    CHECK (p.getCabVoicing().neutral());
+}
+
 TEST ("presets: factory set exists, save, load, dirty flag, delete")
 {
     AmpStackProcessor p;
@@ -1584,6 +1598,10 @@ TEST ("editor: opens, renders, survives switching every module")
                 set (p, ids::eqMid1, shapedEq ? -9.0f : 0.0f);
                 set (p, ids::eqMid1Freq, 450.0f);
                 set (p, ids::eqHighCut, shapedEq ? 4000.0f : 12000.0f);
+                // The Cab page with the mic moved, so the picture shows both curves.
+                const bool cabPage = (Module) m == Module::cab;
+                set (p, ids::cabMic, cabPage ? 0.25f : 0.5f);
+                set (p, ids::cabDistance, cabPage ? 0.4f : 0.0f);
                 for (int start = 0; start + 512 <= (int) di.size() / 2; start += 512)
                 {
                     juce::AudioBuffer<float> block (2, 512);

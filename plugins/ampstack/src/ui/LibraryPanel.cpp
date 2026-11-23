@@ -10,7 +10,7 @@ namespace
 
 LibraryPanel::LibraryPanel (AmpStackProcessor& p) : processor (p), library (p.getLibrary())
 {
-    for (auto* b : { &ampsTab, &pedalsTab, &cabsTab })
+    for (auto* b : { &ampsTab, &cabsTab, &pedalsTab })
     {
         b->setClickingTogglesState (false);
         b->setColour (juce::TextButton::buttonOnColourId, palette::accent);
@@ -415,9 +415,10 @@ void LibraryPanel::resized()
     hideButton.setBounds (tabs.removeFromRight (30).withSizeKeepingCentre (30, 30));
     tabs.removeFromRight (6);
     const int tabW = tabs.getWidth() / 3;
+    // In the order of the signal and of what changes most: amps, cabs, then the pedal captures (#30).
     ampsTab.setBounds (tabs.removeFromLeft (tabW).withTrimmedRight (3));
-    pedalsTab.setBounds (tabs.removeFromLeft (tabW).withTrimmedRight (3).withTrimmedLeft (3));
-    cabsTab.setBounds (tabs.withTrimmedLeft (3));
+    cabsTab.setBounds (tabs.removeFromLeft (tabW).withTrimmedRight (3).withTrimmedLeft (3));
+    pedalsTab.setBounds (tabs.withTrimmedLeft (3));
     r.removeFromTop (12);
 
     search.setBounds (r.removeFromTop (36));

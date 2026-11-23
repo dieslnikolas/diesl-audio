@@ -269,6 +269,19 @@ namespace icons
         return p;
     }
 
+    juce::Path bolt()
+    {
+        juce::Path p;
+        p.startNewSubPath (0.25f, -1.0f);
+        p.lineTo (-0.6f, 0.15f);
+        p.lineTo (-0.05f, 0.15f);
+        p.lineTo (-0.25f, 1.0f);
+        p.lineTo (0.6f, -0.2f);
+        p.lineTo (0.05f, -0.2f);
+        p.closeSubPath();
+        return p;
+    }
+
     juce::Path save()
     {
         juce::Path p; // floppy disk

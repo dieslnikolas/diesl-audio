@@ -25,6 +25,7 @@ struct AmpStackProcessor::Params
         revMix = get (ids::revMix); revLowCut = get (ids::revLowCut); revHighCut = get (ids::revHighCut); revMode = get (ids::revMode);
         ampOn = get (ids::ampOn); ampInput = get (ids::ampInput); ampOutput = get (ids::ampOutput); ampNormalise = get (ids::ampNormalise);
         cabOn = get (ids::cabOn); cabLevel = get (ids::cabLevel);
+        cabMic = get (ids::cabMic); cabDistance = get (ids::cabDistance); cabResonance = get (ids::cabResonance);
         dblOn = get (ids::dblOn); dblMix = get (ids::dblMix); dblWidth = get (ids::dblWidth);
         dblSpread = get (ids::dblSpread); dblHumanize = get (ids::dblHumanize);
     }
@@ -35,7 +36,7 @@ struct AmpStackProcessor::Params
     std::atomic<float>* dlyOn, *dlyTime, *dlySync, *dlyDivision, *dlyFeedback, *dlyMix, *dlyTone, *dlyPingPong;
     std::atomic<float>* revOn, *revSize, *revDecay, *revPredelay, *revTone, *revMix, *revLowCut, *revHighCut, *revMode;
     std::atomic<float>* ampOn, *ampInput, *ampOutput, *ampNormalise;
-    std::atomic<float>* cabOn, *cabLevel;
+    std::atomic<float>* cabOn, *cabLevel, *cabMic, *cabDistance, *cabResonance;
     std::atomic<float>* dblOn, *dblMix, *dblWidth, *dblSpread, *dblHumanize;
 };
 
@@ -153,6 +154,8 @@ void AmpStackProcessor::prepareDsp()
     eq.prepare (sampleRate, maxBlock, 1);
     doubler.prepare (sampleRate);
     cab.prepare ({ sampleRate, (juce::uint32) maxBlock, 1 });
+    cabVoicing.prepare (sampleRate);
+    voicingRunning = false;
     delay.prepare (sampleRate);
     reverb.prepare (sampleRate);
     space.prepare (sampleRate, maxBlock);
@@ -323,6 +326,16 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
         float* channels[] = { x };
         juce::dsp::AudioBlock<float> block (channels, 1, (size_t) n);
         cab.process (juce::dsp::ProcessContextReplacing<float> (block));
+        // The mic position: nothing runs at the neutral settings (#29).
+        if (const auto voicing = getCabVoicing(); ! voicing.neutral())
+        {
+            if (! voicingRunning)
+                cabVoicing.reset();
+            voicingRunning = true;
+            cabVoicing.process (x, n, voicing);
+        }
+        else
+            voicingRunning = false;
         cabGain.setTargetValue (dbToGain (val (p->cabLevel)));
         applyGain (x, n, cabGain);
     }
@@ -1100,6 +1113,11 @@ std::unique_ptr<juce::XmlElement> AmpStackProcessor::createStateXml (bool includ
         xml->setAttribute ("space", fileOrRef (getSpaceStatus().file, spaceRef));
     }
     return xml;
+}
+
+CabVoicing::Settings AmpStackProcessor::getCabVoicing() const
+{
+    return { val (p->cabMic), val (p->cabDistance), val (p->cabResonance) };
 }
 
 bool AmpStackProcessor::isRigParameter (const juce::String& id)

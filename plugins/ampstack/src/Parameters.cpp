@@ -126,6 +126,9 @@ juce::String parameterHelp (const juce::String& id)
         { ids::ampOutput, "Volume of the amp. Adjust after changing the gain." },
         { ids::ampStep, "Steps through the captures of this pack, from the cleanest to the most gain. Input stays as the fine trim on top." },
         { ids::cabLevel, "Volume after the cabinet IR." },
+        { ids::cabMic, "Moves the mic across the speaker: towards the centre is brighter and more direct, towards the edge darker and rounder. The middle is the IR as measured." },
+        { ids::cabDistance, "Backs the mic off the cabinet: less boom from up close, and a touch of the floor's reflection." },
+        { ids::cabResonance, "The cabinet's low thump around 110 Hz: more for a bigger, closed-back feel, less for a tighter low end." },
         { ids::dblMix, "How loud the doubled copies are. 100 % sounds like two guitarists left and right." },
         { ids::dblWidth, "How far apart the copies are spread left and right." },
         { ids::dblSpread, "Time gap between the copies. Short is tight, long sounds looser." },
@@ -234,6 +237,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
                                                               juce::StringArray { "Algorithmic", "Real space" }, 0));
     addFloat (layout, ids::pitchTone, "Pitch Tone", skewed (200.0f, 20000.0f, 1500.0f), 20000.0f,
               [] (float v, int) { return v >= 19900.0f ? juce::String ("Open") : (v < 1000.0f ? juce::String (juce::roundToInt (v)) + " Hz" : juce::String (v / 1000.0f, 1) + " kHz"); });
+    addFloat (layout, ids::cabMic, "Cab Mic Position", Range (0.0f, 1.0f), 0.5f, [] (float v, int) {
+        const int off = juce::roundToInt (std::abs (v - 0.5f) * 200.0f);
+        return off == 0 ? juce::String ("As measured") : juce::String (v < 0.5f ? "Centre " : "Edge ") + juce::String (off) + " %";
+    });
+    addFloat (layout, ids::cabDistance, "Cab Mic Distance", Range (0.0f, 1.0f), 0.0f,
+              [] (float v, int) { return v < 0.005f ? juce::String ("As measured") : juce::String (juce::roundToInt (v * 100.0f)) + " % back"; });
+    addFloat (layout, ids::cabResonance, "Cab Resonance", Range (-6.0f, 6.0f, 0.1f), 0.0f, formatDb);
 
     return layout;
 }

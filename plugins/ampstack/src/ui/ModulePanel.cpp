@@ -551,13 +551,24 @@ private:
 // --- Cabinet IR picture -----------------------------------------------------------------------------
 
 // The loaded IR's frequency response (what the cabinet does to the tone), with its length and rate.
-class ModulePanel::CabPicture : public juce::Component, public juce::SettableTooltipClient
+class ModulePanel::CabPicture : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
 {
 public:
     CabPicture (AmpStackProcessor& p, juce::Colour c) : processor (p), colour (c)
     {
         setTooltip ("The cabinet's frequency response: how much of each frequency the IR keeps (0 dB = its loudest point). "
-                    "Most guitar cabinets fall off steeply above about 5 kHz and below about 80 Hz.");
+                    "Most guitar cabinets fall off steeply above about 5 kHz and below about 80 Hz. With Mic, Distance or "
+                    "Resonance moved, the thin line is the IR as measured and the bright one what you hear.");
+        startTimerHz (15);
+    }
+
+    void timerCallback() override
+    {
+        if (const auto v = processor.getCabVoicing(); ! (v == shownVoicing))
+        {
+            shownVoicing = v;
+            repaint();
+        }
     }
 
     void paint (juce::Graphics& g) override
@@ -614,15 +625,29 @@ public:
                         plot, juce::Justification::centred);
             return;
         }
-        juce::Path curve;
-        for (int i = 0; i < ImpulseInfo::responsePoints; ++i)
+        // What the Mic, Distance and Resonance knobs do, on top of the measured response.
+        const auto voicing = processor.getCabVoicing();
+        const double rate = processor.getSampleRate() > 0.0 ? processor.getSampleRate() : 48000.0;
+        auto pathOf = [&] (bool voiced) {
+            juce::Path path;
+            for (int i = 0; i < ImpulseInfo::responsePoints; ++i)
+            {
+                const float hz = ImpulseInfo::frequencyAt (i);
+                const float db = info.responseDb[(size_t) i] + (voiced ? CabVoicing::responseDb (voicing, rate, hz) : 0.0f);
+                const juce::Point<float> pt { xFor (hz), yFor (std::min (db, 0.0f)) };
+                if (i == 0)
+                    path.startNewSubPath (pt);
+                else
+                    path.lineTo (pt);
+            }
+            return path;
+        };
+        if (! voicing.neutral())
         {
-            const juce::Point<float> pt { xFor (ImpulseInfo::frequencyAt (i)), yFor (info.responseDb[(size_t) i]) };
-            if (i == 0)
-                curve.startNewSubPath (pt);
-            else
-                curve.lineTo (pt);
+            g.setColour (palette::textDim.withAlpha (0.7f));
+            g.strokePath (pathOf (false), juce::PathStrokeType (1.0f));
         }
+        juce::Path curve = pathOf (! voicing.neutral());
         auto fill = curve;
         fill.lineTo (plot.getRight(), plot.getBottom());
         fill.lineTo (plot.getX(), plot.getBottom());
@@ -636,6 +661,7 @@ public:
 private:
     AmpStackProcessor& processor;
     juce::Colour colour;
+    CabVoicing::Settings shownVoicing;
 };
 
 // The playing pack step under the Gain knob, cut short with "..." when it does not fit.
@@ -991,6 +1017,9 @@ void ModulePanel::rebuild()
             addAndMakeVisible (*fileSlot);
             cabPicture = std::make_unique<CabPicture> (processor, colour);
             addAndMakeVisible (*cabPicture);
+            addKnob (ids::cabMic, "Mic");
+            addKnob (ids::cabDistance, "Distance");
+            addKnob (ids::cabResonance, "Resonance");
             addKnob (ids::cabLevel, "Level");
             break;
 

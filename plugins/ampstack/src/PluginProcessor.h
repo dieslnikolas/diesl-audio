@@ -6,6 +6,7 @@
 #include "Library.h"
 #include "Parameters.h"
 #include "PresetManager.h"
+#include "dsp/CabVoicing.h"
 #include "dsp/Doubler.h"
 #include "dsp/Dynamics.h"
 #include "dsp/NamAmp.h"
@@ -148,6 +149,8 @@ public:
     CaptureInfo getAmpInfo() const;
     // The loaded IR's length, rate and response (filled on the loader thread shortly after loadImpulse).
     ImpulseInfo getImpulseInfo() const;
+    // The Cab page's Mic, Distance and Resonance as they stand.
+    CabVoicing::Settings getCabVoicing() const;
 
     // --- Reverb spaces (Real space mode) --------------------------------------------------------------
     // A space is an IR in the Spaces folder (SoundKit.h). Reading and shaping it to Size / Decay / Tone run on the
@@ -227,6 +230,8 @@ private:
     GateModule gate;
     CompModule comp;
     PitchShifter shifter;
+    CabVoicing cabVoicing;
+    bool voicingRunning = false;
     EqModule eq;
     Doubler doubler;
     juce::dsp::Convolution cab;
