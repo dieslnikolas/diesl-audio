@@ -168,7 +168,7 @@ void PresetManager::setDirty (bool d)
 
 void PresetManager::writeFactoryPresets()
 {
-    // Chain settings only: no model or IR, so they work with whatever amp is loaded.
+    // Chain settings only: they keep whatever amp, pedal and cab are loaded.
     struct Factory
     {
         const char* name;
@@ -190,8 +190,9 @@ void PresetManager::writeFactoryPresets()
         { "General - Drop D Shift", { { ids::pitchOn, 1 }, { ids::shiftSemitones, -2 }, { ids::shiftMix, 1 }, { ids::pitchTone, 20000 } } },
     };
 
-    auto& apvts = processor.getState();
-    const auto saved = apvts.copyState();
+    // Chain-only presets (chain="1"): the listed values, the other chain settings at their defaults, and
+    // the amp, pedal, cab and levels as they are (see applyStateXml). Rewritten whenever they differ, so an
+    // older copy (before 0.4 they carried a whole state with the cab off) is replaced.
     const auto special = factoryDir.getChildFile ("Special");
     special.createDirectory();
     // Before 0.3 these sat loose in Factory under their short names.
@@ -200,21 +201,18 @@ void PresetManager::writeFactoryPresets()
 
     for (const auto& preset : factory)
     {
-        if (special.getChildFile (juce::String (preset.name) + extension).existsAsFile())
-            continue;
-
-        for (auto* p : processor.getParameters())
-            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
-                ranged->setValueNotifyingHost (ranged->getDefaultValue());
-
+        juce::XmlElement xml (processor.getState().state.getType());
+        xml.setAttribute ("chain", 1);
         for (const auto& [id, value] : preset.values)
-            if (auto* p = apvts.getParameter (id))
-                p->setValueNotifyingHost (p->convertTo0to1 (value));
-
-        processor.createStateXml (false)->writeTo (special.getChildFile (juce::String (preset.name) + extension));
+        {
+            auto* child = xml.createNewChildElement ("PARAM");
+            child->setAttribute ("id", id);
+            child->setAttribute ("value", value);
+        }
+        const auto file = special.getChildFile (juce::String (preset.name) + extension);
+        if (const auto text = xml.toString(); file.loadFileAsString() != text)
+            file.replaceWithText (text);
     }
-
-    apvts.replaceState (saved);
 }
 
 } // namespace ampstack

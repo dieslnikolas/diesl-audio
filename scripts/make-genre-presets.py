@@ -20,7 +20,7 @@ DEFAULTS = {
     "amp_on": 1, "amp_input": 0, "amp_output": 0, "amp_normalise": 1,
     "cab_on": 0, "cab_level": 0,
     "eq_on": 1, "eq_lowcut": 70, "eq_low": 0, "eq_mid1": 0, "eq_mid1_freq": 450, "eq_mid2": 0, "eq_mid2_freq": 2000,
-    "eq_high": 0, "eq_highcut": 12000,
+    "eq_high": 0, "eq_highcut": 12000, "eq_steep": 0,
     "dbl_on": 0, "dbl_mix": 0.7, "dbl_width": 1, "dbl_spread": 16, "dbl_humanize": 0.5,
     "bass_on": 0, "bass_level": -6, "bass_tone": 400, "bass_drive": 0.3, "guitar_level": 0,
 }
@@ -110,18 +110,19 @@ PRESETS = {
         gate_threshold=-55, gate_release=40, eq_lowcut=95, eq_low=1.5, eq_mid1=-4, eq_mid1_freq=500,
         eq_mid2=1, eq_mid2_freq=2500, eq_highcut=9000, **tight_double)),
     # Pairs for real double tracking: record the part twice, pan one take left and one right.
-    # Different amps and complementary mids keep the two sides apart; the doubler stays off.
+    # Different amps and complementary mids keep the two sides apart; the doubler stays off. Lows and highs
+    # match between L and R (within about 3 dB per band on the test DI), or the image leans to one side.
     "Pair - Pop Punk L": (jcm("HOT"), dict(
-        gate_threshold=-55, gate_release=40, eq_lowcut=90, eq_mid1=-2, eq_mid1_freq=450, eq_mid2=2, eq_mid2_freq=1000,
+        gate_threshold=-55, gate_release=40, eq_lowcut=90, eq_low=1.5, eq_mid1=-2, eq_mid1_freq=450, eq_mid2=2, eq_mid2_freq=1000,
         eq_highcut=9000)),
     "Pair - Pop Punk R": (orange("NASTY"), dict(
-        gate_threshold=-55, gate_release=40, eq_lowcut=100, eq_mid1=-2.5, eq_mid1_freq=500, eq_mid2=2, eq_mid2_freq=2200,
+        gate_threshold=-55, gate_release=40, eq_lowcut=130, eq_low=-3, eq_mid1=-5, eq_mid1_freq=280, eq_mid2=2, eq_mid2_freq=2200,
         eq_highcut=9500)),
     "Pair - Alternative L": (jcm("HI GAIN"), dict(
-        gate_threshold=-55, eq_lowcut=85, eq_low=1, eq_mid1=-3, eq_mid1_freq=550, eq_mid2=1.5, eq_mid2_freq=900,
+        gate_threshold=-55, eq_lowcut=85, eq_low=2.5, eq_mid1=-3, eq_mid1_freq=550, eq_mid2=1.5, eq_mid2_freq=900,
         eq_highcut=8000)),
     "Pair - Alternative R": (evh("Red", ts9=True), dict(
-        gate_threshold=-55, eq_lowcut=95, eq_mid1=-2, eq_mid1_freq=450, eq_mid2=2, eq_mid2_freq=1800, eq_highcut=8500)),
+        gate_threshold=-55, eq_lowcut=120, eq_low=-3.5, eq_mid1=-2, eq_mid1_freq=450, eq_mid2=2, eq_mid2_freq=1800, eq_highcut=8500)),
     "Pair - Metal L": (evh("Red", ts9=True), dict(
         gate_threshold=-50, gate_release=25, eq_lowcut=100, eq_mid1=-1.5, eq_mid1_freq=400, eq_mid2=2, eq_mid2_freq=1100,
         eq_highcut=8000)),
@@ -137,7 +138,7 @@ PRESETS = {
         eq_lowcut=110, eq_mid2=1.5, eq_mid2_freq=1200, eq_high=2, eq_highcut=12000)),
     "Pair - Indie Jangle R": (jcm("CLEAN"), dict(
         gate_threshold=-68, amp_input=5, comp_on=1, comp_threshold=-28, comp_ratio=3, comp_attack=5, comp_makeup=5,
-        eq_lowcut=110, eq_low=-1.5, eq_mid2=2.5, eq_mid2_freq=2600, eq_high=1.5, eq_highcut=11000)),
+        eq_lowcut=110, eq_low=-1.5, eq_mid2=2.5, eq_mid2_freq=2600, eq_highcut=9000)),
     # Acoustic and bass: no amp, dynamics and EQ only (the template's FX sends add the space).
     "Acoustic - Natural": (None, dict(
         amp_on=0, gate_threshold=-75, comp_on=1, comp_threshold=-24, comp_ratio=3, comp_attack=12, comp_release=150,

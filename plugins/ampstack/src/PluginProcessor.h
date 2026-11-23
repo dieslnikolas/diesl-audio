@@ -68,7 +68,9 @@ public:
     // includeFiles: store model and IR paths (presets and host state do, factory presets do not).
     std::unique_ptr<juce::XmlElement> createStateXml (bool includeFiles) const;
     // fromPreset: a preset without a model or IR keeps the current one.
+    // A preset with chain="1" changes only the chain: amp, pedal, cab and levels stay (isRigParameter).
     void applyStateXml (const juce::XmlElement& xml, bool fromPreset);
+    static bool isRigParameter (const juce::String& paramId);
 
     juce::AudioProcessorValueTreeState& getState() { return apvts; }
     Library& getLibrary() { return *library; }

@@ -32,13 +32,14 @@
   <PARAM id="dly_tone" value="4000.0"/>
   <PARAM id="eq_high" value="0.0"/>
   <PARAM id="eq_highcut" value="8500.0"/>
-  <PARAM id="eq_low" value="0.0"/>
-  <PARAM id="eq_lowcut" value="95.0"/>
+  <PARAM id="eq_low" value="-3.5"/>
+  <PARAM id="eq_lowcut" value="120.0"/>
   <PARAM id="eq_mid1" value="-2.0"/>
   <PARAM id="eq_mid1_freq" value="450.0"/>
   <PARAM id="eq_mid2" value="2.0"/>
   <PARAM id="eq_mid2_freq" value="1800.0"/>
   <PARAM id="eq_on" value="1.0"/>
+  <PARAM id="eq_steep" value="0.0"/>
   <PARAM id="gate_attack" value="0.8"/>
   <PARAM id="gate_on" value="1.0"/>
   <PARAM id="gate_release" value="60.0"/>
@@ -50,7 +51,7 @@
   <PARAM id="oct_down" value="0.7"/>
   <PARAM id="oct_dry" value="1.0"/>
   <PARAM id="oct_up" value="0.0"/>
-  <PARAM id="out_gain" value="11.8"/>
+  <PARAM id="out_gain" value="11.9"/>
   <PARAM id="pedal_input" value="0.0"/>
   <PARAM id="pedal_on" value="0.0"/>
   <PARAM id="pedal_output" value="0.0"/>

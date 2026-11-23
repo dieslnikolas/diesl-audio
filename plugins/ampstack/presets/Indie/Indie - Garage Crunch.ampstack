@@ -39,6 +39,7 @@
   <PARAM id="eq_mid2" value="3.0"/>
   <PARAM id="eq_mid2_freq" value="1600.0"/>
   <PARAM id="eq_on" value="1.0"/>
+  <PARAM id="eq_steep" value="0.0"/>
   <PARAM id="gate_attack" value="0.8"/>
   <PARAM id="gate_on" value="1.0"/>
   <PARAM id="gate_release" value="60.0"/>

@@ -410,6 +410,69 @@ TEST ("presets: factory set exists, save, load, dirty flag, delete")
     CHECK (! presets.getPresetNames().contains ("My Test Tone"));
 }
 
+TEST ("presets: a General preset changes only the chain, the amp, cab and levels stay (#22)")
+{
+    AmpStackProcessor p;
+    p.prepareToPlay (sr, 256);
+    const auto ir = writeTestImpulse();
+    p.loadModel (exampleModel ("wavenet_a1_standard.nam"));
+    CHECK (p.waitForModel (10000));
+    p.loadImpulse (ir);
+    set (p, ids::cabOn, 1.0f);
+    set (p, ids::ampInput, 4.0f);
+    set (p, ids::outGain, 3.0f);
+    set (p, ids::dlyOn, 1.0f); // a chain setting the preset does not name goes back to its default
+
+    CHECK (p.getPresets().load ("General - Guitar + Bass"));
+    pumpMessages (300);
+    CHECK (p.getModelStatus().file == exampleModel ("wavenet_a1_standard.nam"));
+    CHECK (p.getImpulseStatus().file == ir);
+    CHECK (get (p, ids::cabOn) == 1.0f);
+    CHECK_NEAR (get (p, ids::ampInput), 4.0, 0.01);
+    CHECK_NEAR (get (p, ids::outGain), 3.0, 0.01);
+    CHECK (get (p, ids::pitchOn) == 1.0f);
+    CHECK_NEAR (get (p, ids::shiftSemitones), -12.0, 0.01);
+    CHECK (get (p, ids::dlyOn) == 0.0f);
+    CHECK (! p.getPresets().isDirty());
+}
+
+TEST ("presets: every factory preset has an amp and a cab, or is chain-only (#22)")
+{
+    AmpStackProcessor p; // writes the General presets
+    auto files = juce::File (AMPSTACK_SOURCE_DIR).getChildFile ("presets").findChildFiles (juce::File::findFiles, true, "*.ampstack");
+    const auto special = p.getPresets().fileFor ("General - Clean Stereo");
+    CHECK (special.existsAsFile());
+    files.addArray (special.getParentDirectory().findChildFiles (juce::File::findFiles, false, "General*.ampstack"));
+    int chainOnly = 0;
+    for (const auto& f : files)
+    {
+        auto xml = juce::XmlDocument::parse (f);
+        CHECK (xml != nullptr);
+        if (xml == nullptr)
+            continue;
+        if (xml->getBoolAttribute ("chain", false))
+        {
+            ++chainOnly;
+            // It must not touch the rig at all.
+            for (auto* child : xml->getChildIterator())
+                CHECK (! AmpStackProcessor::isRigParameter (child->getStringAttribute ("id")));
+            continue;
+        }
+        auto value = [&xml] (const char* id) {
+            auto* child = xml->getChildByAttribute ("id", id);
+            return child != nullptr ? child->getDoubleAttribute ("value") : -1.0;
+        };
+        // Amp off is a choice (acoustic, bass DI, bass from guitar); amp on needs a capture and a cab.
+        const bool ampOn = value (ids::ampOn) > 0.5;
+        const bool ok = ! ampOn || (xml->getStringAttribute ("model").isNotEmpty() && xml->getStringAttribute ("impulse").isNotEmpty()
+                                    && value (ids::cabOn) > 0.5);
+        if (! ok)
+            INFO (f.getFileName() << ": amp on without a capture and a cab");
+        CHECK (ok);
+    }
+    CHECK (chainOnly == 6);
+}
+
 TEST ("presets: the unsaved-changes question says what changed, per block")
 {
     AmpStackProcessor p;
@@ -516,9 +579,20 @@ TEST ("presets: every shipped genre preset loads its model and plays")
         CHECK (p.waitForModel (20000));
         const bool ready = ! usesAmp || p.getModelStatus().state == AmpStackProcessor::LoadState::ready;
         CHECK (ready);
+        // The cab IR loads on JUCE's convolution thread and swaps in while audio runs: give it time, then
+        // play some silence so the swap (and its crossfade) is over before the take, or the level is random.
+        juce::MidiBuffer midi;
+        pumpMessages (500);
+        for (int i = 0; i < 40; ++i)
+        {
+            juce::AudioBuffer<float> silence (2, 256);
+            silence.clear();
+            p.processBlock (silence, midi);
+            if (i == 20)
+                juce::Thread::sleep (200);
+        }
         const auto di = guitarDI();
         juce::AudioBuffer<float> out (2, (int) di.size());
-        juce::MidiBuffer midi;
         for (int start = 0; start < out.getNumSamples(); start += 256)
         {
             const int n = std::min (256, out.getNumSamples() - start);

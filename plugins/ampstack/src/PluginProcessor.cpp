@@ -1102,6 +1102,11 @@ std::unique_ptr<juce::XmlElement> AmpStackProcessor::createStateXml (bool includ
     return xml;
 }
 
+bool AmpStackProcessor::isRigParameter (const juce::String& id)
+{
+    return id.startsWith ("amp_") || id.startsWith ("pedal_") || id.startsWith ("cab_") || id == ids::inGain || id == ids::outGain;
+}
+
 void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPreset)
 {
     if (! xml.hasTagName (apvts.state.getType()))
@@ -1130,6 +1135,12 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
                 child.setProperty ("value", it != legacy.end() ? it->second : ranged->convertFrom0to1 (ranged->getDefaultValue()), nullptr);
                 tree.appendChild (child, nullptr);
             }
+    // A chain-only preset (the General ones) leaves the rig as it is: amp, pedal, cab and the levels.
+    if (xml.getBoolAttribute ("chain", false))
+        for (auto* param : getParameters())
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (param); ranged != nullptr && isRigParameter (ranged->paramID))
+                tree.getChildWithProperty ("id", ranged->paramID).setProperty ("value", ranged->convertFrom0to1 (ranged->getValue()), nullptr);
+
     // The Bass Sim block became Pitch > Bass: an old preset or project with only the bass on moves over.
     auto prop = [&tree] (const char* id) { return tree.getChildWithProperty ("id", id); };
     if ((float) prop (ids::bassOn).getProperty ("value") >= 0.5f && (float) prop (ids::pitchOn).getProperty ("value") < 0.5f)

@@ -39,6 +39,7 @@
   <PARAM id="eq_mid2" value="2.0"/>
   <PARAM id="eq_mid2_freq" value="1800.0"/>
   <PARAM id="eq_on" value="1.0"/>
+  <PARAM id="eq_steep" value="0.0"/>
   <PARAM id="gate_attack" value="0.8"/>
   <PARAM id="gate_on" value="1.0"/>
   <PARAM id="gate_release" value="40.0"/>
@@ -50,7 +51,7 @@
   <PARAM id="oct_down" value="0.7"/>
   <PARAM id="oct_dry" value="1.0"/>
   <PARAM id="oct_up" value="0.0"/>
-  <PARAM id="out_gain" value="5.3"/>
+  <PARAM id="out_gain" value="5.4"/>
   <PARAM id="pedal_input" value="0.0"/>
   <PARAM id="pedal_on" value="0.0"/>
   <PARAM id="pedal_output" value="0.0"/>
