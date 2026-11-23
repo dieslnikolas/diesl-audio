@@ -24,6 +24,7 @@ public:
         static constexpr auto mid2Freq = "eq_mid2_freq";
         static constexpr auto high = "eq_high";
         static constexpr auto highCut = "eq_highcut";
+        static constexpr auto steep = "eq_steep";
     };
     static const ModuleInfo info;
     static constexpr int maxChannels = 2;
@@ -39,6 +40,7 @@ public:
     void process (float* const* channels, int numChannels, int numSamples) override;
     std::unique_ptr<juce::Component> createPage (juce::AudioProcessorValueTreeState&) override;
     std::vector<FactoryBlockPreset> getFactoryPresets() const override;
+    std::vector<std::pair<const char*, float>> getLegacyValues() const override { return { { ids::steep, 0.0f } }; }
 
     Equalizer::Settings getSettings() const;
     double getSampleRate() const { return sampleRate > 0.0 ? sampleRate : 48000.0; }
@@ -57,7 +59,7 @@ private:
     std::vector<float> dry, mono; // dry: maxBlock per channel
     int blockSize = 0;
     std::atomic<float>* lowCut = nullptr, *low = nullptr, *mid1 = nullptr, *mid1Freq = nullptr, *mid2 = nullptr,
-                      *mid2Freq = nullptr, *high = nullptr, *highCut = nullptr;
+                      *mid2Freq = nullptr, *high = nullptr, *highCut = nullptr, *steep = nullptr;
 };
 
 } // namespace diesl

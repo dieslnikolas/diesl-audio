@@ -107,7 +107,25 @@ void ModuleProcessor::getStateInformation (juce::MemoryBlock& destData)
 void ModuleProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes); xml != nullptr && xml->hasTagName (state.state.getType()))
-        state.replaceState (juce::ValueTree::fromXml (*xml));
+    {
+        // A state from before a parameter existed: that parameter takes the module's legacy value, else
+        // its default (replaceState alone would keep whatever value it had).
+        auto tree = juce::ValueTree::fromXml (*xml);
+        for (auto* param : getParameters())
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (param))
+                if (! tree.getChildWithProperty ("id", ranged->paramID).isValid())
+                {
+                    float value = ranged->convertFrom0to1 (ranged->getDefaultValue());
+                    for (const auto& [id, v] : module->getLegacyValues())
+                        if (ranged->paramID == id)
+                            value = v;
+                    juce::ValueTree child ("PARAM");
+                    child.setProperty ("id", ranged->paramID, nullptr);
+                    child.setProperty ("value", value, nullptr);
+                    tree.appendChild (child, nullptr);
+                }
+        state.replaceState (tree);
+    }
 }
 
 juce::AudioProcessorEditor* ModuleProcessor::createEditor() { return new ModuleEditor (*this); }

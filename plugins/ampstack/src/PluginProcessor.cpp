@@ -1111,14 +1111,19 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
         tree.removeProperty (attr, nullptr);
 
     // Parameters missing from older presets go back to their defaults instead of keeping whatever
-    // the previous preset left behind.
+    // the previous preset left behind, or to the value the modules give for states older than them.
+    std::map<juce::String, float> legacy;
+    for (auto* m : { (EffectModule*) &gate, (EffectModule*) &comp, (EffectModule*) &eq })
+        for (const auto& [id, value] : m->getLegacyValues())
+            legacy[id] = value;
     for (auto* param : getParameters())
         if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (param))
             if (! tree.getChildWithProperty ("id", ranged->paramID).isValid())
             {
                 juce::ValueTree child ("PARAM");
                 child.setProperty ("id", ranged->paramID, nullptr);
-                child.setProperty ("value", ranged->convertFrom0to1 (ranged->getDefaultValue()), nullptr);
+                const auto it = legacy.find (ranged->paramID);
+                child.setProperty ("value", it != legacy.end() ? it->second : ranged->convertFrom0to1 (ranged->getDefaultValue()), nullptr);
                 tree.appendChild (child, nullptr);
             }
     // The Bass Sim block became Pitch > Bass: an old preset or project with only the bass on moves over.

@@ -142,7 +142,7 @@ namespace
             for (int i = 0; i <= 200; ++i)
             {
                 const double f = 20.0 * std::pow (1000.0, i / 200.0);
-                const float db = juce::jlimit (-15.0f, 15.0f, Equalizer::responseDb (s, 48000.0, f));
+                const float db = juce::jlimit (-15.0f, 15.0f, Equalizer::responseDb (s, module.getSampleRate(), f));
                 const juce::Point<float> pt (xFor (f), yFor (db));
                 i == 0 ? curve.startNewSubPath (pt) : curve.lineTo (pt);
             }
@@ -265,6 +265,8 @@ void EqModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLayou
     addFloat (layout, ids::mid2Freq, "High Mid Freq", skewed (800.0f, 6000.0f, 2000.0f), 2000.0f, formatHz);
     addFloat (layout, ids::high, "High", Range (-12.0f, 12.0f, 0.1f), 0.0f, formatDb);
     addFloat (layout, ids::highCut, "High Cut", skewed (2000.0f, 20000.0f, 8000.0f), 12000.0f, formatHz);
+    // Appended; states saved before it load with it off (getLegacyValues), so they sound as they did.
+    addBool (layout, ids::steep, "EQ Steep Cuts", true);
 }
 
 juce::String EqModule::help (const juce::String& id)
@@ -278,6 +280,7 @@ juce::String EqModule::help (const juce::String& id)
         { ids::mid2Freq, "Which high-mid frequency the High mid knob works on." },
         { ids::high, "Treble: more for sparkle, less if it is fizzy." },
         { ids::highCut, "Removes fizz above this frequency. 8-10 kHz is typical for distorted guitars." },
+        { ids::steep, "Low cut and High cut at 24 dB per octave instead of 12." },
     };
     const auto it = texts.find (id);
     return it != texts.end() ? it->second : juce::String();
@@ -294,11 +297,12 @@ void EqModule::attach (juce::AudioProcessorValueTreeState& s)
     mid2Freq = param (s, ids::mid2Freq);
     high = param (s, ids::high);
     highCut = param (s, ids::highCut);
+    steep = param (s, ids::steep);
 }
 
 Equalizer::Settings EqModule::getSettings() const
 {
-    return { val (lowCut), val (low), val (mid1Freq), val (mid1), val (mid2Freq), val (mid2), val (high), val (highCut) };
+    return { val (lowCut), val (low), val (mid1Freq), val (mid1), val (mid2Freq), val (mid2), val (high), val (highCut), val (steep) > 0.5f };
 }
 
 void EqModule::prepare (double sr, int maxBlock, int numChannels)
@@ -384,6 +388,7 @@ std::unique_ptr<juce::Component> EqModule::createPage (juce::AudioProcessorValue
     auto* deltaButton = page->addSwitch ("Delta", "Plays only what the EQ adds or removes. Turn a knob and you hear exactly that part of the sound.");
     deltaButton->setToggleState (false, juce::dontSendNotification);
     deltaButton->onClick = [this, deltaButton] { delta = deltaButton->getToggleState(); };
+    page->addSwitch (ids::steep, "Steep cuts", "Low cut and High cut at 24 dB per octave instead of 12: they take away much more just past the frequency.");
     page->addKnob (ids::lowCut, "Low cut");
     page->addKnob (ids::low, "Low");
     page->addKnob (ids::mid1, "Low mid");

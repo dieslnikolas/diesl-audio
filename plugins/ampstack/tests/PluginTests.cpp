@@ -1777,6 +1777,18 @@ TEST ("reverb: an old preset (no mode) plays the algorithmic reverb, unchanged")
     CHECK_GT (outA.getRMSLevel (0, 24000, 24000), 0.01f);
 }
 
+TEST ("eq: an old preset (no steep cuts) keeps 12 dB/oct, a fresh instance has 24")
+{
+    AmpStackProcessor src;
+    CHECK (get (src, EqModule::ids::steep) == 1.0f);
+    auto old = src.createStateXml (false);
+    if (auto* child = old->getChildByAttribute ("id", EqModule::ids::steep))
+        old->removeChildElement (child, true);
+    AmpStackProcessor p;
+    p.applyStateXml (*old, true);
+    CHECK (get (p, EqModule::ids::steep) == 0.0f);
+}
+
 TEST ("reverb: real space plays the library space; Decay, Size and pre-delay shape it")
 {
     const auto file = writeTestSpace();
