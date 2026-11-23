@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-11-24
+
+- EQ: **Steep cuts** switch (#32). Low cut and High cut at 24 dB/oct instead of 12; on for new instances, off for
+  presets and projects saved before (they sound as they did). The spectrum was right all along (measured against the
+  filter on noise, within 0.1 dB); the 12 dB/oct cuts were just too gentle. The EQ curve uses the real sample rate.
+- Pitch in **Low latency mode** uses a fast shifter (#28): single-period jumps, 2 ms crossfades, earlier jumps back
+  on downshifts. Pick attacks come out after 3.3 ms instead of 10.6 (reported to the host), and on the guitar DI the
+  delay while playing at -12 drops from about 23 to 12 ms on average, for a bit more wobble. Normal mode unchanged.
+  A/B renders of both from your DI: `~/Music/Reaper/AB - pitch latency (#28)` (D = normal, E = fast).
+- Low latency mode has its own button in the header, a bolt next to the tuner, lit while on (#31).
+- General presets (Special) are chain-only now (#22): they change gate, comp, pitch, EQ, doubler, delay and reverb and
+  keep the amp, pedal, cab and levels. Before, they turned the cab off and played the amp head without a cabinet (or
+  a bare DI). Older copies in the library are replaced automatically.
+- Pair presets match L and R in the lows (Pop Punk and Alternative R lose some low end, Pop Punk L gains some).
+- All factory presets re-levelled to -18 dB (+-0.05). The level test now waits for the cab IR to swap in; before, it
+  measured some presets without the cab, so the earlier pass was off by up to 2 dB. "Bass - From Guitar" was 9 dB
+  too quiet since the Pitch rework.
+- Reverb block presets for Real space (#7): Real room, Real chamber, Real hall, Cathedral and Vocal real hall load
+  their OpenAIR space. Block presets can carry a file now: saving a reverb preset keeps the space that plays.
+- New genre presets on real spaces: "Ambient - Cathedral Clean" (York Minster) and "Indie - Stairwell Jangle".
+- Cab page: **Mic** (centre to edge), **Distance** (close to backed off) and **Resonance** (the 110 Hz bump) (#29).
+  Filters after the IR, no second convolution, nothing runs at the neutral settings; the curve shows the IR as
+  measured (thin) and what you hear.
+- Library tabs in signal order: AMPS, CABS, PEDALS (#30).
+
 ## 2026-11-16
 
 - Pitch is one mode now (#17): **Interval** -12..+12 semitones, **Dry / Wet**, **Tone** (new, darkens only the
