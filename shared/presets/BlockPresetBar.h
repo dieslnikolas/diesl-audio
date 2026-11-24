@@ -17,6 +17,8 @@ public:
     ~BlockPresetBar() override;
 
     BlockPresets& getPresets() { return presets; }
+    // Replaces the name button's hover help (a chain's presets change more than one block).
+    void setNameTooltip (const juce::String& text) { nameButton.setTooltip (text); }
     juce::String getShownText() const { return nameButton.getButtonText(); }
 
     void resized() override;

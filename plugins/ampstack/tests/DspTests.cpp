@@ -2,7 +2,7 @@
 
 #include "dsp/CabVoicing.h"
 #include "shared/modules/doubler/DoublerDsp.h"
-#include "dsp/Dynamics.h"
+#include "shared/core/Limiter.h"
 #include "shared/core/Biquad.h"
 #include "dsp/NamAmp.h"
 #include "dsp/PitchDetector.h"

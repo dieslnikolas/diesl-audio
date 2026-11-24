@@ -2,6 +2,7 @@
 #include "shared/modules/comp/CompModule.h"
 #include "shared/modules/eq/EqModule.h"
 #include "shared/modules/gate/GateModule.h"
+#include "shared/modules/deesser/DeesserModule.h"
 #include "shared/modules/delay/DelayModule.h"
 #include "shared/modules/doubler/DoublerModule.h"
 #include "shared/modules/pitch/PitchModule.h"
@@ -23,7 +24,8 @@ std::vector<std::function<std::unique_ptr<EffectModule>()>> allModules()
              [] { return std::make_unique<DoublerModule>(); },
              [] { return std::make_unique<DelayModule>(); },
              [] { return std::make_unique<ReverbModule>(); },
-             [] { return std::make_unique<PitchModule>(); } };
+             [] { return std::make_unique<PitchModule>(); },
+             [] { return std::make_unique<DeesserModule>(); } };
 }
 } // namespace
 

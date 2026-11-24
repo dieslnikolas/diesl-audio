@@ -2,6 +2,15 @@
 
 ## 2026-11-24
 
+- **VoxStack** (#12): a new plugin, the vocal chain - Gate, Compressor, EQ, De-esser, Pitch, Doubler, Delay, Reverb,
+  then Output with a safety limiter - built from the same modules as AmpStack, so every page is the Diesl plugin's.
+  Nine chain presets levelled to the same loudness (Pop lead, Rock lead, Punk shout, Ballad, Rap and spoken, Backing
+  vocals wide, Octave double, Telephone, Ambient wash), each block with its own presets too. VST3, LV2 and standalone
+  (`voxstack`).
+- **Diesl De-esser**: new module and plugin. Split-band, it turns only the S and T hiss down while it is too loud;
+  Frequency, Threshold, Range, and Listen to hear what it takes away. Presets for low and high voices, bright mics.
+- The chain itself is generic (`shared/chain/`), so the next one (a bus or drum chain) is a list of modules.
+
 - **New plugins: Diesl Pitch, Diesl Doubler, Diesl Delay, Diesl Reverb** (#1). Every effect block is now a shared
   module: the same code is the block in AmpStack and a plugin of its own (VST3, LV2, standalone `diesl-pitch`,
   `diesl-doubler`, `diesl-delay`, `diesl-reverb`), each with the block's presets in Guitar and Vox. Diesl Delay syncs

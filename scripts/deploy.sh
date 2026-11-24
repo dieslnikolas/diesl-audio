@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build the plugins in Release, run the tests and install them for the current user:
 #   VST3 -> ~/.vst3, LV2 -> ~/.lv2, standalone apps -> ~/.local/bin
-# Plugins: AmpStack and the shared modules as plugins of their own (Diesl Gate, Comp, EQ, Doubler, Delay,
-# Reverb, Pitch).
+# Plugins: AmpStack, VoxStack and the shared modules as plugins of their own (Diesl Gate, Comp, EQ, Doubler,
+# Delay, Reverb, Pitch, De-esser).
 # Re-running replaces the previous build. Reaper picks new plugins up on its next start
 # (or Options > Preferences > Plug-ins > VST > Re-scan).
 #
@@ -15,6 +15,7 @@ build="$root/build"
 # target | product name | artefacts folder | standalone command
 plugins=(
     "AmpStack|AmpStack|plugins/ampstack/AmpStack_artefacts/Release|ampstack"
+    "VoxStack|VoxStack|plugins/voxstack/VoxStack_artefacts/Release|voxstack"
     "DieslGate|Diesl Gate|plugins/modules/DieslGate_artefacts/Release|diesl-gate"
     "DieslComp|Diesl Comp|plugins/modules/DieslComp_artefacts/Release|diesl-comp"
     "DieslEQ|Diesl EQ|plugins/modules/DieslEQ_artefacts/Release|diesl-eq"
@@ -22,6 +23,7 @@ plugins=(
     "DieslDelay|Diesl Delay|plugins/modules/DieslDelay_artefacts/Release|diesl-delay"
     "DieslReverb|Diesl Reverb|plugins/modules/DieslReverb_artefacts/Release|diesl-reverb"
     "DieslPitch|Diesl Pitch|plugins/modules/DieslPitch_artefacts/Release|diesl-pitch"
+    "DieslDeesser|Diesl De-esser|plugins/modules/DieslDeesser_artefacts/Release|diesl-deesser"
 )
 
 if [[ "${1:-}" == "--check" ]]; then

@@ -1,10 +1,13 @@
 #pragma once
 
-#include "Shared.h"
+#include "DspMath.h"
+
+#include <algorithm>
+#include <cmath>
 
 #include <atomic>
 
-namespace ampstack
+namespace diesl
 {
 
 // Output safety limiter, stereo-linked, no lookahead: the gain drops at once to keep every sample under
@@ -44,4 +47,4 @@ private:
     float gain = 1.0f, release = 0.0f;
 };
 
-} // namespace ampstack
+} // namespace diesl

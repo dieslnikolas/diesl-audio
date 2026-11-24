@@ -6,7 +6,8 @@ Everything here builds and runs natively on Linux, no Wine or yabridge.
 | Path | What |
 |---|---|
 | `plugins/ampstack/` | **AmpStack** - guitar rig plugin (NAM amp, IR cab, gate, comp, EQ, pitch, doubler) |
-| `plugins/modules/` | **Diesl Gate**, **Comp**, **EQ**, **Pitch**, **Doubler**, **Delay**, **Reverb** - AmpStack's blocks as plugins of their own |
+| `plugins/voxstack/` | **VoxStack** - the vocal chain, built from the same modules |
+| `plugins/modules/` | **Diesl Gate**, **Comp**, **EQ**, **De-esser**, **Pitch**, **Doubler**, **Delay**, **Reverb** - the blocks as plugins of their own |
 | `shared/` | Code shared by all plugins: effect modules, DSP helpers, look and feel, widgets |
 | `reaper/scripts/` | Reaper scripts (none yet) |
 | `plugins/ampstack/presets/` | Genre presets (copies of what the generator installs) |
@@ -60,6 +61,20 @@ A full guitar chain in one native plugin (VST3, LV2, standalone):
 - **Genre presets** with captures from `~/Music/Amp Models`, including L/R pairs for real double tracking
   (record twice, pan one take left and one right). Regenerate with `scripts/make-genre-presets.py`.
 - Resizable UI (drag the corner), Tab cycles through the chain blocks, double-click a knob to reset it.
+
+## VoxStack
+
+![VoxStack](docs/screenshots/voxstack-DE-ESS.png)
+
+AmpStack's idea for vocals (VST3, LV2, standalone `voxstack`): **Gate -> Compressor -> EQ -> De-esser -> Pitch ->
+Doubler -> Delay -> Reverb -> Output** (with a safety limiter), all the shared modules, so every page is the one
+of the matching Diesl plugin. Presets first: the bar at the top loads a whole vocal chain - Pop lead, Rock lead,
+Punk shout, Ballad (a real hall), Rap and spoken, Backing vocals wide, Octave double, Telephone, Ambient wash (York
+Minster) - levelled to the same loudness; each block keeps its own presets on its page. The chain is generic
+(`shared/chain/`: `ChainProcessor`, `ChainEditor`), a new chain is a list of modules and its presets.
+
+The **De-esser** is a new module (and the Diesl De-esser plugin): split-band, it turns only the hiss above Frequency
+down while an S is over the threshold, by at most Range; Listen plays what it takes away.
 
 ### Modules and the Diesl plugins
 

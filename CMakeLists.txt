@@ -69,4 +69,5 @@ target_compile_options(nam_core PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS} $
 include(shared/DieslShared.cmake)
 
 add_subdirectory(plugins/modules)
+add_subdirectory(plugins/voxstack)
 add_subdirectory(plugins/ampstack)
