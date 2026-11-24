@@ -35,7 +35,10 @@ public:
     }
 
     // timeMs: echo spacing, feedback 0..0.95, mix 0..1, toneHz: low-pass in the repeats.
-    void process (float* left, float* right, int n, float timeMs, float feedback, float mix, float toneHz, bool pingPong)
+    // wetGains: optional per-sample gain on the echoes you hear (ducking); what feeds back is not touched, so the
+    // echoes bloom when the singing stops.
+    void process (float* left, float* right, int n, float timeMs, float feedback, float mix, float toneHz, bool pingPong,
+                  const float* wetGains = nullptr)
     {
         if (toneHz != lastTone)
         {
@@ -75,8 +78,9 @@ public:
                 lines[1].push (tone[1].processSample (inR + feedback * echoR));
             }
 
-            left[i] = dry * inL + mix * echoL;
-            right[i] = dry * inR + mix * echoR;
+            const float w = wetGains != nullptr ? mix * wetGains[i] : mix;
+            left[i] = dry * inL + w * echoL;
+            right[i] = dry * inR + w * echoR;
         }
     }
 

@@ -69,6 +69,10 @@ public:
 
             const float target = open ? 1.0f : 0.0f;
             gain = target + (target > gain ? gainAttack : gainRelease) * (gain - target);
+            // The release only approaches zero: once it is 100 dB down the gate is shut for real, so nothing after it
+            // (the EQ's spectrum, a compressor's makeup) sees a faint remainder.
+            if (! open && gain < 1.0e-5f)
+                gain = 0.0f;
             for (int c = 0; c < numChannels; ++c)
                 channels[c][i] *= gain;
             minGain = std::min (minGain, gain);

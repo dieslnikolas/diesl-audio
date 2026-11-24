@@ -58,7 +58,8 @@ public:
     void load (juce::AudioBuffer<float>&& ir, double rate);
     void setCuts (float lowCutHz, float highCutHz);
     // Stereo in place; the input is summed to mono like the algorithmic reverb.
-    void process (float* left, float* right, int n, float predelayMs, float mix);
+    // wetGains: optional per-sample gain on the wet part (ducking).
+    void process (float* left, float* right, int n, float predelayMs, float mix, const float* wetGains = nullptr);
 
 private:
     juce::dsp::Convolution convolution { juce::dsp::Convolution::NonUniform { 1024 } };

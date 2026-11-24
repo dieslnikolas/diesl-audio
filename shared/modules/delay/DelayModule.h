@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DelayDsp.h"
+#include "shared/core/Ducker.h"
 #include "shared/core/EffectModule.h"
 
 #include <vector>
@@ -23,6 +24,9 @@ public:
         static constexpr auto mix = "dly_mix";
         static constexpr auto tone = "dly_tone";
         static constexpr auto pingPong = "dly_pingpong";
+        // Ducking (added later, at the end): the echoes dip while the dry sound plays.
+        static constexpr auto duck = "dly_duck";
+        static constexpr auto duckRelease = "dly_duck_release";
     };
     static const ModuleInfo info;
 
@@ -32,12 +36,19 @@ public:
 
     const ModuleInfo& getInfo() const override { return info; }
     void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout&) const override;
+    // The parameters from before ducking, and the ducking ones (AmpStack adds them at the end of its list).
+    static void addCoreParameters (juce::AudioProcessorValueTreeState::ParameterLayout&);
+    static void addDuckParameters (juce::AudioProcessorValueTreeState::ParameterLayout&);
     juce::String getHelp (const juce::String& paramId) const override { return help (paramId); }
     static juce::String help (const juce::String& paramId);
 
     void attach (juce::AudioProcessorValueTreeState&) override;
     void prepare (double sampleRate, int maxBlock, int numChannels) override;
-    void reset() override { delay.reset(); }
+    void reset() override
+    {
+        delay.reset();
+        ducker.reset();
+    }
     void process (float* const* channels, int numChannels, int numSamples) override;
     std::unique_ptr<juce::Component> createPage (juce::AudioProcessorValueTreeState&) override;
     std::vector<FactoryBlockPreset> getFactoryPresets() const override;
@@ -50,10 +61,11 @@ public:
 
 private:
     StereoDelay delay;
-    std::vector<float> scratch;
+    std::vector<float> scratch, duckGains;
+    Ducker ducker;
     double tempo = 120.0;
     std::atomic<float>* time = nullptr, *sync = nullptr, *division = nullptr, *feedback = nullptr, *mix = nullptr,
-                      *tone = nullptr, *pingPong = nullptr;
+                      *tone = nullptr, *pingPong = nullptr, *duck = nullptr, *duckRelease = nullptr;
 };
 
 } // namespace diesl

@@ -470,9 +470,14 @@ TEST ("compressor: the #27 parameters sit at the end of AmpStack's list, older s
     const auto& params = p.getParameters();
     auto idAt = [&params] (int i) { return dynamic_cast<juce::RangedAudioParameter*> (params[i])->paramID; };
     const int n = params.size();
-    CHECK (idAt (n - 3) == CompModule::ids::type);
-    CHECK (idAt (n - 2) == CompModule::ids::mix);
-    CHECK (idAt (n - 1) == CompModule::ids::sidechain);
+    // Appended in this order: the compressor's (#27), then ducking of the delay and the reverb.
+    CHECK (idAt (n - 7) == CompModule::ids::type);
+    CHECK (idAt (n - 6) == CompModule::ids::mix);
+    CHECK (idAt (n - 5) == CompModule::ids::sidechain);
+    CHECK (idAt (n - 4) == DelayModule::ids::duck);
+    CHECK (idAt (n - 3) == DelayModule::ids::duckRelease);
+    CHECK (idAt (n - 2) == ReverbModule::ids::duck);
+    CHECK (idAt (n - 1) == ReverbModule::ids::duckRelease);
 
     auto xml = p.createStateXml (false);
     for (auto id : { CompModule::ids::type, CompModule::ids::mix })

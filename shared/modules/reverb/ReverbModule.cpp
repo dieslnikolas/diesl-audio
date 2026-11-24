@@ -24,7 +24,8 @@ ReverbModule::~ReverbModule()
 
 void ReverbModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout) const
 {
-    for (auto id : { ids::on, ids::size, ids::decay, ids::predelay, ids::tone, ids::lowCut, ids::highCut, ids::mix, ids::mode })
+    for (auto id : { ids::on, ids::size, ids::decay, ids::predelay, ids::tone, ids::lowCut, ids::highCut, ids::mix, ids::mode, ids::duck,
+                     ids::duckRelease })
         addParameter (layout, id);
 }
 
@@ -51,6 +52,11 @@ void ReverbModule::addParameter (juce::AudioProcessorValueTreeState::ParameterLa
     else if (id == ids::mode)
         layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::mode, 1 }, "Reverb Mode",
                                                                   juce::StringArray { "Algorithmic", "Real space" }, 0));
+    else if (id == ids::duck)
+        addFloat (layout, ids::duck, "Reverb Duck", Range (0.0f, 24.0f, 0.1f), 0.0f,
+                  [] (float v, int) { return v < 0.05f ? juce::String ("Off") : "-" + juce::String (v, 1) + " dB"; });
+    else if (id == ids::duckRelease)
+        addFloat (layout, ids::duckRelease, "Reverb Duck Release", skewed (50.0f, 2000.0f, 400.0f), 400.0f, formatMs);
     else
         jassertfalse;
 }
@@ -65,6 +71,9 @@ juce::String ReverbModule::help (const juce::String& id)
         { ids::mix, "How much reverb you hear." },
         { ids::lowCut, "Removes low end from the reverb only, so the space does not muddy the guitar." },
         { ids::highCut, "Removes the top from the reverb only, for a darker, less splashy space." },
+        { ids::duck, "Ducking: while you sing, the reverb tail is turned down by this much, and it blooms in the gaps. "
+                     "Keeps a big space without washing out the words. 6-10 dB is typical on a vocal." },
+        { ids::duckRelease, "How fast the tail comes back after a phrase. Short pumps with the words, long swells in slowly." },
         { ids::mode, "Algorithmic: a smooth synthetic room you can shape freely. Real space: a measured room, hall or "
                      "cathedral from the OpenAIR library (download them in the Sound kit)." },
     };
@@ -83,6 +92,8 @@ void ReverbModule::attach (juce::AudioProcessorValueTreeState& s)
     lowCut = param (s, ids::lowCut);
     highCut = param (s, ids::highCut);
     mode = param (s, ids::mode);
+    duck = param (s, ids::duck);
+    duckRelease = param (s, ids::duckRelease);
 }
 
 void ReverbModule::prepare (double sr, int maxBlock, int)
@@ -91,6 +102,8 @@ void ReverbModule::prepare (double sr, int maxBlock, int)
     reverb.prepare (sr);
     space.prepare (sr, maxBlock);
     scratch.assign ((size_t) maxBlock, 0.0f);
+    duckGains.assign ((size_t) maxBlock, 1.0f);
+    ducker.prepare (sr);
     lastMode = -1;
 }
 
@@ -98,6 +111,7 @@ void ReverbModule::reset()
 {
     reverb.reset();
     space.reset();
+    ducker.reset();
 }
 
 void ReverbModule::process (float* const* channels, int numChannels, int n)
@@ -111,16 +125,25 @@ void ReverbModule::process (float* const* channels, int numChannels, int n)
     if (m != lastMode)
         reset();
     lastMode = m;
+    // Ducking: the gains come from the dry sound before the reverb touches it.
+    const float* gains = nullptr;
+    if (const float d = val (duck); d > 0.05f)
+    {
+        ducker.compute (left, right, n, d, val (duckRelease), duckGains.data());
+        gains = duckGains.data();
+    }
+    else
+        ducker.current.store (0.0f, std::memory_order_relaxed);
     if (m == 0)
     {
         reverb.setCuts (val (lowCut), val (highCut));
-        reverb.process (left, right, n, val (size), val (decay), val (predelay), val (tone), val (mix));
+        reverb.process (left, right, n, val (size), val (decay), val (predelay), val (tone), val (mix), 1.0f, gains);
     }
     else if (spaceLoaded.load())
     {
         // Size, Decay and Tone are baked into the IR off this thread; pre-delay, cuts and mix work here.
         space.setCuts (val (lowCut), val (highCut));
-        space.process (left, right, n, val (predelay), val (mix));
+        space.process (left, right, n, val (predelay), val (mix), gains);
     }
     else
     {
@@ -393,6 +416,8 @@ public:
         else if (hasSpace)
             header << "DECAY " << juce::String (space.rt60, 2) << " s"
                    << (space.rt60 < space.naturalRt60 - 0.01f ? " (the space: " + juce::String (space.naturalRt60, 2) + " s)" : juce::String (" (as measured)"));
+        if (v (ReverbModule::ids::duck) > 0.05f)
+            header << "   DUCK -" << juce::String (module.getDuckDb(), 1) << " dB";
         g.drawText (header, area.withHeight (14.0f), juce::Justification::topRight);
 
         // Kept band (log 20 Hz - 20 kHz).
@@ -637,7 +662,7 @@ private:
             const std::pair<const char*, const char*> knobIds[] {
                 { ReverbModule::ids::size, "Size" }, { ReverbModule::ids::decay, "Decay" }, { ReverbModule::ids::predelay, "Pre-delay" },
                 { ReverbModule::ids::tone, "Tone" }, { ReverbModule::ids::lowCut, "Low cut" }, { ReverbModule::ids::highCut, "High cut" },
-                { ReverbModule::ids::mix, "Mix" },
+                { ReverbModule::ids::mix, "Mix" }, { ReverbModule::ids::duck, "Duck" }, { ReverbModule::ids::duckRelease, "Release" },
             };
             for (auto [id, label] : knobIds)
                 addAndMakeVisible (knobs.add (new Knob (state, id, label, colour, ReverbModule::help (id))));
@@ -711,6 +736,9 @@ std::vector<FactoryBlockPreset> ReverbModule::factoryPresets()
                            { ids::lowCut, 300 }, { ids::highCut, 10000 }, { ids::mix, 0.15f } }, "Vox", "most lead vocals" },
         { "Vocal room", { { ids::size, 0.25f }, { ids::decay, 0.7f }, { ids::predelay, 10 }, { ids::tone, 7000 },
                           { ids::lowCut, 250 }, { ids::mix, 0.12f } }, "Vox", "dry, close, punk" },
+        { "Vocal plate ducked", { { ids::size, 0.5f }, { ids::decay, 2.2f }, { ids::predelay, 40 }, { ids::tone, 8000 },
+                                  { ids::lowCut, 300 }, { ids::highCut, 10000 }, { ids::mix, 0.25f }, { ids::duck, 8 }, { ids::duckRelease, 400 } },
+          "Vox", "big tail in the gaps, clear words" },
         // Real space (#7): the OpenAIR spaces of the sound kit, as measured (Size 50 %, Decay at the top).
         { "Real room", { { ids::mode, 1 }, { ids::size, 0.5f }, { ids::decay, 10 }, { ids::predelay, 0 },
                          { ids::tone, 8000 }, { ids::lowCut, 150 }, { ids::highCut, 12000 }, { ids::mix, 0.15f } },

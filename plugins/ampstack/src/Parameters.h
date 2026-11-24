@@ -100,6 +100,8 @@ namespace ids
     inline constexpr auto revHighCut = ReverbModule::ids::highCut;
     // 0 = algorithmic, 1 = real space (convolution with an OpenAIR IR from the Spaces folder).
     inline constexpr auto revMode = ReverbModule::ids::mode;
+    inline constexpr auto revDuck = ReverbModule::ids::duck;
+    inline constexpr auto revDuckRelease = ReverbModule::ids::duckRelease;
     inline constexpr auto pitchTone = PitchModule::ids::tone;
 
     inline constexpr auto bassOn = "bass_on";

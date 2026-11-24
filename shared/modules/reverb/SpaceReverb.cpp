@@ -244,7 +244,7 @@ void SpaceReverb::setCuts (float lowCutHz, float highCutHz)
     lastHighCut = highCutHz;
 }
 
-void SpaceReverb::process (float* left, float* right, int n, float predelayMs, float mix)
+void SpaceReverb::process (float* left, float* right, int n, float predelayMs, float mix, const float* wetGains)
 {
     if (lastLowCut < 0.0f)
         setCuts (20.0f, 20000.0f);
@@ -269,8 +269,9 @@ void SpaceReverb::process (float* left, float* right, int n, float predelayMs, f
         {
             const float l = wetLow[0].processSample (wetHigh[0].processSample (wl[i]));
             const float r = wetLow[1].processSample (wetHigh[1].processSample (wr[i]));
-            left[start + i] = dry * left[start + i] + wetLevel * l;
-            right[start + i] = dry * right[start + i] + wetLevel * r;
+            const float w = wetGains != nullptr ? wetLevel * wetGains[start + i] : wetLevel;
+            left[start + i] = dry * left[start + i] + w * l;
+            right[start + i] = dry * right[start + i] + w * r;
         }
     }
 }

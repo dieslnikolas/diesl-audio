@@ -162,3 +162,59 @@ TEST ("pitch module: reports its latency, low latency switch is stored and short
     CHECK_GT (db (tone (l, 110.0, sr, 24000)), db (0.3f) - 3.0);
     CHECK_GT (db (tone (r, 110.0, sr, 24000)), db (0.3f) - 3.0);
 }
+
+TEST ("ducking: the reverb and delay tails dip while the dry sound plays and bloom after it")
+{
+    // A phrase (1 s of a note), then silence.
+    auto phrase = [] {
+        std::vector<float> v (96000, 0.0f);
+        for (int i = 0; i < 48000; ++i)
+            v[(size_t) i] = 0.3f * (float) std::sin (2.0 * std::numbers::pi * 220.0 * i / sr);
+        return v;
+    };
+    struct Case
+    {
+        const char* name;
+        std::function<std::unique_ptr<EffectModule>()> make;
+        const char* on, *mix, *duck, *release;
+        float dryGain; // the dry part at Mix 50 %
+    };
+    const Case cases[] {
+        { "reverb", [] { return std::make_unique<ReverbModule>(); }, ReverbModule::ids::on, ReverbModule::ids::mix, ReverbModule::ids::duck, ReverbModule::ids::duckRelease, 0.75f },
+        { "delay", [] { return std::make_unique<DelayModule>(); }, DelayModule::ids::on, DelayModule::ids::mix, DelayModule::ids::duck, DelayModule::ids::duckRelease, 0.8f },
+    };
+    for (const auto& c : cases)
+    {
+        auto run = [&] (float duckDb) {
+            ModuleProcessor p (c.make());
+            setParam (p.getState(), c.on, 1.0f);
+            setParam (p.getState(), c.mix, 0.5f);
+            setParam (p.getState(), c.duck, duckDb);
+            setParam (p.getState(), c.release, 80.0f);
+            if (p.getState().getParameter (DelayModule::ids::sync) != nullptr)
+            {
+                setParam (p.getState(), DelayModule::ids::sync, 0.0f);
+                setParam (p.getState(), DelayModule::ids::time, 120.0f);
+                setParam (p.getState(), DelayModule::ids::feedback, 0.5f);
+            }
+            p.prepareToPlay (sr, 256);
+            auto l = phrase(), r = l;
+            runStereo (p, l, r, 256);
+            return l;
+        };
+        const auto dry = phrase();
+        // The wet part during the second half of the phrase: output minus the dry part.
+        auto wetDuring = [&] (const std::vector<float>& y) {
+            std::vector<float> w (24000);
+            for (int i = 0; i < 24000; ++i)
+                w[(size_t) i] = y[(size_t) (24000 + i)] - c.dryGain * dry[(size_t) (24000 + i)];
+            return db (rms (w));
+        };
+        const auto plain = run (0.0f), ducked = run (12.0f);
+        const float tailPlain = db (rms (plain.data() + 62000, 9600)), tailDucked = db (rms (ducked.data() + 62000, 9600));
+        INFO (c.name << ": wet during the phrase " << wetDuring (plain) << " -> " << wetDuring (ducked) << " dB, tail after it "
+                     << tailPlain << " -> " << tailDucked << " dB");
+        CHECK_LT (wetDuring (ducked), wetDuring (plain) - 8.0);
+        CHECK_NEAR (tailDucked, tailPlain, 4.0); // it blooms back once the phrase ends
+    }
+}

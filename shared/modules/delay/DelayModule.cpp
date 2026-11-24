@@ -21,6 +21,20 @@ const juce::StringArray& DelayModule::divisionNames()
 
 void DelayModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout) const
 {
+    addCoreParameters (layout);
+    addDuckParameters (layout);
+}
+
+void DelayModule::addDuckParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
+{
+    using namespace params;
+    addFloat (layout, ids::duck, "Delay Duck", Range (0.0f, 24.0f, 0.1f), 0.0f,
+              [] (float v, int) { return v < 0.05f ? juce::String ("Off") : "-" + juce::String (v, 1) + " dB"; });
+    addFloat (layout, ids::duckRelease, "Delay Duck Release", skewed (50.0f, 2000.0f, 400.0f), 300.0f, formatMs);
+}
+
+void DelayModule::addCoreParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
+{
     using namespace params;
     addBool (layout, ids::on, "Delay On", false);
     addFloat (layout, ids::time, "Delay Time", skewed (20.0f, 2000.0f, 350.0f), 380.0f, formatMs);
@@ -38,6 +52,9 @@ juce::String DelayModule::help (const juce::String& id)
         { ids::time, "Time between echoes (used when Tempo sync is off)." },
         { ids::sync, "Echo spacing follows the project tempo, set in notes with the menu next to it." },
         { ids::pingPong, "Repeats bounce between left and right." },
+        { ids::duck, "Ducking: while you sing or play, the echoes are turned down by this much; they come up in the gaps. "
+                     "The classic vocal delay that never gets in the way of the words." },
+        { ids::duckRelease, "How fast the echoes come back after a phrase." },
         { ids::division, "Echo spacing in notes when Tempo sync is on; 1/8 dotted is the classic rhythmic delay." },
         { ids::feedback, "How many echoes you hear: low = one or two, high = a long trail." },
         { ids::mix, "How loud the echoes are compared to your guitar." },
@@ -57,12 +74,16 @@ void DelayModule::attach (juce::AudioProcessorValueTreeState& s)
     mix = param (s, ids::mix);
     tone = param (s, ids::tone);
     pingPong = param (s, ids::pingPong);
+    duck = param (s, ids::duck);
+    duckRelease = param (s, ids::duckRelease);
 }
 
 void DelayModule::prepare (double sampleRate, int maxBlock, int)
 {
     delay.prepare (sampleRate);
     scratch.assign ((size_t) maxBlock, 0.0f);
+    duckGains.assign ((size_t) maxBlock, 1.0f);
+    ducker.prepare (sampleRate);
 }
 
 float DelayModule::currentTimeMs() const
@@ -77,7 +98,13 @@ void DelayModule::process (float* const* channels, int numChannels, int n)
     float* right = numChannels > 1 ? channels[1] : scratch.data();
     if (numChannels < 2)
         std::copy (left, left + n, right);
-    delay.process (left, right, n, currentTimeMs(), val (feedback), val (mix), val (tone), val (pingPong) > 0.5f);
+    const float* gains = nullptr;
+    if (const float d = val (duck); d > 0.05f)
+    {
+        ducker.compute (left, right, n, d, val (duckRelease), duckGains.data());
+        gains = duckGains.data();
+    }
+    delay.process (left, right, n, currentTimeMs(), val (feedback), val (mix), val (tone), val (pingPong) > 0.5f, gains);
     if (numChannels < 2)
         for (int i = 0; i < n; ++i)
             left[i] = 0.5f * (left[i] + right[i]);
@@ -98,6 +125,8 @@ namespace
             addKnob (DelayModule::ids::feedback, "Feedback");
             addKnob (DelayModule::ids::mix, "Mix");
             addKnob (DelayModule::ids::tone, "Tone");
+            addKnob (DelayModule::ids::duck, "Duck");
+            addKnob (DelayModule::ids::duckRelease, "Release");
             timerCallback();
             startTimerHz (10);
         }
@@ -135,6 +164,9 @@ std::vector<FactoryBlockPreset> DelayModule::getFactoryPresets() const
           "Vox", "rock and punk vocals" },
         { "Vocal throw quarter", { { ids::sync, 1 }, { ids::division, 0 }, { ids::feedback, 0.3f }, { ids::mix, 0.18f },
                                    { ids::tone, 3000 }, { ids::pingPong, 1 } }, "Vox", "ends of lines, ballads" },
+        { "Vocal throw ducked", { { ids::sync, 1 }, { ids::division, 1 }, { ids::feedback, 0.35f }, { ids::mix, 0.3f },
+                                  { ids::tone, 3000 }, { ids::pingPong, 1 }, { ids::duck, 10 }, { ids::duckRelease, 250 } },
+          "Vox", "echoes only between the words" },
     };
 }
 

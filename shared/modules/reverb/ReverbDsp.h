@@ -71,8 +71,9 @@ public:
 
     // size 0..1 = room dimensions (small booth .. big hall), decay = RT60 in seconds, predelayMs 0..150,
     // toneHz damping cutoff, mix 0..1, width 0..1
+    // wetGains: optional per-sample gain on the wet part (ducking); null leaves it alone.
     void process (float* left, float* right, int n, float size, float decaySeconds, float predelayMs, float toneHz, float mix,
-                  float width = 1.0f)
+                  float width = 1.0f, const float* wetGains = nullptr)
     {
         if (lastLowCut < 0.0f)
             setCuts (20.0f, 20000.0f);
@@ -136,8 +137,9 @@ public:
             // Low and high cut on the tail only: keeps the low end and the fizz out of the space.
             l = wetLow[0].processSample (wetHigh[0].processSample (l));
             r = wetLow[1].processSample (wetHigh[1].processSample (r));
-            left[i] = dry * left[i] + wet * l;
-            right[i] = dry * right[i] + wet * r;
+            const float w = wetGains != nullptr ? wet * wetGains[i] : wet;
+            left[i] = dry * left[i] + w * l;
+            right[i] = dry * right[i] + w * r;
         }
     }
 

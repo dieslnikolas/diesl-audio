@@ -211,7 +211,7 @@ namespace
         juce::TextButton showBoth { "Both" }, showBefore { "Before EQ" }, showAfter { "After EQ" };
         // Spectrum plot range: 60 dB below a top that follows the loudest part of the input, so a 12 dB cut
         // is a fifth of the height whatever the level.
-        static constexpr float floorDb = -120.0f, specRange = 60.0f;
+        static constexpr float floorDb = -120.0f, specRange = 60.0f, silenceDb = -80.0f;
         float specTop = -20.0f;
 
         Equalizer::Settings settings() const { return module.getSettings(); }
@@ -233,9 +233,11 @@ namespace
         {
             analyse (module.tapIn, inDb);
             analyse (module.tapOut, outDb);
+            // The view follows the input's level, but never zooms into near silence: under about -80 dB (a closed
+            // gate's tail, hiss) nothing is drawn as if it were a signal.
             const float loudest = *std::max_element (inDb.begin(), inDb.end());
-            if (loudest > floorDb + 20.0f)
-                specTop += 0.08f * (juce::jlimit (-90.0f, 0.0f, loudest + 6.0f) - specTop);
+            if (loudest > silenceDb)
+                specTop += 0.08f * (juce::jlimit (-40.0f, 0.0f, loudest + 6.0f) - specTop);
             repaint();
         }
 

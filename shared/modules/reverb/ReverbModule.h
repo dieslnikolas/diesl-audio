@@ -2,6 +2,7 @@
 
 #include "ReverbDsp.h"
 #include "SpaceReverb.h"
+#include "shared/core/Ducker.h"
 #include "shared/core/EffectModule.h"
 
 #include <functional>
@@ -28,6 +29,9 @@ public:
         static constexpr auto highCut = "rev_highcut";
         // 0 = algorithmic, 1 = real space.
         static constexpr auto mode = "rev_mode";
+        // Ducking (added later, at the end): the tail dips while the dry sound plays.
+        static constexpr auto duck = "rev_duck";
+        static constexpr auto duckRelease = "rev_duck_release";
     };
     static const ModuleInfo info;
 
@@ -88,6 +92,8 @@ public:
     std::function<void()> onSpaceChanged;
     // Opens the host's sound kit from the space picker; unset, the picker offers the downloads itself.
     std::function<void()> onOpenKit;
+    // How far the tail is ducked right now (dB), for the picture.
+    float getDuckDb() const { return ducker.current.load(); }
 
 private:
     struct SpaceSettings
@@ -103,11 +109,12 @@ private:
 
     Reverb reverb;
     SpaceReverb space;
-    std::vector<float> scratch;
+    std::vector<float> scratch, duckGains;
+    Ducker ducker;
     double sampleRate = 0.0;
     int lastMode = -1;
     std::atomic<float>* size = nullptr, *decay = nullptr, *predelay = nullptr, *tone = nullptr, *mix = nullptr,
-                      *lowCut = nullptr, *highCut = nullptr, *mode = nullptr;
+                      *lowCut = nullptr, *highCut = nullptr, *mode = nullptr, *duck = nullptr, *duckRelease = nullptr;
 
     juce::ThreadPool loader { 1 };
     mutable juce::CriticalSection spaceLock;

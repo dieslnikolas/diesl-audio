@@ -62,3 +62,19 @@ TEST ("gate module: stereo is linked, the loud side opens both")
     CHECK_LT (rms (l2, 12000), 0.00005f);
     CHECK_LT (rms (r2, 12000), 0.00005f);
 }
+
+TEST ("gate: once shut it gives true silence, not a faint remainder (the EQ's spectrum showed it)")
+{
+    NoiseGate g;
+    g.prepare (48000.0);
+    g.setParameters (-40.0f, 60.0f, 1.0f);
+    auto x = sine (220.0, 48000.0, 96000, 0.3f);
+    for (int i = 24000; i < 96000; ++i)
+        x[(size_t) i] *= 0.001f; // -70 dB: under the threshold
+    processInBlocks (x, 256, [&] (float* d, int n) { float* c[] { d }; g.process (c, 1, n); });
+    // A 60 ms release takes about 0.7 s to fall 100 dB; after that it is exactly zero.
+    float tail = 0.0f;
+    for (int i = 84000; i < 96000; ++i)
+        tail = std::max (tail, std::abs (x[(size_t) i]));
+    CHECK (tail == 0.0f);
+}

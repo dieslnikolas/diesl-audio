@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-11-25
+
+- **Ducking reverb and delay**: new **Duck** and **Release** knobs on Reverb and Delay (AmpStack, VoxStack, Diesl
+  Reverb / Delay). While you sing or play, the wet part dips by up to Duck dB and blooms back over Release in the
+  gaps; the dry sound is not touched, a delay keeps feeding back. Measured: 12 dB of duck takes the tail exactly 12 dB
+  down during a phrase and it is back within 1 dB 300 ms after. New presets Vocal plate ducked and Vocal throw ducked;
+  VoxStack's Pop lead and Ballad duck their reverb (6 dB) and delay (8 dB). The Reverb picture shows the duck live.
+  (Light EQ on the reverb was there already: Low cut, High cut and Tone.)
+- Fix: the gate only approached silence when it closed (an exponential release), so a faint remainder came through
+  and the EQ's spectrum zoomed in on it and drew it as a signal. The gate is exactly silent once it is 100 dB down,
+  and the EQ picture no longer zooms into anything under -80 dB.
+
 ## 2026-11-24
 
 - **VoxStack works like AmpStack now**: the same header - preset name with "*" when changed, arrows, Save, a preset

@@ -117,7 +117,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     EqModule::addCoreParameters (layout);
 
     DoublerModule().addParameters (layout);
-    DelayModule().addParameters (layout);
+    DelayModule::addCoreParameters (layout);
     for (auto id : { ids::revOn, ids::revSize, ids::revDecay, ids::revPredelay, ids::revTone, ids::revLowCut, ids::revHighCut, ids::revMix })
         ReverbModule::addParameter (layout, id);
 
@@ -147,6 +147,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     // Compressor characters and parallel mix (#27); ducking is there for the Diesl Comp's sidechain only.
     for (auto id : { CompModule::ids::type, CompModule::ids::mix, CompModule::ids::sidechain })
         CompModule::addParameter (layout, id);
+    // Ducking of the delay and the reverb.
+    DelayModule::addDuckParameters (layout);
+    ReverbModule::addParameter (layout, ids::revDuck);
+    ReverbModule::addParameter (layout, ids::revDuckRelease);
 
     return layout;
 }
