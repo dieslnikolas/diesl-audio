@@ -60,37 +60,22 @@ private:
 
 // --- Output page ---------------------------------------------------------------------------------
 
-class ChainEditor::OutputPage : public juce::Component, private juce::Timer
+class ChainEditor::OutputPage : public juce::Component
 {
 public:
-    explicit OutputPage (ChainProcessor& p) : processor (p)
+    explicit OutputPage (ChainProcessor& p)
     {
         auto& s = p.getState();
         const juce::Colour c (0xffd9d9d9);
         knobs.add (new Knob (s, ChainProcessor::ids::inGain, "Input", c, "How hard the voice hits the chain. Aim for the IN meter peaking around the middle."));
-        knobs.add (new Knob (s, ChainProcessor::ids::outGain, "Output", c, "Overall volume after the chain, to match your other tracks."));
-        knobs.add (new Knob (s, ChainProcessor::ids::limCeiling, "Ceiling", c, "Highest level the limiter lets through."));
+        knobs.add (new Knob (s, ChainProcessor::ids::outGain, "Output", c, "Overall volume after the chain, to match your other tracks (the limiter comes after it)."));
         for (auto* k : knobs)
             addAndMakeVisible (k);
-        limiterButton.setTooltip ("Safety limiter at the very end: catches peaks so the track never clips. Leave it on.");
-        limiterAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, ChainProcessor::ids::limOn, limiterButton);
-        addAndMakeVisible (limiterButton);
-        startTimerHz (15);
-    }
-
-    void paint (juce::Graphics& g) override
-    {
-        g.setColour (palette::textDim);
-        g.setFont (DieslLookAndFeel::font (13.0f));
-        g.drawText ("LIMITER " + juce::String (shown, 1) + " dB", getLocalBounds().removeFromTop (36).withTrimmedLeft (200),
-                    juce::Justification::centredLeft);
     }
 
     void resized() override
     {
         auto r = getLocalBounds();
-        limiterButton.setBounds (r.removeFromTop (36).removeFromLeft (180));
-        r.removeFromTop (16);
         const int knobW = 132;
         auto row = r.withSizeKeepingCentre (knobW * knobs.size(), juce::jlimit (110, 168, r.getHeight()));
         for (auto* k : knobs)
@@ -98,18 +83,7 @@ public:
     }
 
 private:
-    void timerCallback() override
-    {
-        const float now = processor.getLimiterReduction();
-        shown = now < shown ? now : std::min (0.0f, shown + 0.5f);
-        repaint (0, 0, getWidth(), 36);
-    }
-
-    ChainProcessor& processor;
     juce::OwnedArray<Knob> knobs;
-    OnOffButton limiterButton { "Limiter" };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> limiterAttachment;
-    float shown = 0.0f;
 };
 
 // --- Editor --------------------------------------------------------------------------------------
@@ -123,12 +97,17 @@ ChainEditor::ChainEditor (ChainProcessor& p)
     addAndMakeVisible (chainPresets);
     addAndMakeVisible (inMeter);
     addAndMakeVisible (outMeter);
+    // In signal order: the modules, OUTPUT, then the modules that run after the output gain (the limiter).
+    const int outputAt = p.getNumModules() - juce::jlimit (0, p.getNumModules(), p.getSpec().afterOutput);
     for (int i = 0; i < p.getNumModules(); ++i)
     {
+        if (i == outputAt)
+            tiles.add (new Tile (*this, p.getNumModules(), "OUTPUT", juce::Colour (0xffd9d9d9), {}, "Input and output level"));
         const auto& info = p.getModule (i).getInfo();
         tiles.add (new Tile (*this, i, info.shortName, juce::Colour (info.colour), info.enableId, info.description));
     }
-    tiles.add (new Tile (*this, p.getNumModules(), "OUTPUT", juce::Colour (0xffd9d9d9), {}, "Input and output level, and the safety limiter"));
+    if (outputAt == p.getNumModules())
+        tiles.add (new Tile (*this, p.getNumModules(), "OUTPUT", juce::Colour (0xffd9d9d9), {}, "Input and output level"));
     for (auto* t : tiles)
         addAndMakeVisible (t);
 
@@ -197,7 +176,7 @@ void ChainEditor::paint (juce::Graphics& g)
     const auto colour = isModule ? juce::Colour (processor.getModule (selected).getInfo().colour) : juce::Colour (0xffd9d9d9);
     const juce::String name = isModule ? processor.getModule (selected).getInfo().name : "Output";
     const juce::String description = isModule ? processor.getModule (selected).getInfo().description
-                                              : "Level into and out of the chain, and a limiter that keeps the track from clipping.";
+                                              : "Level into and out of the chain.";
     auto header = panelArea.reduced (24, 18).removeFromTop (56);
     g.setColour (colour);
     g.fillRoundedRectangle (header.removeFromLeft (6).toFloat().reduced (0.0f, 4.0f), 3.0f);

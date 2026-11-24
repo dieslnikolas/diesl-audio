@@ -1,0 +1,85 @@
+#include "TestFramework.h"
+#include "shared/modules/comp/CompModule.h"
+#include "shared/modules/limiter/LimiterModule.h"
+#include "shared/modules/saturation/SaturationModule.h"
+#include "shared/tests/ModuleTestHelpers.h"
+
+#include <numbers>
+
+using namespace diesl;
+using namespace test;
+
+namespace
+{
+constexpr double sr = 48000.0;
+} // namespace
+
+TEST ("saturation: quiet sound passes at its level, Drive adds harmonics, Tube adds even ones, Mix 0 is dry")
+{
+    using T = SaturationModule::Type;
+    for (auto t : { T::tape, T::tube, T::console })
+        CHECK_NEAR (SaturationModule::shape (t, 0.001f, dbToGain (12.0f)), 0.001, 2.0e-5);
+
+    auto run = [] (float type, float driveDb, float mix, float amp) {
+        ModuleProcessor p (std::make_unique<SaturationModule>());
+        setParam (p.getState(), SaturationModule::ids::on, 1.0f);
+        setParam (p.getState(), SaturationModule::ids::type, type);
+        setParam (p.getState(), SaturationModule::ids::drive, driveDb);
+        setParam (p.getState(), SaturationModule::ids::mix, mix);
+        p.prepareToPlay (sr, 256);
+        auto l = sine (200.0, sr, 48000, amp), r = l;
+        runStereo (p, l, r, 256);
+        return l;
+    };
+    // A loud note, driven hard: odd harmonics from tape, the 2nd from tube.
+    const auto tape = run (0.0f, 18.0f, 1.0f, 0.3f), tube = run (1.0f, 18.0f, 1.0f, 0.3f);
+    const float tape3 = db (tone (tape, 600.0, sr, 24000)) - db (tone (tape, 200.0, sr, 24000));
+    const float tape2 = db (tone (tape, 400.0, sr, 24000)) - db (tone (tape, 200.0, sr, 24000));
+    const float tube2 = db (tone (tube, 400.0, sr, 24000)) - db (tone (tube, 200.0, sr, 24000));
+    INFO ("tape: 3rd " << tape3 << " dB, 2nd " << tape2 << " dB; tube: 2nd " << tube2 << " dB");
+    CHECK_GT (tape3, -30.0);
+    CHECK_LT (tape2, -60.0);
+    CHECK_GT (tube2, -30.0);
+
+    // Mix 0: the dry note, only delayed by the oversampling.
+    const auto dry = run (0.0f, 18.0f, 0.0f, 0.3f);
+    CHECK_NEAR (db (tone (dry, 200.0, sr, 24000)), db (0.3f), 0.1);
+    CHECK_LT (db (tone (dry, 600.0, sr, 24000)), -80.0);
+}
+
+TEST ("limiter block: nothing over the ceiling; compressor Peaks + leveler: FET first, then opto")
+{
+    ModuleProcessor p (std::make_unique<LimiterModule>());
+    setParam (p.getState(), LimiterModule::ids::ceiling, -3.0f);
+    p.prepareToPlay (sr, 256);
+    auto l = sine (300.0, sr, 24000, 1.5f), r = l;
+    runStereo (p, l, r, 256);
+    CHECK_LT (db (*std::max_element (l.begin(), l.end())), -2.99);
+    CHECK_LT (dynamic_cast<LimiterModule&> (p.getModule()).getReduction(), -5.0f);
+
+    // Peaks + leveler holds a jump better than the opto alone at the same settings, and its curve is right.
+    ModuleProcessor c (std::make_unique<CompModule>());
+    auto& comp = dynamic_cast<CompModule&> (c.getModule());
+    setParam (c.getState(), CompModule::ids::on, 1.0f);
+    setParam (c.getState(), CompModule::ids::threshold, -30.0f);
+    setParam (c.getState(), CompModule::ids::ratio, 3.0f);
+    setParam (c.getState(), CompModule::ids::makeup, 0.0f);
+    c.prepareToPlay (sr, 256);
+    auto peakOf = [&] (CompModule::Type t) {
+        setParam (c.getState(), CompModule::ids::type, (float) t);
+        c.getModule().reset();
+        auto a = sine (300.0, sr, 48000, 0.6f), b = a;
+        runStereo (c, a, b, 256);
+        return db (*std::max_element (a.begin() + 24000, a.end()));
+    };
+    const float opto = peakOf (CompModule::Type::opto), both = peakOf (CompModule::Type::peaksLeveler);
+    INFO ("opto alone " << opto << " dB, FET then opto " << both << " dB");
+    CHECK_LT (both, opto - 2.0);
+    for (float inDb : { -40.0f, -20.0f, -6.0f })
+    {
+        c.getModule().reset();
+        std::vector<float> a (48000, dbToGain (inDb)), b = a;
+        runStereo (c, a, b, 256);
+        CHECK_NEAR (gainToDb (a.back()), comp.transferDb (inDb), 0.1);
+    }
+}

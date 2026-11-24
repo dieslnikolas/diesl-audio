@@ -18,8 +18,19 @@ class Limiter
 public:
     void prepare (double sr)
     {
-        release = timeCoeff (80.0f, sr);
+        sampleRate = sr;
+        setRelease (80.0f);
         reset();
+    }
+
+    // How long the gain takes to come back after a peak (80 ms by default).
+    void setRelease (float ms)
+    {
+        if (ms != releaseMs)
+        {
+            releaseMs = ms;
+            release = timeCoeff (ms, sampleRate);
+        }
     }
 
     void reset() { gain = 1.0f; }
@@ -44,7 +55,8 @@ public:
     std::atomic<float> reduction { 0.0f };
 
 private:
-    float gain = 1.0f, release = 0.0f;
+    double sampleRate = 48000.0;
+    float gain = 1.0f, release = 0.0f, releaseMs = -1.0f;
 };
 
 } // namespace diesl

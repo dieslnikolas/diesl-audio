@@ -25,7 +25,7 @@ public:
         static constexpr auto sidechain = "comp_sidechain";
     };
     // The Type choice, in parameter order (presets store the index; new ones go at the end).
-    enum class Type { clean, opto, fet, glue, levelerPeaks, limiter };
+    enum class Type { clean, opto, fet, glue, levelerPeaks, limiter, peaksLeveler };
     static const juce::StringArray& typeNames();
     static const ModuleInfo info;
 
@@ -51,7 +51,7 @@ public:
     bool wantsSidechain() const override { return true; }
     void setSidechain (const float* const* channels, int count) override { key = channels; keyChannels = count; }
 
-    Type getType() const { return (Type) juce::jlimit (0, 5, (int) val (type)); }
+    Type getType() const { return (Type) juce::jlimit (0, 6, (int) val (type)); }
     // Whether the host can feed a sidechain (the Diesl Comp plugin can, AmpStack's chain cannot): the page shows
     // the Ducking switch only then.
     bool sidechainAvailable = true;

@@ -1892,7 +1892,7 @@ TEST ("modules: AmpStack's effect blocks have the standalone plugins' own parame
 // The standalone module plugins as built: a host finds them, they load and process.
 TEST ("vst3: the built Diesl plugins load and process")
 {
-    for (auto name : { "Diesl Gate", "Diesl Comp", "Diesl EQ", "Diesl Doubler", "Diesl Delay", "Diesl Reverb", "Diesl Pitch", "Diesl De-esser", "Diesl Tune", "Diesl Vocoder" })
+    for (auto name : { "Diesl Gate", "Diesl Comp", "Diesl EQ", "Diesl Doubler", "Diesl Delay", "Diesl Reverb", "Diesl Pitch", "Diesl De-esser", "Diesl Tune", "Diesl Vocoder", "Diesl Saturation" })
     {
         const auto bundle = juce::File (DIESL_MODULES_BUILD_DIR).getChildFile (juce::String (name).removeCharacters (" -") + "_artefacts")
                                 .getChildFile (DIESL_BUILD_CONFIG).getChildFile ("VST3").getChildFile (juce::String (name) + ".vst3");

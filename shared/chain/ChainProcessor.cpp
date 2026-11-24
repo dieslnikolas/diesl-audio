@@ -13,8 +13,6 @@ namespace
         juce::AudioProcessorValueTreeState::ParameterLayout layout;
         addFloat (layout, ChainProcessor::ids::inGain, "Input", Range (-24.0f, 24.0f, 0.1f), 0.0f, formatDb);
         addFloat (layout, ChainProcessor::ids::outGain, "Output", Range (-36.0f, 12.0f, 0.1f), 0.0f, formatDb);
-        addBool (layout, ChainProcessor::ids::limOn, "Limiter", true);
-        addFloat (layout, ChainProcessor::ids::limCeiling, "Limiter Ceiling", Range (-12.0f, 0.0f, 0.1f), -1.0f, formatDb);
         for (const auto& m : modules)
             m->addParameters (layout);
         return layout;
@@ -56,8 +54,6 @@ ChainProcessor::ChainProcessor (ChainSpec s)
     wasOn.assign (modules.size(), false);
     inGainParam = state.getRawParameterValue (ids::inGain);
     outGainParam = state.getRawParameterValue (ids::outGain);
-    limOnParam = state.getRawParameterValue (ids::limOn);
-    limCeilingParam = state.getRawParameterValue (ids::limCeiling);
     programs = std::make_unique<BlockPresets> (state, chainPresetSpec());
     programNames = programs->getAllNames();
     programNames.insert (0, "- no preset -");
@@ -100,7 +96,6 @@ void ChainProcessor::prepareToPlay (double sr, int samplesPerBlock)
         m->reset();
     }
     std::fill (wasOn.begin(), wasOn.end(), false);
-    limiter.prepare (sr);
     spare.assign ((size_t) maxBlock, 0.0f);
     for (auto* g : { &inGain, &outGain })
         g->reset (sr, 0.03);
@@ -141,8 +136,7 @@ void ChainProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start, 
     inGain.setTargetValue (dbToGain (inGainParam->load()));
     applyGain (pair, 2, n, inGain);
 
-    for (size_t i = 0; i < modules.size(); ++i)
-    {
+    auto run = [&] (size_t i) {
         auto& m = *modules[i];
         const bool on = m.isOn();
         if (on && ! wasOn[i])
@@ -152,14 +146,14 @@ void ChainProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start, 
             m.process (pair, 2, n);
         else
             m.processBypassed();
-    }
-
+    };
+    const size_t beforeOutput = modules.size() - (size_t) juce::jlimit (0, (int) modules.size(), spec.afterOutput);
+    for (size_t i = 0; i < beforeOutput; ++i)
+        run (i);
     outGain.setTargetValue (dbToGain (outGainParam->load()));
     applyGain (pair, 2, n, outGain);
-    if (limOnParam->load() > 0.5f)
-        limiter.process (pair[0], pair[1], n, limCeilingParam->load());
-    else
-        limiter.reduction.store (0.0f);
+    for (size_t i = beforeOutput; i < modules.size(); ++i)
+        run (i);
 
     if (channels < 2)
         for (int i = 0; i < n; ++i)

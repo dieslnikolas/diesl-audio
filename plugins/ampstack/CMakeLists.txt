@@ -76,7 +76,7 @@ if(DIESL_BUILD_TESTS)
   target_compile_options(AmpStackTests PRIVATE ${DIESL_ARCH_FLAGS} ${DIESL_MSVC_FLAGS})
   target_sources(AmpStackTests PRIVATE $<TARGET_OBJECTS:nam_core>)
   add_dependencies(AmpStackTests AmpStack_VST3 DieslGate_VST3 DieslComp_VST3 DieslEQ_VST3
-    DieslDoubler_VST3 DieslDelay_VST3 DieslReverb_VST3 DieslPitch_VST3 DieslDeesser_VST3 DieslTune_VST3 DieslVocoder_VST3 VoxStack_VST3)
+    DieslDoubler_VST3 DieslDelay_VST3 DieslReverb_VST3 DieslPitch_VST3 DieslDeesser_VST3 DieslTune_VST3 DieslVocoder_VST3 DieslSaturation_VST3 VoxStack_VST3)
   target_link_libraries(AmpStackTests
     PRIVATE ${AMPSTACK_JUCE_MODULES} nam_headers signalsmith_headers juce::juce_recommended_config_flags)
 endif()

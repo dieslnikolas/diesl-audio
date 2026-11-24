@@ -14,7 +14,7 @@ const ModuleInfo CompModule::info {
 
 const juce::StringArray& CompModule::typeNames()
 {
-    static const juce::StringArray names { "Clean", "Opto", "FET", "Bus glue", "Leveler + peaks", "Limiter" };
+    static const juce::StringArray names { "Clean", "Opto", "FET", "Bus glue", "Leveler + peaks", "Limiter", "Peaks + leveler" };
     return names;
 }
 
@@ -65,7 +65,8 @@ juce::String CompModule::help (const juce::String& id)
         return "Character. Clean: neutral. Opto: smooth and slow to let go (vocals, bass). FET: fast and punchy with a little "
                "grit (drums, aggressive guitars). Bus glue: holds a mix or a bus together. Leveler + peaks: an opto that "
                "levels, then a fast stage that catches what still jumps out (the two-compressor trick for vocals). "
-               "Limiter: nothing gets over the threshold.";
+               "Limiter: nothing gets over the threshold. Peaks + leveler: the classic studio pair the other way round, a fast "
+               "FET catches the peaks first (1176 style), then the opto levels what is left (LA-2A style): more upfront and bitey.";
     if (id == ids::mix)
         return "Parallel compression: below 100 % the untouched sound is mixed back in, so it stays lively while the "
                "compressed part adds weight. 30-50 % on drums is the New York trick.";
@@ -100,13 +101,16 @@ namespace
 {
     // The second stage of Leveler + peaks: a fast limiter this far above the leveler's threshold.
     constexpr float peakStageAboveDb = 6.0f, peakStageAttackMs = 3.0f, peakStageReleaseMs = 60.0f;
+    // The first stage of Peaks + leveler: a FET at 4:1 that takes the peaks down before the opto.
+    constexpr float fetStageAboveDb = 6.0f, fetStageRatio = 4.0f, fetStageReleaseMs = 50.0f;
 
     Compressor::Type firstStage (CompModule::Type t)
     {
         switch (t)
         {
             case CompModule::Type::opto:
-            case CompModule::Type::levelerPeaks: return Compressor::Type::opto;
+            case CompModule::Type::levelerPeaks:
+            case CompModule::Type::peaksLeveler: return Compressor::Type::opto;
             case CompModule::Type::fet: return Compressor::Type::fet;
             case CompModule::Type::glue: return Compressor::Type::glue;
             case CompModule::Type::limiter: return Compressor::Type::limiter;
@@ -125,14 +129,23 @@ void CompModule::process (float* const* channels, int numChannels, int n)
     comp.setType (firstStage (t));
     comp.setParameters (val (threshold), val (ratio), val (attack), val (release), twoStage ? 0.0f : val (makeup));
     storeMax (inputPeak, peakOf (channels, numChannels, n));
+    const bool fetFirst = t == Type::peaksLeveler;
 
     if (wet < 1.0f)
         for (int c = 0; c < numChannels; ++c)
             std::copy (channels[c], channels[c] + n, dry.data() + (size_t) (c * blockSize));
 
     const bool duck = val (sidechain) > 0.5f && key != nullptr && keyChannels > 0;
+    float reductionDb = 0.0f;
+    if (fetFirst)
+    {
+        peaks.setType (Compressor::Type::fet);
+        peaks.setParameters (val (threshold) + fetStageAboveDb, fetStageRatio, peakStageAttackMs, fetStageReleaseMs, 0.0f);
+        peaks.process (channels, numChannels, n, duck ? key : nullptr, duck ? keyChannels : 0);
+        reductionDb += peaks.reduction.load();
+    }
     comp.process (channels, numChannels, n, duck ? key : nullptr, duck ? keyChannels : 0);
-    float reductionDb = comp.reduction.load();
+    reductionDb += comp.reduction.load();
     if (twoStage)
     {
         peaks.setType (Compressor::Type::limiter);
@@ -163,7 +176,10 @@ float CompModule::transferDb (float in) const
             out = gainToDb (std::tanh (ch.drive * dbToGain (out)) / ch.drive);
         return out;
     };
-    float out = stage (firstStage (t), in, thresholdDb(), val (ratio));
+    float out = in;
+    if (t == Type::peaksLeveler)
+        out = stage (Compressor::Type::fet, out, thresholdDb() + fetStageAboveDb, fetStageRatio);
+    out = stage (firstStage (t), out, thresholdDb(), val (ratio));
     if (t == Type::levelerPeaks)
         out = stage (Compressor::Type::limiter, out, thresholdDb() + peakStageAboveDb, 20.0f);
     out += val (makeup);

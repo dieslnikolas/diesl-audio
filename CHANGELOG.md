@@ -2,6 +2,14 @@
 
 ## 2026-11-24
 
+- **Diesl Saturation** and VoxStack's SATURATE block (after the EQ): Tape (soft, odd harmonics), Tube (warm, even
+  harmonics, gritty when pushed) and Console (clean, then it bites); Drive, Tone, Mix and Output, twice oversampled.
+  Drive keeps the level of quiet sound, so it changes the character, not the volume.
+- VoxStack's **Limiter** is a block of its own now, the last one, after the Output level (Ceiling, new Release); the
+  OUTPUT page is only Input and Output. Same parameters as before, so presets and projects keep their limiter.
+- Compressor type **Peaks + leveler**: a FET at 4:1 takes the peaks 6 dB over the threshold, then the opto levels the
+  rest (1176 into LA-2A). Rock lead, Punk shout and Shout dry use it; every VoxStack preset that colours the voice
+  has its saturation in the plugin now (Punk shout and Shout dry: Tube 14 dB). Levels matched again.
 - VoxStack: TUNE moves right after the gate (Gate, Tune, Comp, EQ, De-esser, ...): the autotune hears the voice clean,
   and compression, EQ and de-essing come after the correction, as on a studio vocal chain. Presets and projects
   are unchanged (the order is not stored). Tile names no longer get cut ("VOC...").

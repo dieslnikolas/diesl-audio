@@ -1,7 +1,7 @@
 #pragma once
 
+#include "shared/core/DspMath.h"
 #include "shared/core/EffectModule.h"
-#include "shared/core/Limiter.h"
 #include "shared/presets/BlockPresets.h"
 
 #include <functional>
@@ -20,10 +20,12 @@ struct ChainSpec
     juce::uint32 colour = 0xff4fd6c8;
     std::function<std::vector<std::unique_ptr<EffectModule>>()> makeModules;
     std::vector<FactoryBlockPreset> presets;
+    // The last few modules run after the output gain (a limiter must be the very last thing).
+    int afterOutput = 0;
 };
 
-// A chain of shared modules as one plugin: input gain, the modules in order (each with its on/off), output gain
-// and a safety limiter. Stereo throughout; a mono input feeds both sides. Reports the latency of the modules that
+// A chain of shared modules as one plugin: input gain, the modules in order (each with its on/off), output gain,
+// then the modules that come after it (the limiter). Stereo throughout; a mono input feeds both sides. Reports the latency of the modules that
 // are on (Pitch), the longest tail, and stores the modules' extra state (the Reverb's space) with the parameters.
 class ChainProcessor : public juce::AudioProcessor, private juce::Timer
 {
@@ -32,8 +34,6 @@ public:
     {
         static constexpr auto inGain = "in_gain";
         static constexpr auto outGain = "out_gain";
-        static constexpr auto limOn = "lim_on";
-        static constexpr auto limCeiling = "lim_ceiling";
     };
 
     explicit ChainProcessor (ChainSpec spec);
@@ -70,9 +70,8 @@ public:
     // The chain presets: every module's parameters and the output, the space of the Reverb with them.
     BlockPresetSpec chainPresetSpec();
 
-    // Peaks since the editor last took them; the limiter's gain reduction (dB, <= 0).
+    // Peaks since the editor last took them.
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
-    float getLimiterReduction() const { return limiter.reduction.load(); }
     // The block the editor shows, saved with the project.
     int selectedBlock = 0;
 
@@ -85,10 +84,9 @@ private:
     std::vector<std::unique_ptr<EffectModule>> modules;
     juce::AudioProcessorValueTreeState state;
     std::vector<bool> wasOn;
-    Limiter limiter;
     juce::SmoothedValue<float> inGain, outGain;
     std::vector<float> spare; // the second side for a mono output
-    std::atomic<float>* inGainParam = nullptr, *outGainParam = nullptr, *limOnParam = nullptr, *limCeilingParam = nullptr;
+    std::atomic<float>* inGainParam = nullptr, *outGainParam = nullptr;
     int maxBlock = 0;
     double sampleRate = 0.0;
     std::unique_ptr<BlockPresets> programs; // the chain presets, for the host's program list

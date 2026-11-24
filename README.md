@@ -66,8 +66,8 @@ A full guitar chain in one native plugin (VST3, LV2, standalone):
 
 ![VoxStack](docs/screenshots/voxstack-DE-ESS.png)
 
-AmpStack's idea for vocals (VST3, LV2, standalone `voxstack`): **Gate -> Tune -> Compressor -> EQ -> De-esser -> Pitch ->
-Vocoder -> Doubler -> Delay -> Reverb -> Output** (with a safety limiter), all the shared modules, so every page is the one
+AmpStack's idea for vocals (VST3, LV2, standalone `voxstack`): **Gate -> Tune -> Compressor -> EQ -> Saturation -> De-esser ->
+Pitch -> Vocoder -> Doubler -> Delay -> Reverb -> Output -> Limiter**, all the shared modules, so every page is the one
 of the matching Diesl plugin. Presets first: the bar at the top loads a whole vocal chain - Pop lead, Rock lead,
 Punk shout, Ballad (a real hall), Rap and spoken, Backing vocals wide, Octave double, Telephone, Ambient wash (York
 Minster) - levelled to the same loudness; each block keeps its own presets on its page. The chain is generic
@@ -76,6 +76,11 @@ Minster) - levelled to the same loudness; each block keeps its own presets on it
 **Tune** (also the Diesl Tune plugin) is pitch correction like Graillon: Key, Scale, Speed (0 = the hard snap),
 Amount, and a picture of the sung and the corrected pitch. **Vocoder** (also Diesl Vocoder) plays your words on a
 built-in carrier that follows your pitch (Robot, Chord, Whisper) or on a synth fed to the plugin's sidechain.
+
+**Saturation** (also Diesl Saturation): Tape, Tube or Console, twice oversampled; Drive changes the character, not
+the volume. The **Limiter** is VoxStack's last block, after the Output level: a safety net (no lookahead, no latency)
+that keeps the track under the Ceiling. The compressor has a **Peaks + leveler** type too: a FET catches the peaks,
+then an opto levels the rest (the 1176 into LA-2A studio pair).
 
 The **De-esser** is a new module (and the Diesl De-esser plugin): split-band, it turns only the hiss above Frequency
 down while an S is over the threshold, by at most Range; Listen plays what it takes away.

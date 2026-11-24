@@ -67,9 +67,9 @@ float runChain (ChainProcessor& p, const std::vector<float>& in, juce::AudioBuff
 TEST ("voxstack: the chain is the modules in order, every preset plays and they sit at a similar level")
 {
     ChainProcessor p (voxstack::voxStackSpec());
-    CHECK (p.getNumModules() == 10);
-    const char* order[] { "GATE", "TUNE", "COMP", "EQ", "DE-ESS", "PITCH", "VOCODER", "DOUBLE", "DELAY", "REVERB" };
-    for (int i = 0; i < 10; ++i)
+    CHECK (p.getNumModules() == 12);
+    const char* order[] { "GATE", "TUNE", "COMP", "EQ", "SATURATE", "DE-ESS", "PITCH", "VOCODER", "DOUBLE", "DELAY", "REVERB", "LIMITER" };
+    for (int i = 0; i < 12; ++i)
         CHECK (juce::String (p.getModule (i).getInfo().shortName) == order[i]);
     p.prepareToPlay (sr, 256);
 
@@ -112,7 +112,7 @@ TEST ("voxstack: state keeps the space and the selected block; Pitch's latency c
 
     ChainProcessor p (voxstack::voxStackSpec());
     p.prepareToPlay (sr, 256);
-    auto& reverb = dynamic_cast<ReverbModule&> (p.getModule (9));
+    auto& reverb = dynamic_cast<ReverbModule&> (p.getModule (10));
     reverb.loadSpaceReference ("@Spaces/Vox Test Room|vox_room");
     CHECK (reverb.waitForSpace (10000));
     p.selectedBlock = 3;
@@ -122,7 +122,7 @@ TEST ("voxstack: state keeps the space and the selected block; Pitch's latency c
     ChainProcessor q (voxstack::voxStackSpec());
     q.prepareToPlay (sr, 256);
     q.setStateInformation (blob.getData(), (int) blob.getSize());
-    auto& reverb2 = dynamic_cast<ReverbModule&> (q.getModule (9));
+    auto& reverb2 = dynamic_cast<ReverbModule&> (q.getModule (10));
     CHECK (reverb2.waitForSpace (10000));
     CHECK (reverb2.getSpaceReference() == "@Spaces/Vox Test Room|vox_room");
     CHECK (q.selectedBlock == 3);
@@ -154,7 +154,7 @@ TEST ("voxstack: the editor opens on every block and renders")
         juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
         auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
         CHECK (image.isValid());
-        if (shotDir.isNotEmpty() && (block == 0 || block == 4 || block == p.getNumModules()))
+        if (shotDir.isNotEmpty() && (block == 0 || block == 4 || block == 5 || block == 11 || block == p.getNumModules()))
         {
             const auto name = block == p.getNumModules() ? juce::String ("OUTPUT") : juce::String (p.getModule (block).getInfo().shortName);
             const auto f = juce::File::getCurrentWorkingDirectory().getChildFile (shotDir).getChildFile ("voxstack-" + name + ".png");

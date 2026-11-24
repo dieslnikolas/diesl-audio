@@ -19,3 +19,5 @@ diesl_add_module_plugin(DieslTune NAME "Diesl Tune" MODULE diesl::TuneModule HEA
                         CODE Dtun CATEGORIES Fx "Pitch Shift")
 diesl_add_module_plugin(DieslVocoder NAME "Diesl Vocoder" MODULE diesl::VocoderModule HEADER modules/vocoder/VocoderModule.h
                         CODE Dvoc CATEGORIES Fx Modulation)
+diesl_add_module_plugin(DieslSaturation NAME "Diesl Saturation" MODULE diesl::SaturationModule HEADER modules/saturation/SaturationModule.h
+                        CODE Dsat CATEGORIES Fx Distortion)
