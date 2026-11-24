@@ -31,6 +31,9 @@ public:
 
     const ModuleInfo& getInfo() const override { return info; }
     void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout&) const override;
+    // The parameters from before Steep cuts, and Steep cuts (AmpStack adds it at the end of its list).
+    static void addCoreParameters (juce::AudioProcessorValueTreeState::ParameterLayout&);
+    static void addSteepParameter (juce::AudioProcessorValueTreeState::ParameterLayout&);
     juce::String getHelp (const juce::String& paramId) const override { return help (paramId); }
     static juce::String help (const juce::String& paramId);
 

@@ -255,6 +255,18 @@ const ModuleInfo EqModule::info {
 
 void EqModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout) const
 {
+    addCoreParameters (layout);
+    // Appended; states saved before it load with it off (getLegacyValues), so they sound as they did.
+    addSteepParameter (layout);
+}
+
+void EqModule::addSteepParameter (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
+{
+    params::addBool (layout, ids::steep, "EQ Steep Cuts", true);
+}
+
+void EqModule::addCoreParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
+{
     using namespace params;
     addBool (layout, ids::on, "EQ On", true);
     addFloat (layout, ids::lowCut, "Low Cut", skewed (20.0f, 400.0f, 80.0f), 70.0f, formatHz);
@@ -265,8 +277,6 @@ void EqModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLayou
     addFloat (layout, ids::mid2Freq, "High Mid Freq", skewed (800.0f, 6000.0f, 2000.0f), 2000.0f, formatHz);
     addFloat (layout, ids::high, "High", Range (-12.0f, 12.0f, 0.1f), 0.0f, formatDb);
     addFloat (layout, ids::highCut, "High Cut", skewed (2000.0f, 20000.0f, 8000.0f), 12000.0f, formatHz);
-    // Appended; states saved before it load with it off (getLegacyValues), so they sound as they did.
-    addBool (layout, ids::steep, "EQ Steep Cuts", true);
 }
 
 juce::String EqModule::help (const juce::String& id)

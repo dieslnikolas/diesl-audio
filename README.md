@@ -24,6 +24,9 @@ A full guitar chain in one native plugin (VST3, LV2, standalone):
 
 - **Amp**: any [Neural Amp Modeler](https://github.com/sdatkinson/NeuralAmpModelerCore) capture, A1 and A2. Captures
   trained at another sample rate are resampled. Optional loudness normalisation, so switching captures does not jump in volume.
+- **Compressor**: six characters (Clean, Opto, FET, Bus glue, Leveler + peaks, Limiter), parallel Mix, and in the
+  Diesl Comp plugin Ducking from a sidechain input (channels 3/4 in Reaper). Presets for guitar, vocals, bass, buses
+  and drums ("Vocal leveler + peaks", "Drums parallel smash", "Duck under the vocal", ...).
 - **Full-rig captures**: a capture with the cabinet inside (NAM metadata `gear_type` with `cab`, or a name like
   "full rig", "+ cab", "4x12") switches CAB off when you pick it, so the cabinet is never applied twice; an amp-head
   capture after it switches CAB back on. The library marks them FULL RIG and can show only those.

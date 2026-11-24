@@ -464,6 +464,27 @@ TEST ("full rig: picking one switches CAB off, an amp head after it switches CAB
     dir.deleteRecursively();
 }
 
+TEST ("compressor: the #27 parameters sit at the end of AmpStack's list, older states play Clean at 100 %")
+{
+    AmpStackProcessor p;
+    const auto& params = p.getParameters();
+    auto idAt = [&params] (int i) { return dynamic_cast<juce::RangedAudioParameter*> (params[i])->paramID; };
+    const int n = params.size();
+    CHECK (idAt (n - 3) == CompModule::ids::type);
+    CHECK (idAt (n - 2) == CompModule::ids::mix);
+    CHECK (idAt (n - 1) == CompModule::ids::sidechain);
+
+    auto xml = p.createStateXml (false);
+    for (auto id : { CompModule::ids::type, CompModule::ids::mix })
+        if (auto* child = xml->getChildByAttribute ("id", id))
+            xml->removeChildElement (child, true);
+    set (p, CompModule::ids::type, 2.0f);
+    set (p, CompModule::ids::mix, 0.3f);
+    p.applyStateXml (*xml, true);
+    CHECK (get (p, CompModule::ids::type) == 0.0f);
+    CHECK (get (p, CompModule::ids::mix) == 1.0f);
+}
+
 TEST ("presets: factory set exists, save, load, dirty flag, delete")
 {
     AmpStackProcessor p;

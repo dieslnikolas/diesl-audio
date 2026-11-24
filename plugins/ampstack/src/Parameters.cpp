@@ -89,7 +89,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     addFloat (layout, ids::outGain, "Output", Range (-36.0f, 12.0f, 0.1f), 0.0f, formatDb);
 
     GateModule().addParameters (layout);
-    CompModule().addParameters (layout);
+    for (auto id : { CompModule::ids::on, CompModule::ids::threshold, CompModule::ids::ratio, CompModule::ids::attack,
+                     CompModule::ids::release, CompModule::ids::makeup })
+        CompModule::addParameter (layout, id);
 
     PitchModule::addParameter (layout, ids::pitchOn);
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::pitchMode, 1 }, "Pitch Mode",
@@ -112,7 +114,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     addBool (layout, ids::cabOn, "Cab On", false);
     addFloat (layout, ids::cabLevel, "Cab Level", Range (-24.0f, 12.0f, 0.1f), 0.0f, formatDb);
 
-    EqModule().addParameters (layout);
+    EqModule::addCoreParameters (layout);
 
     DoublerModule().addParameters (layout);
     DelayModule().addParameters (layout);
@@ -133,6 +135,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     PitchModule::addParameter (layout, ids::shiftGlide);
     ReverbModule::addParameter (layout, ids::revMode);
     PitchModule::addParameter (layout, ids::pitchTone);
+    EqModule::addSteepParameter (layout);
     addFloat (layout, ids::cabMic, "Cab Mic Position", Range (0.0f, 1.0f), 0.5f, [] (float v, int) {
         const int off = juce::roundToInt (std::abs (v - 0.5f) * 200.0f);
         return off == 0 ? juce::String ("As measured") : juce::String (v < 0.5f ? "Centre " : "Edge ") + juce::String (off) + " %";
@@ -140,6 +143,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     addFloat (layout, ids::cabDistance, "Cab Mic Distance", Range (0.0f, 1.0f), 0.0f,
               [] (float v, int) { return v < 0.005f ? juce::String ("As measured") : juce::String (juce::roundToInt (v * 100.0f)) + " % back"; });
     addFloat (layout, ids::cabResonance, "Cab Resonance", Range (-6.0f, 6.0f, 0.1f), 0.0f, formatDb);
+
+    // Compressor characters and parallel mix (#27); ducking is there for the Diesl Comp's sidechain only.
+    for (auto id : { CompModule::ids::type, CompModule::ids::mix, CompModule::ids::sidechain })
+        CompModule::addParameter (layout, id);
 
     return layout;
 }

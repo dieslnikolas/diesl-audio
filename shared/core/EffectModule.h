@@ -63,6 +63,11 @@ public:
     virtual juce::String getFileReference() const { return {}; }
     virtual void loadFileReference (const juce::String&) {}
 
+    // A sidechain input (the Compressor's ducking): the plugin gets a second input bus, and the key signal is
+    // handed over before each process() (nullptr / 0 when there is none).
+    virtual bool wantsSidechain() const { return false; }
+    virtual void setSidechain (const float* const*, int) {}
+
     // Host tempo in BPM (the Delay's sync), set before each process().
     virtual void setTempo (double) {}
     // Delay the module adds and reports to the host (Pitch), in samples at the prepared rate.

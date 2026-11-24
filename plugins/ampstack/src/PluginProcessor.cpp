@@ -84,6 +84,7 @@ AmpStackProcessor::AmpStackProcessor()
         m->attach (apvts);
     // The header has the Low latency button; the space's status shows on the pages and the header.
     pitch.ownLowLatencySwitch = false;
+    comp.sidechainAvailable = false;
     reverb.onSpaceChanged = [this] { fileStatusChanged.sendChangeMessage(); };
     presets.ensureFactoryPresets();
     lowLatency = library->getSetting ("low_latency", false);

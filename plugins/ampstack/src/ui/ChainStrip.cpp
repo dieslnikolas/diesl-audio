@@ -65,7 +65,12 @@ juce::String ChainStrip::subtitleFor (Module m) const
     switch (m)
     {
         case Module::gate: return text (ids::gateThreshold);
-        case Module::comp: return text (ids::compRatio) + "  " + text (ids::compThreshold);
+        case Module::comp:
+        {
+            // The character when it is not the plain one: "Opto 3.0:1".
+            const int type = (int) value (CompModule::ids::type);
+            return (type > 0 ? CompModule::typeNames()[type] + "  " : juce::String()) + text (ids::compRatio) + "  " + text (ids::compThreshold);
+        }
         case Module::pitch:
             return text (ids::shiftSemitones) + "  " + text (ids::shiftMix);
         case Module::amp:

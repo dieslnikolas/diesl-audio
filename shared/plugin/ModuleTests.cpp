@@ -77,8 +77,10 @@ TEST ("module plugins: mono in, mono and stereo out")
     for (auto& make : allModules())
     {
         ModuleProcessor p (make());
-        juce::AudioProcessor::BusesLayout monoToStereo { { juce::AudioChannelSet::mono() }, { juce::AudioChannelSet::stereo() } };
-        juce::AudioProcessor::BusesLayout stereoToMono { { juce::AudioChannelSet::stereo() }, { juce::AudioChannelSet::mono() } };
+        // From the plugin's own layout, so a sidechain bus (the Comp's) stays as it is.
+        auto monoToStereo = p.getBusesLayout(), stereoToMono = p.getBusesLayout();
+        monoToStereo.inputBuses.getReference (0) = juce::AudioChannelSet::mono();
+        stereoToMono.outputBuses.getReference (0) = juce::AudioChannelSet::mono();
         CHECK (p.setBusesLayout (monoToStereo));
         CHECK (! p.checkBusesLayoutSupported (stereoToMono));
         setParam (p.getState(), p.getModule().getInfo().enableId, 0.0f);

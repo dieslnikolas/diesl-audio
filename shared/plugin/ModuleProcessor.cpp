@@ -32,10 +32,19 @@ namespace
     }
 } // namespace
 
+// Main stereo in / out; a module that ducks gets a sidechain input too, off until the host routes it.
+juce::AudioProcessor::BusesProperties ModuleProcessor::busesFor (const EffectModule& m)
+{
+    auto buses = BusesProperties()
+                     .withInput ("Input", juce::AudioChannelSet::stereo(), true)
+                     .withOutput ("Output", juce::AudioChannelSet::stereo(), true);
+    if (m.wantsSidechain())
+        buses = buses.withInput ("Sidechain", juce::AudioChannelSet::stereo(), false);
+    return buses;
+}
+
 ModuleProcessor::ModuleProcessor (std::unique_ptr<EffectModule> m)
-    : juce::AudioProcessor (BusesProperties()
-                                .withInput ("Input", juce::AudioChannelSet::stereo(), true)
-                                .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+    : juce::AudioProcessor (busesFor (*m)),
       module (std::move (m)),
       state (*this, nullptr, stateType (*module), layoutFor (*module))
 {
@@ -47,7 +56,13 @@ bool ModuleProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     const auto in = layouts.getMainInputChannelSet(), out = layouts.getMainOutputChannelSet();
     const bool inOk = in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo();
     const bool outOk = out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo();
-    return inOk && outOk && in.size() <= out.size();
+    bool sideOk = true;
+    if (layouts.inputBuses.size() > 1)
+    {
+        const auto side = layouts.getChannelSet (true, 1);
+        sideOk = side.isDisabled() || side == juce::AudioChannelSet::mono() || side == juce::AudioChannelSet::stereo();
+    }
+    return inOk && outOk && sideOk && in.size() <= out.size();
 }
 
 void ModuleProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -66,7 +81,7 @@ void ModuleProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         if (auto pos = head->getPosition())
             if (auto bpm = pos->getBpm(); bpm.hasValue())
                 module->setTempo (*bpm);
-    const int numIn = getTotalNumInputChannels(), numOut = getTotalNumOutputChannels();
+    const int numIn = getMainBusNumInputChannels(), numOut = getMainBusNumOutputChannels();
     // A mono input feeds both outputs.
     for (int c = numIn; c < numOut; ++c)
         if (numIn > 0)
@@ -81,7 +96,7 @@ void ModuleProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
 void ModuleProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start, int n)
 {
-    const int channels = std::min (buffer.getNumChannels(), std::max (1, getTotalNumOutputChannels()));
+    const int channels = std::min (buffer.getNumChannels(), std::max (1, getMainBusNumOutputChannels()));
     storeMax (inputPeak, peakOf (buffer, channels, start, n));
 
     // A module that was off has stale state (filters, envelopes); clear it when it comes back.
@@ -95,7 +110,17 @@ void ModuleProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start,
         float* ptrs[2] {};
         for (int c = 0; c < std::min (channels, 2); ++c)
             ptrs[c] = buffer.getWritePointer (c, start);
+        // The sidechain bus, when the host feeds it, sits after the main input in the buffer.
+        const float* key[2] {};
+        int keyChannels = 0;
+        if (getBusCount (true) > 1)
+            if (auto* side = getBus (true, 1); side != nullptr && side->isEnabled())
+                for (int c = 0; c < std::min (2, side->getNumberOfChannels()); ++c)
+                    if (const int index = getChannelIndexInProcessBlockBuffer (true, 1, c); index < buffer.getNumChannels())
+                        key[keyChannels++] = buffer.getReadPointer (index, start);
+        module->setSidechain (keyChannels > 0 ? key : nullptr, keyChannels);
         module->process (ptrs, std::min (channels, 2), n);
+        module->setSidechain (nullptr, 0);
     }
     else
         module->processBypassed();

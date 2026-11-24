@@ -45,6 +45,7 @@ public:
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
 
 private:
+    static BusesProperties busesFor (const EffectModule&);
     void processChunk (juce::AudioBuffer<float>& buffer, int start, int n);
 
     std::unique_ptr<EffectModule> module;
