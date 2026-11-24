@@ -393,6 +393,77 @@ TEST ("cab: Mic, Distance and Resonance start neutral, so older presets sound as
     CHECK (p.getCabVoicing().neutral());
 }
 
+namespace
+{
+// A copy of an example capture with its gear_type set (null: the key is there without a value).
+juce::File writeCaptureWithGear (const juce::File& dest, const char* gearType)
+{
+    auto json = juce::JSON::parse (exampleModel ("wavenet.nam"));
+    auto* root = json.getDynamicObject();
+    auto* meta = root->getProperty ("metadata").getDynamicObject();
+    meta->setProperty ("gear_type", gearType != nullptr ? juce::var (gearType) : juce::var());
+    dest.getParentDirectory().createDirectory();
+    dest.replaceWithText (juce::JSON::toString (json, true));
+    return dest;
+}
+} // namespace
+
+TEST ("full rig: told apart by the NAM metadata, else by the name (#18)")
+{
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ampstack-rig-test");
+    dir.deleteRecursively();
+    CHECK (Library::isFullRig (writeCaptureWithGear (dir.getChildFile ("plain name a.nam"), "amp_cab")));
+    CHECK (Library::isFullRig (writeCaptureWithGear (dir.getChildFile ("plain name b.nam"), "amp_pedal_cab")));
+    CHECK (! Library::isFullRig (writeCaptureWithGear (dir.getChildFile ("Marshall 4x12 full rig.nam"), "amp")));   // metadata wins
+    CHECK (Library::isFullRig (writeCaptureWithGear (dir.getChildFile ("Plexi 4x12 SM57.nam"), nullptr)));      // no value: the name
+    CHECK (! Library::isFullRig (writeCaptureWithGear (dir.getChildFile ("Marshall 2203 no cab.nam"), nullptr)));
+    CHECK (! Library::isFullRig (exampleModel ("wavenet.nam"))); // gear_type amp
+    CHECK (Library::nameSaysFullRig ("Twin Reverb - full rig"));
+    CHECK (Library::nameSaysFullRig ("JCM800 + cab"));
+    CHECK (! Library::nameSaysFullRig ("5150 head only 4x12 ready"));
+    CHECK (! Library::nameSaysFullRig ("01. Pedal Clean - Gain 1, Treble 6"));
+    dir.deleteRecursively();
+}
+
+TEST ("full rig: picking one switches CAB off, an amp head after it switches CAB back on (#18)")
+{
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ampstack-rig-test2");
+    dir.deleteRecursively();
+    const auto rig = writeCaptureWithGear (dir.getChildFile ("rig.nam"), "amp_cab");
+    const auto head = writeCaptureWithGear (dir.getChildFile ("head.nam"), "amp");
+
+    AmpStackProcessor p;
+    p.prepareToPlay (sr, 256);
+    set (p, ids::cabOn, 1.0f);
+    p.loadFile (Library::Kind::amp, rig);
+    CHECK (p.waitForModel (10000));
+    CHECK (get (p, ids::cabOn) == 0.0f);
+    CHECK (p.isAmpFullRig());
+    p.loadFile (Library::Kind::amp, head);
+    CHECK (p.waitForModel (10000));
+    CHECK (get (p, ids::cabOn) == 1.0f);
+    CHECK (! p.isAmpFullRig());
+
+    // CAB on by hand with a full rig stays on for the session's next head; CAB off by hand stays off.
+    p.loadFile (Library::Kind::amp, rig);
+    set (p, ids::cabOn, 1.0f); // stacking a second cabinet on purpose
+    p.loadFile (Library::Kind::amp, head);
+    CHECK (get (p, ids::cabOn) == 1.0f);
+    set (p, ids::cabOn, 0.0f);
+    p.loadFile (Library::Kind::amp, head);
+    CHECK (get (p, ids::cabOn) == 0.0f);
+
+    // A preset keeps its own CAB setting, whatever capture it names.
+    auto xml = p.createStateXml (true);
+    xml->setAttribute ("model", rig.getFullPathName());
+    if (auto* child = xml->getChildByAttribute ("id", ids::cabOn))
+        child->setAttribute ("value", 1.0);
+    p.applyStateXml (*xml, true);
+    CHECK (p.waitForModel (10000));
+    CHECK (get (p, ids::cabOn) == 1.0f);
+    dir.deleteRecursively();
+}
+
 TEST ("presets: factory set exists, save, load, dirty flag, delete")
 {
     AmpStackProcessor p;
@@ -476,12 +547,17 @@ TEST ("presets: every factory preset has an amp and a cab, or is chain-only (#22
             auto* child = xml->getChildByAttribute ("id", id);
             return child != nullptr ? child->getDoubleAttribute ("value") : -1.0;
         };
-        // Amp off is a choice (acoustic, bass DI, bass from guitar); amp on needs a capture and a cab.
+        // Amp off is a choice (acoustic, bass DI, bass from guitar); amp on needs a capture and a cab, or a full-rig
+        // capture with CAB off (never a second cabinet on top of the one inside, #18).
         const bool ampOn = value (ids::ampOn) > 0.5;
-        const bool ok = ! ampOn || (xml->getStringAttribute ("model").isNotEmpty() && xml->getStringAttribute ("impulse").isNotEmpty()
-                                    && value (ids::cabOn) > 0.5);
+        const auto modelRef = xml->getStringAttribute ("model");
+        const auto model = Library::resolve (modelRef);
+        const bool fullRig = model.existsAsFile() ? Library::isFullRig (model) : Library::nameSaysFullRig (modelRef);
+        const bool ok = ! ampOn || (modelRef.isNotEmpty()
+                                    && (fullRig ? value (ids::cabOn) < 0.5
+                                                : xml->getStringAttribute ("impulse").isNotEmpty() && value (ids::cabOn) > 0.5));
         if (! ok)
-            INFO (f.getFileName() << ": amp on without a capture and a cab");
+            INFO (f.getFileName() << ": amp on without a capture and a cab, or a full rig with a second cab");
         CHECK (ok);
     }
     CHECK (chainOnly == 6);

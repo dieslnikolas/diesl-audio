@@ -991,6 +991,30 @@ CabVoicing::Settings AmpStackProcessor::getCabVoicing() const
     return { val (p->cabMic), val (p->cabDistance), val (p->cabResonance) };
 }
 
+void AmpStackProcessor::followRig (const juce::File& capture)
+{
+    auto* cab = apvts.getParameter (ids::cabOn);
+    const bool cabIsOn = cab->getValue() > 0.5f;
+    const bool full = Library::isFullRig (capture);
+    auto setCab = [cab] (bool onNow) {
+        cab->beginChangeGesture();
+        cab->setValueNotifyingHost (onNow ? 1.0f : 0.0f);
+        cab->endChangeGesture();
+    };
+    if (full && cabIsOn)
+    {
+        setCab (false);
+        cabSwitchedOffForRig = true;
+    }
+    else if (! full && ! cabIsOn && cabSwitchedOffForRig)
+    {
+        setCab (true);
+        cabSwitchedOffForRig = false;
+    }
+    else if (! full || cabIsOn)
+        cabSwitchedOffForRig = false;
+}
+
 bool AmpStackProcessor::isRigParameter (const juce::String& id)
 {
     return id.startsWith ("amp_") || id.startsWith ("pedal_") || id.startsWith ("cab_") || id == ids::inGain || id == ids::outGain;

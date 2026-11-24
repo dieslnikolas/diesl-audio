@@ -24,6 +24,9 @@ A full guitar chain in one native plugin (VST3, LV2, standalone):
 
 - **Amp**: any [Neural Amp Modeler](https://github.com/sdatkinson/NeuralAmpModelerCore) capture, A1 and A2. Captures
   trained at another sample rate are resampled. Optional loudness normalisation, so switching captures does not jump in volume.
+- **Full-rig captures**: a capture with the cabinet inside (NAM metadata `gear_type` with `cab`, or a name like
+  "full rig", "+ cab", "4x12") switches CAB off when you pick it, so the cabinet is never applied twice; an amp-head
+  capture after it switches CAB back on. The library marks them FULL RIG and can show only those.
 - **Pedal**: a second NAM slot for captured drive, fuzz or boost pedals in front of the amp.
 - **Delay**: stereo, free time or tempo sync (1/4, dotted 1/8, 1/8, triplet, 1/16), ping-pong, darker repeats.
 - **Reverb**: feedback delay network, room to hall, pre-delay and tone. Or **Real space**: convolution with a measured

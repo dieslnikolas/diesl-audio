@@ -29,7 +29,7 @@ public:
     void resized() override;
 
 private:
-    enum class Filter { all, favourites, recent };
+    enum class Filter { all, favourites, recent, fullRig };
 
     int getNumRows() override { return visible.size(); }
     void paintListBoxItem (int row, juce::Graphics&, int width, int height, bool selected) override;
@@ -55,7 +55,7 @@ private:
     juce::TextButton ampsTab { "AMPS" }, pedalsTab { "PEDALS" }, cabsTab { "CABS" };
     IconButton hideButton { "Hide the library (L)", icons::chevron (true) };
     juce::HyperlinkButton getMoreLink { "Get more here (free on TONE3000)", juce::URL ("https://www.tone3000.com") };
-    juce::TextButton allButton { "All" }, favButton { "Favourites" }, recentButton { "Recent" };
+    juce::TextButton allButton { "All" }, favButton { "Favourites" }, recentButton { "Recent" }, rigButton { "Full rig" };
     juce::TextEditor search;
     juce::ComboBox folderBox; // narrows the list to one pack / folder
     void updateFolders();

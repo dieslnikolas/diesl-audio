@@ -105,6 +105,58 @@ juce::File Library::resolve (const juce::String& reference, bool strict)
     return diesl::resolveLibraryReference (reference, strict);
 }
 
+bool Library::nameSaysFullRig (const juce::String& name)
+{
+    const auto n = name.toLowerCase();
+    for (auto no : { "no cab", "nocab", "no-cab", "without cab", "head only", "head-only", "amp head", " di ", "(di)", "di only" })
+        if (n.contains (no))
+            return false;
+    for (auto yes : { "full rig", "fullrig", "full-rig", "+ cab", "+cab", "w/ cab", "with cab", "amp+cab", "amp + cab", "4x12",
+                      "2x12", "1x12", "4x10", "2x10", "1x10", "cabinet", "combo mic", "sm57", "e906", "md421", "r121" })
+        if (n.contains (yes))
+            return true;
+    return false;
+}
+
+bool Library::isFullRig (const juce::File& capture)
+{
+    static juce::CriticalSection lock;
+    static std::map<juce::String, std::pair<juce::int64, bool>> cache;
+    const auto key = capture.getFullPathName();
+    const auto modified = capture.getLastModificationTime().toMilliseconds();
+    {
+        const juce::ScopedLock sl (lock);
+        if (const auto it = cache.find (key); it != cache.end() && it->second.first == modified)
+            return it->second.second;
+    }
+
+    // The metadata sits near the start of a .nam file (before the weights); 64 kB is plenty.
+    bool full = false, known = false;
+    if (juce::FileInputStream in (capture); in.openedOk())
+    {
+        juce::MemoryBlock head;
+        in.readIntoMemoryBlock (head, 65536);
+        const auto text = head.toString();
+        // "gear_type": "amp_cab" (a null or missing value says nothing).
+        if (const int at = text.indexOf ("\"gear_type\""); at >= 0)
+        {
+            const auto rest = text.substring (at + 11).trimStart();
+            if (rest.startsWithChar (':'))
+                if (const auto value = rest.substring (1).trimStart(); value.startsWithChar ('"'))
+                {
+                    known = true;
+                    full = value.substring (1).upToFirstOccurrenceOf ("\"", false, false).toLowerCase().contains ("cab");
+                }
+        }
+    }
+    if (! known)
+        full = nameSaysFullRig (capture.getFileNameWithoutExtension() + " " + capture.getParentDirectory().getFileName());
+
+    const juce::ScopedLock sl (lock);
+    cache[key] = { modified, full };
+    return full;
+}
+
 int Library::packOrder (const juce::String& name)
 {
     const auto n = name.trim();

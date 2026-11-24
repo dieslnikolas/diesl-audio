@@ -24,7 +24,8 @@ LibraryPanel::LibraryPanel (AmpStackProcessor& p) : processor (p), library (p.ge
         filter = f;
         refilter();
     };
-    for (auto* b : { &allButton, &favButton, &recentButton })
+    rigButton.setTooltip ("Only full-rig captures: amp and cabinet in one file (the CAB block switches off for them)");
+    for (auto* b : { &allButton, &favButton, &recentButton, &rigButton })
     {
         b->setColour (juce::TextButton::buttonOnColourId, palette::panelRaised.brighter (0.25f));
         b->setColour (juce::TextButton::textColourOnId, palette::text);
@@ -33,6 +34,7 @@ LibraryPanel::LibraryPanel (AmpStackProcessor& p) : processor (p), library (p.ge
     allButton.onClick = [setFilter] { setFilter (Filter::all); };
     favButton.onClick = [setFilter] { setFilter (Filter::favourites); };
     recentButton.onClick = [setFilter] { setFilter (Filter::recent); };
+    rigButton.onClick = [setFilter] { setFilter (Filter::fullRig); };
 
     folderBox.setTextWhenNothingSelected ("All folders");
     folderBox.setTooltip ("Show only one pack or folder, e.g. just the Vox AC30 captures");
@@ -94,6 +96,7 @@ void LibraryPanel::showKind (Library::Kind k)
     folderBox.setSelectedId (1, juce::dontSendNotification);
     updateFolders();
     refilter();
+    resized();
 }
 
 juce::File LibraryPanel::currentFile() const
@@ -128,9 +131,14 @@ void LibraryPanel::updateFolders()
 
 void LibraryPanel::refilter()
 {
+    // Full rigs are amp captures; on the other tabs the filter is not there.
+    if (kind != Library::Kind::amp && filter == Filter::fullRig)
+        filter = Filter::all;
+    rigButton.setVisible (kind == Library::Kind::amp);
     allButton.setToggleState (filter == Filter::all, juce::dontSendNotification);
     favButton.setToggleState (filter == Filter::favourites, juce::dontSendNotification);
     recentButton.setToggleState (filter == Filter::recent, juce::dontSendNotification);
+    rigButton.setToggleState (filter == Filter::fullRig, juce::dontSendNotification);
 
     const auto words = juce::StringArray::fromTokens (search.getText().toLowerCase(), true);
     auto matches = [&words] (const Library::Item& item) {
@@ -164,7 +172,7 @@ void LibraryPanel::refilter()
     else
     {
         for (const auto& item : library.getEntries (kind))
-            if ((filter == Filter::all || isFavourite (item)) && matches (item)
+            if ((filter == Filter::all || (filter == Filter::fullRig ? Library::isFullRig (item.file) : isFavourite (item))) && matches (item)
                 && (folderBox.getSelectedId() <= 1 || item.folder == folderBox.getText()))
                 visible.add (item);
     }
@@ -298,6 +306,17 @@ void LibraryPanel::paintListBoxItem (int row, juce::Graphics& g, int width, int 
     }
 
     r.removeFromRight (8);
+    // Full-rig captures carry a small badge (the cabinet is inside).
+    if (kind == Library::Kind::amp && Library::isFullRig (item.file))
+    {
+        auto badge = r.removeFromRight (62).withSizeKeepingCentre (62, 18).toFloat();
+        g.setColour (palette::accent.withAlpha (0.18f));
+        g.fillRoundedRectangle (badge, 9.0f);
+        g.setColour (palette::accent);
+        g.setFont (DieslLookAndFeel::font (10.5f, true));
+        g.drawText ("FULL RIG", badge, juce::Justification::centred);
+        r.removeFromRight (6);
+    }
     g.setColour (loaded ? palette::text : palette::text.withAlpha (0.9f));
     g.setFont (DieslLookAndFeel::font (15.0f, loaded));
     g.drawFittedText (item.name, r.removeFromTop (r.getHeight() / 2 + 2).withTrimmedTop (3), juce::Justification::bottomLeft, 1, 0.8f);
@@ -427,10 +446,16 @@ void LibraryPanel::resized()
     r.removeFromTop (8);
 
     auto filters = r.removeFromTop (30);
-    const int w = filters.getWidth() / 3;
+    const int w = filters.getWidth() / (kind == Library::Kind::amp ? 4 : 3);
     allButton.setBounds (filters.removeFromLeft (w).withTrimmedRight (3));
     favButton.setBounds (filters.removeFromLeft (w).withTrimmedRight (3).withTrimmedLeft (3));
-    recentButton.setBounds (filters.withTrimmedLeft (3));
+    if (kind == Library::Kind::amp)
+    {
+        recentButton.setBounds (filters.removeFromLeft (w).withTrimmedRight (3).withTrimmedLeft (3));
+        rigButton.setBounds (filters.withTrimmedLeft (3));
+    }
+    else
+        recentButton.setBounds (filters.withTrimmedLeft (3));
     r.removeFromTop (8);
 
     auto footer = r.removeFromBottom (34);

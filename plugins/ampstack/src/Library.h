@@ -101,6 +101,13 @@ public:
     // Unpacks .zip downloads found in the library folders (next to the zip, once).
     static void unpackZips (const juce::File& folder);
 
+    // A full-rig capture has the cabinet (and mic) inside: amp + cab in one file, so the CAB block must not add a
+    // second one. Judged by the NAM metadata (gear_type amp_cab, amp_pedal_cab, ...), else by the name ("full rig",
+    // "+ cab", "4x12", never "no cab" or "head"). Reads only the start of the file; cached per file and date.
+    static bool isFullRig (const juce::File& capture);
+    // The same from a file's name alone (no metadata).
+    static bool nameSaysFullRig (const juce::String& name);
+
     static juce::String extensionsFor (Kind kind) { return kind == Kind::cab ? "*.wav;*.aif;*.aiff;*.flac" : "*.nam"; }
 
 private:

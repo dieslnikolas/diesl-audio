@@ -111,8 +111,16 @@ public:
             const juce::ScopedLock sl (refLock);
             (kind == Library::Kind::amp ? modelRef : (kind == Library::Kind::pedal ? pedalRef : impulseRef)) = {};
         }
+        if (kind == Library::Kind::amp)
+            followRig (file);
         kind == Library::Kind::amp ? loadModel (file) : (kind == Library::Kind::pedal ? loadPedal (file) : loadImpulse (file));
     }
+    // A full-rig capture (amp + cabinet in one file, Library::isFullRig) picked by hand switches the CAB block off,
+    // so the cabinet is not applied twice; an amp-head capture after it switches CAB back on, unless you touched
+    // it in between. Presets and projects keep their own CAB setting.
+    void followRig (const juce::File& capture);
+    // Whether the playing amp capture is a full rig.
+    bool isAmpFullRig() const { return Library::isFullRig (getModelStatus().file); }
     // Fires (asynchronously, on the message thread) whenever model or IR status changes.
     juce::ChangeBroadcaster fileStatusChanged;
 
@@ -225,6 +233,7 @@ private:
     struct Params;
     std::unique_ptr<Params> p;
     std::atomic<bool> lowLatency { false };
+    bool cabSwitchedOffForRig = false; // CAB was turned off by followRig, not by hand
 
     double sampleRate = 0.0;
     int maxBlock = 0;

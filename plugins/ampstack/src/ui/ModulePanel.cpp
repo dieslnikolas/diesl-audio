@@ -45,6 +45,10 @@ public:
         };
         Cell cells[4] { { "GAIN STEP", "Single capture", "no pack of gain steps" }, { "TRAINED AT", "-", {} },
                         { "LOUDNESS", "-", {} }, { "INPUT CALIBRATION", "-", {} } };
+        // A single capture says what it is: an amp head (the speaker comes from CAB) or a full rig (cabinet inside).
+        if (info.loaded && ! pack.isPack())
+            cells[0] = processor.isAmpFullRig() ? Cell { "CAPTURE", "Full rig", "cabinet inside, CAB not needed" }
+                                                : Cell { "CAPTURE", "Amp head", "the speaker comes from CAB" };
         if (pack.isPack())
             cells[0] = { "GAIN STEP", juce::String (pack.index + 1) + " of " + juce::String (pack.files.size()),
                          Library::packStepName (file.getFileNameWithoutExtension()) };
@@ -220,6 +224,18 @@ public:
                         juce::Justification::centred);
         }
 
+        // A full-rig amp capture already has its cabinet: say why CAB is off.
+        if (processor.isAmpFullRig() && processor.getState().getRawParameterValue (ids::cabOn)->load() < 0.5f)
+        {
+            g.setColour (palette::background.withAlpha (0.82f));
+            g.fillRect (plot);
+            g.setColour (palette::text);
+            g.setFont (DieslLookAndFeel::font (14.5f, true));
+            g.drawFittedText ("The cabinet is part of the amp capture (a full rig), so CAB is off and the cabinet is not "
+                              "applied twice. Turn CAB on only to stack a second cabinet on purpose.",
+                              plot.reduced (30.0f, 0.0f).toNearestInt(), juce::Justification::centred, 3);
+            return;
+        }
         if (info.responseDb.empty())
         {
             g.setColour (palette::textDim);
@@ -464,7 +480,7 @@ juce::String ModulePanel::descriptionFor (Module m)
     {
         case Module::gate: return GateModule::info.description;
         case Module::comp: return CompModule::info.description;
-        case Module::amp: return "The amp itself (a NAM capture of the head, no speaker). The speaker comes from the CAB block next to it.";
+        case Module::amp: return "The amp itself (a NAM capture). An amp head gets its speaker from CAB; a full rig has the cabinet inside, and CAB switches off.";
         case Module::cab: return "The speaker cabinet (an impulse response). Leave it off only for amp captures that already include a cabinet.";
         case Module::pedal: return "A captured drive, fuzz or boost pedal in front of the amp (any .nam pedal capture).";
         case Module::eq: return EqModule::info.description;

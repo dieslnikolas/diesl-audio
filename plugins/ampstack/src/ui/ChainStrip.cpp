@@ -77,6 +77,8 @@ juce::String ChainStrip::subtitleFor (Module m) const
         }
         case Module::cab:
         {
+            if (value (ids::cabOn) < 0.5f && processor.isAmpFullRig())
+                return juce::String ("In the amp capture");
             const auto st = processor.getImpulseStatus();
             return st.file == juce::File() ? juce::String ("No IR") : st.file.getFileNameWithoutExtension();
         }
