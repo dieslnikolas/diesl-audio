@@ -2,6 +2,25 @@
 
 ## 2026-11-24
 
+- **New plugins: Diesl Pitch, Diesl Doubler, Diesl Delay, Diesl Reverb** (#1). Every effect block is now a shared
+  module: the same code is the block in AmpStack and a plugin of its own (VST3, LV2, standalone `diesl-pitch`,
+  `diesl-doubler`, `diesl-delay`, `diesl-reverb`), each with the block's presets in Guitar and Vox. Diesl Delay syncs
+  to the host tempo, Diesl Pitch reports its latency and has its own Low latency switch, Diesl Reverb plays the
+  real spaces from `Music/AmpStack/Spaces` ("Get spaces" links the four OpenAIR downloads). Inside AmpStack nothing
+  changes: same parameters, same sound (every existing test passes unchanged).
+- Pitch has block presets now: Bass from guitar, Octave down blend, Drop D, Fifth harmony, Octave up, Whammy dive,
+  Vocal octave below, Vocal fifth above.
+- **Compressor characters** (#27): Type menu with Clean (as before), Opto, FET, Bus glue, Leveler + peaks (the
+  two-compressor trick in one block) and Limiter; Mix for parallel compression; Ducking in the Diesl Comp from a
+  sidechain input (channels 3/4 in Reaper). New pick-and-play presets: Opto smooth, FET punch, Vocal opto (LA-2A
+  style), Vocal FET (1176 style), Vocal leveler + peaks, Bass opto, Bus glue gentle, Duck under the vocal, Drums
+  parallel smash, Drums FET punch, Peak limiter. Older presets and projects load as Clean at 100 %.
+- **Full-rig captures** (#18): a capture with the cabinet inside (NAM metadata, or a name like "full rig", "+ cab",
+  "4x12") switches CAB off when you pick it, and an amp head after it switches CAB back on. The CAB tile says "In the
+  amp capture", the Cab page explains it, the Amp page shows "Amp head" or "Full rig", the library has a FULL RIG
+  badge and filter.
+- New parameters are at the end of AmpStack's list again (Steep cuts had landed in the middle this morning).
+
 - EQ: **Steep cuts** switch (#32). Low cut and High cut at 24 dB/oct instead of 12; on for new instances, off for
   presets and projects saved before (they sound as they did). The spectrum was right all along (measured against the
   filter on noise, within 0.1 dB); the 12 dB/oct cuts were just too gentle. The EQ curve uses the real sample rate.
