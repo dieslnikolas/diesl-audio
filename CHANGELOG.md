@@ -2,6 +2,13 @@
 
 ## 2026-11-24
 
+- Tune: a **keyboard** (one octave) - click notes on or off, the Scale becomes Custom; the note you sing glows. **Auto
+  key**: listens to the voice and sets Key and Scale (major or minor) once it is sure; the picture shows what it heard.
+- **Diesl Key**: names the key of what plays through it (16k FFT chromagram, major / minor profiles, Memory 5-120 s;
+  click the picture to listen again). Detected Key and Confidence are parameters too, for host scripts (the Nikous
+  Key panel reads them).
+- **Diesl Tuner**: AmpStack's tuner as a plugin for any track (A4 430-450 Hz, Mute). AmpStack's tuner and the plugin
+  share one face now.
 - Fix: factory block and chain presets in `Music/AmpStack/Presets/<Block>/Factory` were written once and never updated,
   so changes to shipped presets did not reach an existing library (VoxStack's Shout dry played without its new
   saturation). They are rewritten when they differ from the shipped ones now; your own presets (User) stay.

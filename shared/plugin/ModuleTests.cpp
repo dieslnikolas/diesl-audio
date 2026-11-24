@@ -6,6 +6,8 @@
 #include "shared/modules/tune/TuneModule.h"
 #include "shared/modules/saturation/SaturationModule.h"
 #include "shared/modules/limiter/LimiterModule.h"
+#include "shared/modules/tuner/TunerModule.h"
+#include "shared/modules/key/KeyModule.h"
 #include "shared/modules/vocoder/VocoderModule.h"
 #include "shared/modules/delay/DelayModule.h"
 #include "shared/modules/doubler/DoublerModule.h"
@@ -33,7 +35,9 @@ std::vector<std::function<std::unique_ptr<EffectModule>()>> allModules()
              [] { return std::make_unique<TuneModule>(); },
              [] { return std::make_unique<VocoderModule>(); },
              [] { return std::make_unique<SaturationModule>(); },
-             [] { return std::make_unique<LimiterModule>(); } };
+             [] { return std::make_unique<LimiterModule>(); },
+             [] { return std::make_unique<TunerModule>(); },
+             [] { return std::make_unique<KeyModule>(); } };
 }
 } // namespace
 

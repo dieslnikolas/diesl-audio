@@ -20,7 +20,9 @@ set(DIESL_SHARED_SOURCES
   "${DIESL_SHARED_DIR}/modules/tune/TuneModule.cpp"
   "${DIESL_SHARED_DIR}/modules/vocoder/VocoderModule.cpp"
   "${DIESL_SHARED_DIR}/modules/saturation/SaturationModule.cpp"
-  "${DIESL_SHARED_DIR}/modules/limiter/LimiterModule.cpp")
+  "${DIESL_SHARED_DIR}/modules/limiter/LimiterModule.cpp"
+  "${DIESL_SHARED_DIR}/modules/tuner/TunerModule.cpp"
+  "${DIESL_SHARED_DIR}/modules/key/KeyModule.cpp")
 
 # A chain of modules as one plugin (VoxStack).
 set(DIESL_CHAIN_SOURCES
@@ -37,6 +39,7 @@ set(DIESL_SHARED_TEST_SOURCES
   "${DIESL_SHARED_DIR}/modules/deesser/DeesserTests.cpp"
   "${DIESL_SHARED_DIR}/modules/tune/VoiceModuleTests.cpp"
   "${DIESL_SHARED_DIR}/modules/saturation/SaturationTests.cpp"
+  "${DIESL_SHARED_DIR}/modules/key/KeyTests.cpp"
   "${DIESL_SHARED_DIR}/plugin/ModuleTests.cpp"
   "${DIESL_SHARED_DIR}/presets/BlockPresetTests.cpp")
 

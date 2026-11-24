@@ -82,6 +82,11 @@ the volume. The **Limiter** is VoxStack's last block, after the Output level: a 
 that keeps the track under the Ceiling. The compressor has a **Peaks + leveler** type too: a FET catches the peaks,
 then an opto levels the rest (the 1176 into LA-2A studio pair).
 
+**Tune** has a one-octave keyboard: click keys to allow or forbid notes (the Scale becomes Custom), the note you sing
+glows; **Auto key** listens to the voice and sets Key and Scale by itself. **Diesl Key** names the key of whatever plays
+through it (put it on the master); the result is also a parameter for host scripts. **Diesl Tuner** is AmpStack's tuner
+as a plugin of its own (A4 430-450 Hz, Mute).
+
 The **De-esser** is a new module (and the Diesl De-esser plugin): split-band, it turns only the hiss above Frequency
 down while an S is over the threshold, by at most Range; Listen plays what it takes away.
 

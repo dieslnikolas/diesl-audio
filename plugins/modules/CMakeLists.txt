@@ -21,3 +21,7 @@ diesl_add_module_plugin(DieslVocoder NAME "Diesl Vocoder" MODULE diesl::VocoderM
                         CODE Dvoc CATEGORIES Fx Modulation)
 diesl_add_module_plugin(DieslSaturation NAME "Diesl Saturation" MODULE diesl::SaturationModule HEADER modules/saturation/SaturationModule.h
                         CODE Dsat CATEGORIES Fx Distortion)
+diesl_add_module_plugin(DieslTuner NAME "Diesl Tuner" MODULE diesl::TunerModule HEADER modules/tuner/TunerModule.h
+                        CODE Dtnr CATEGORIES Fx Analyzer)
+diesl_add_module_plugin(DieslKey NAME "Diesl Key" MODULE diesl::KeyModule HEADER modules/key/KeyModule.h
+                        CODE Dkey CATEGORIES Fx Analyzer)

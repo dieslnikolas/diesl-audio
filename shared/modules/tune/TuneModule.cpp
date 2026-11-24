@@ -22,7 +22,7 @@ const juce::StringArray& TuneModule::keyNames()
 const juce::StringArray& TuneModule::scaleNames()
 {
     static const juce::StringArray names { "Chromatic", "Major", "Minor", "Pentatonic major", "Pentatonic minor", "Blues",
-                                           "Harmonic minor", "Dorian" };
+                                           "Harmonic minor", "Dorian", "Custom (keyboard)" };
     return names;
 }
 
@@ -42,20 +42,45 @@ int TuneModule::scaleMask (int s)
     return masks[juce::jlimit (0, (int) std::size (masks) - 1, s)];
 }
 
-int TuneModule::nearestNote (double midi, int k, int s)
+int TuneModule::absoluteMask (int k, int s)
 {
-    const int mask = scaleMask (s);
+    const int rel = scaleMask (s);
+    int mask = 0;
+    for (int d = 0; d < 12; ++d)
+        if ((rel >> d) & 1)
+            mask |= 1 << ((d + k) % 12);
+    return mask;
+}
+
+int TuneModule::nearestInMask (double midi, int mask)
+{
     const int centre = (int) std::lround (midi);
+    if ((mask & 0xFFF) == 0)
+        return centre;
     int best = centre;
     double bestDistance = 1.0e9;
     for (int n = centre - 6; n <= centre + 6; ++n)
-        if ((mask >> (((n - k) % 12 + 12) % 12)) & 1)
+        if ((mask >> ((n % 12 + 12) % 12)) & 1)
             if (const double d = std::abs (midi - n); d < bestDistance)
             {
                 bestDistance = d;
                 best = n;
             }
     return best;
+}
+
+int TuneModule::nearestNote (double midi, int k, int s) { return nearestInMask (midi, absoluteMask (k, s)); }
+
+int TuneModule::allowedNotes() const
+{
+    const int sc = (int) val (scale);
+    if (sc != customScale)
+        return absoluteMask (juce::jlimit (0, 11, (int) val (key)), sc);
+    int mask = 0;
+    for (int i = 0; i < 12; ++i)
+        if (noteParams[(size_t) i] != nullptr && noteParams[(size_t) i]->load() > 0.5f)
+            mask |= 1 << i;
+    return mask;
 }
 
 void TuneModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout) const
@@ -66,6 +91,9 @@ void TuneModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLay
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::scale, 1 }, "Tune Scale", scaleNames(), 0));
     addFloat (layout, ids::speed, "Tune Speed", skewed (0.0f, 400.0f, 40.0f), 25.0f, formatMs);
     addFloat (layout, ids::amount, "Tune Amount", Range (0.0f, 1.0f), 1.0f, formatPercent);
+    addBool (layout, ids::autoKey, "Tune Auto Key", false);
+    for (int i = 0; i < 12; ++i)
+        addBool (layout, ids::notes[i], ("Tune Note " + keyNames()[i]).toRawUTF8(), true);
 }
 
 juce::String TuneModule::help (const juce::String& id)
@@ -77,6 +105,7 @@ juce::String TuneModule::help (const juce::String& id)
         { ids::speed, "How fast the voice is pulled onto the note. 0 ms is the hard robotic snap (T-Pain); 15-40 ms is "
                       "tight but natural; 80 ms and more lets vibrato and slides through." },
         { ids::amount, "How much of the way to the note it goes. Below 100 % the voice stays a bit off, more human." },
+        { ids::autoKey, "Listens to the voice and sets Key and Scale (major or minor) by itself once it is sure. Sing a verse first." },
     };
     const auto it = texts.find (id);
     return it != texts.end() ? it->second : juce::String();
@@ -89,6 +118,10 @@ void TuneModule::attach (juce::AudioProcessorValueTreeState& s)
     scale = param (s, ids::scale);
     speed = param (s, ids::speed);
     amount = param (s, ids::amount);
+    autoKey = param (s, ids::autoKey);
+    for (int i = 0; i < 12; ++i)
+        noteParams[(size_t) i] = param (s, ids::notes[i]);
+    stateRef = &s;
 }
 
 void TuneModule::prepare (double sampleRate, int maxBlock, int)
@@ -116,6 +149,7 @@ void TuneModule::reset()
     note = -1;
     unvoicedHops = 0;
     correction = 0.0;
+    singingNote = -1;
     for (auto& a : align)
         std::fill (a.begin(), a.end(), 0.0f);
     alignWrite = 0;
@@ -141,8 +175,8 @@ void TuneModule::process (float* const* channels, int numChannels, int n)
         mono[(size_t) i] = s / (float) numChannels;
     }
 
-    const int k = juce::jlimit (0, 11, (int) val (key));
-    const int sc = (int) val (scale);
+    const int allowed = allowedNotes();
+    const double chromaDecay = std::exp (-(double) tracker.hopSamples() / rate / 30.0);
     const double amt = val (amount);
     const double hopMs = 1000.0 * tracker.hopSamples() / rate;
     const double speedMs = val (speed);
@@ -161,12 +195,21 @@ void TuneModule::process (float* const* channels, int numChannels, int n)
             {
                 unvoicedHops = 0;
                 // Stay on the note until the voice is clearly closer to another one (no flutter between two).
-                if (note < 0 || std::abs (sung - note) > 0.65)
-                    note = nearestNote (sung, k, sc);
+                if (note < 0 || std::abs (sung - note) > 0.65 || ! ((allowed >> ((note % 12 + 12) % 12)) & 1))
+                    note = nearestInMask (sung, allowed);
                 wanted = (note - sung) * amt;
+                // Auto key: what is sung, by pitch class, fading over about 30 s.
+                for (auto& c : chroma)
+                    c *= (float) chromaDecay;
+                chroma[(size_t) (((int) std::lround (sung) % 12 + 12) % 12)] += 1.0f;
+                heardSeconds = heardSeconds.load() + (float) (tracker.hopSamples() / rate);
+                singingNote = (int) std::lround (sung);
             }
             else if (++unvoicedHops > 3)
+            {
                 note = -1; // a breath or an S: let the correction go, start fresh on the next note
+                singingNote = -1;
+            }
             else
                 wanted = correction; // short gaps (consonants) keep it
             correction += follow * (wanted - correction);
@@ -180,6 +223,26 @@ void TuneModule::process (float* const* channels, int numChannels, int n)
         for (int c = 0; c < numChannels; ++c)
             shifters[(size_t) c].process (channels[c] + start, len, (float) correction, 1.0f, false, 0.0f, 20000.0f);
     }
+}
+
+void TuneModule::timerCallback()
+{
+    // Auto key, from the message thread: the key heard in the voice, set on Key and Scale once it is clear.
+    if (heardSeconds.load() < 4.0f)
+        return;
+    std::array<float, 12> snapshot = chroma;
+    const auto r = KeyFinder::find (snapshot);
+    heardKey = r.key;
+    heardConfidence = r.confidence;
+    if (autoKey == nullptr || val (autoKey) < 0.5f || stateRef == nullptr || r.key < 0 || r.confidence < 0.6f)
+        return;
+    auto set = [this] (const char* id, float plain) {
+        auto* p = stateRef->getParameter (id);
+        if (const float v = p->convertTo0to1 (plain); std::abs (p->getValue() - v) > 1.0e-4f)
+            p->setValueNotifyingHost (v);
+    };
+    set (ids::key, (float) (r.key % 12));
+    set (ids::scale, r.key >= 12 ? 2.0f : 1.0f);
 }
 
 namespace
@@ -217,12 +280,11 @@ namespace
             const float top = centre + 9.0f, bottom = centre - 9.0f;
             auto yFor = [&] (float midi) { return juce::jmap (midi, bottom, top, area.getBottom(), area.getY()); };
 
-            const int k = (int) state.getRawParameterValue (TuneModule::ids::key)->load();
-            const int mask = TuneModule::scaleMask ((int) state.getRawParameterValue (TuneModule::ids::scale)->load());
+            const int mask = module.allowedNotes();
             g.setFont (DieslLookAndFeel::font (10.5f));
             for (int n = (int) std::floor (bottom); n <= (int) std::ceil (top); ++n)
             {
-                const bool allowed = (mask >> (((n - k) % 12 + 12) % 12)) & 1;
+                const bool allowed = (mask >> ((n % 12 + 12) % 12)) & 1;
                 const float y = yFor ((float) n);
                 g.setColour (allowed ? palette::panelRaised.brighter (0.1f) : palette::outline.withAlpha (0.25f));
                 g.fillRect (juce::Rectangle<float> (area.getX(), y - (allowed ? 1.0f : 0.5f), area.getWidth(), allowed ? 2.0f : 1.0f));
@@ -253,6 +315,13 @@ namespace
                 g.setColour (c);
                 g.strokePath (p, juce::PathStrokeType (thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             };
+            if (const int heard = module.heardKey.load(); heard >= 0)
+            {
+                g.setColour (palette::textDim);
+                g.setFont (DieslLookAndFeel::font (11.5f, true));
+                g.drawText ("HEARD: " + juce::String (KeyFinder::name (heard)) + "  " + juce::String ((int) (module.heardConfidence.load() * 100.0f)) + " %",
+                            area.reduced (4.0f), juce::Justification::topRight);
+            }
             line ([] (const TuneModule::Point& p) { return p.sung.load (std::memory_order_relaxed); }, palette::textDim, 1.2f);
             line ([] (const TuneModule::Point& p) { return p.out.load (std::memory_order_relaxed); }, colour, 2.2f);
         }
@@ -265,14 +334,114 @@ namespace
         juce::Colour colour;
         float centre = 57.0f;
     };
+    // One octave of piano keys: lit = the voice may land on that note. Click one to switch it on or off; that turns
+    // the Scale into Custom, starting from the notes the scale had. The note being sung glows.
+    class TuneKeyboard : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+    {
+    public:
+        TuneKeyboard (TuneModule& m, juce::AudioProcessorValueTreeState& s, juce::Colour c) : module (m), state (s), colour (c)
+        {
+            setTooltip ("The notes the voice may land on. Click a key to allow or forbid it (Scale becomes Custom). "
+                        "The glowing key is the note you sing right now.");
+            startTimerHz (15);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            const int mask = module.allowedNotes();
+            const int singing = module.singingNote.load();
+            const int singingClass = singing >= 0 ? singing % 12 : -1;
+            for (bool black : { false, true })
+                for (int pc = 0; pc < 12; ++pc)
+                {
+                    if (isBlack (pc) != black)
+                        continue;
+                    const auto r = keyBounds (pc);
+                    const bool on = (mask >> pc) & 1;
+                    auto fill = black ? juce::Colour (0xff1b1d22) : juce::Colour (0xffd8dadf);
+                    if (on)
+                        fill = black ? colour.darker (0.35f) : colour.interpolatedWith (juce::Colours::white, 0.25f);
+                    if (pc == singingClass)
+                    {
+                        juce::Path glow;
+                        glow.addRoundedRectangle (r, 4.0f);
+                        juce::DropShadow (juce::Colours::white.withAlpha (0.8f), 14, {}).drawForPath (g, glow);
+                    }
+                    g.setColour (fill);
+                    g.fillRoundedRectangle (r, 4.0f);
+                    g.setColour (palette::background);
+                    g.drawRoundedRectangle (r, 4.0f, 1.5f);
+                    g.setColour (black ? palette::text : palette::background);
+                    g.setFont (DieslLookAndFeel::font (11.0f, true));
+                    g.drawText (TuneModule::keyNames()[pc], r.withTrimmedTop (r.getHeight() - 18.0f), juce::Justification::centred);
+                }
+        }
+
+        void mouseUp (const juce::MouseEvent& e) override
+        {
+            int hit = -1;
+            for (bool black : { true, false }) // black keys sit on top
+                for (int pc = 0; pc < 12 && hit < 0; ++pc)
+                    if (isBlack (pc) == black && keyBounds (pc).contains (e.position))
+                        hit = pc;
+            if (hit < 0)
+                return;
+            auto set = [this] (const char* id, float plain) {
+                auto* p = state.getParameter (id);
+                p->beginChangeGesture();
+                p->setValueNotifyingHost (p->convertTo0to1 (plain));
+                p->endChangeGesture();
+            };
+            const int mask = module.allowedNotes();
+            if ((int) state.getRawParameterValue (TuneModule::ids::scale)->load() != TuneModule::customScale)
+            {
+                for (int pc = 0; pc < 12; ++pc)
+                    set (TuneModule::ids::notes[pc], (mask >> pc) & 1 ? 1.0f : 0.0f);
+                set (TuneModule::ids::scale, (float) TuneModule::customScale);
+            }
+            set (TuneModule::ids::notes[hit], (mask >> hit) & 1 ? 0.0f : 1.0f);
+            repaint();
+        }
+
+    private:
+        static bool isBlack (int pc) { return pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10; }
+
+        juce::Rectangle<float> keyBounds (int pc) const
+        {
+            static const int whiteIndex[12] { 0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6 };
+            const auto area = getLocalBounds().toFloat().withSizeKeepingCentre (std::min ((float) getWidth(), 7.0f * 64.0f), (float) getHeight());
+            const float w = area.getWidth() / 7.0f;
+            if (! isBlack (pc))
+                return { area.getX() + w * (float) whiteIndex[pc] + 1.0f, area.getY(), w - 2.0f, area.getHeight() };
+            return { area.getX() + w * (float) (whiteIndex[pc] + 1) - w * 0.3f, area.getY(), w * 0.6f, area.getHeight() * 0.6f };
+        }
+
+        void timerCallback() override
+        {
+            if (const int now = module.singingNote.load(); now != shownSinging)
+            {
+                shownSinging = now;
+                repaint();
+            }
+            else if (++ticks % 8 == 0)
+                repaint(); // the scale changed from a preset or automation
+        }
+
+        TuneModule& module;
+        juce::AudioProcessorValueTreeState& state;
+        juce::Colour colour;
+        int shownSinging = -2, ticks = 0;
+    };
 } // namespace
 
 std::unique_ptr<juce::Component> TuneModule::createPage (juce::AudioProcessorValueTreeState& state)
 {
     auto page = std::make_unique<ModulePage> (state, *this);
-    page->addPicture (std::make_unique<TunePicture> (*this, state, juce::Colour (info.colour)), 190);
+    page->addPicture (std::make_unique<TunePicture> (*this, state, juce::Colour (info.colour)), 150);
+    page->addPicture (std::make_unique<TuneKeyboard> (*this, state, juce::Colour (info.colour)), 78);
     page->addChoice (ids::key, keyNames(), "The key of the song");
-    page->addChoice (ids::scale, scaleNames(), "Which notes the voice may land on");
+    page->addChoice (ids::scale, scaleNames(), "Which notes the voice may land on; Custom = the keys you clicked");
+    page->addSwitch (ids::autoKey, "Auto key", "Listens to the voice and sets Key and Scale by itself once it is sure");
     page->addKnob (ids::speed, "Speed");
     page->addKnob (ids::amount, "Amount");
     return page;
