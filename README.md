@@ -82,6 +82,10 @@ the volume. The **Limiter** is VoxStack's last block, after the Output level: a 
 that keeps the track under the Ceiling. The compressor has a **Peaks + leveler** type too: a FET catches the peaks,
 then an opto levels the rest (the 1176 into LA-2A studio pair).
 
+VoxStack's window works like AmpStack's: the same header (presets by purpose with the unsaved-changes question,
+CPU / RAM / LAT with a per-block latency breakdown, the Low latency bolt, the tuner on T, IN / OUT with the LIMIT
+pill, the main menu with What's new), Tab through the blocks.
+
 **Tune** has a one-octave keyboard: click keys to allow or forbid notes (the Scale becomes Custom), the note you sing
 glows; **Auto key** listens to the voice and sets Key and Scale by itself. **Diesl Key** names the key of whatever plays
 through it (put it on the master); the result is also a parameter for host scripts. **Diesl Tuner** is AmpStack's tuner

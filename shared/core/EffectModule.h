@@ -68,6 +68,12 @@ public:
     virtual bool wantsSidechain() const { return false; }
     virtual void setSidechain (const float* const*, int) {}
 
+    // Low latency mode of a host (AmpStack's and VoxStack's bolt): trade a little quality for less delay. Called from
+    // the message thread; a module applies it at its next block.
+    virtual void setLowLatency (bool) {}
+    // Rough memory the module holds at a sample rate (delay lines, IRs), for the header's RAM readout.
+    virtual size_t getMemoryEstimate (double) const { return 0; }
+
     // Host tempo in BPM (the Delay's sync), set before each process().
     virtual void setTempo (double) {}
     // Delay the module adds and reports to the host (Pitch), in samples at the prepared rate.

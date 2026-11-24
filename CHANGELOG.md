@@ -2,6 +2,13 @@
 
 ## 2026-11-24
 
+- **VoxStack works like AmpStack now**: the same header - preset name with "*" when changed, arrows, Save, a preset
+  menu by purpose (Lead, Backing, Effect, Dry, your own) with hints, the unsaved-changes question (Discard / Save /
+  Save as / Cancel, with what changed per block), CPU / RAM / **LAT** with the latency of each block on hover, the
+  **Low latency** bolt (Tune without its analysis wait, ~3 ms instead of 18, and Pitch's fast shifter), the
+  **tuner** (button or T, mutes while open), IN / OUT with meters and the LIMIT pill, and the main menu (presets,
+  settings, links, What's new, About). Tab moves to the next block. The preset's name is saved with the project.
+  The OUTPUT tile is gone (its knobs are in the header).
 - Tune: a **keyboard** (one octave) - click notes on or off, the Scale becomes Custom; the note you sing glows. **Auto
   key**: listens to the voice and sets Key and Scale (major or minor) once it is sure; the picture shows what it heard.
 - **Diesl Key**: names the key of what plays through it (16k FFT chromagram, major / minor profiles, Memory 5-120 s;

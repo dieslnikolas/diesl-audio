@@ -57,7 +57,11 @@ public:
     void process (float* const* channels, int numChannels, int numSamples) override;
     std::unique_ptr<juce::Component> createPage (juce::AudioProcessorValueTreeState&) override;
     std::vector<FactoryBlockPreset> getFactoryPresets() const override;
-    int getLatencySamples() const override { return latency; }
+    // Low latency: no wait for the analysis (about 3 ms instead of 18; the correction lags the voice a little, so a
+    // fast vibrato is followed less closely).
+    int getLatencySamples() const override { return lowLatency.load() ? shifterLatency : latency; }
+    void setLowLatency (bool on) override { lowLatency = on; }
+    size_t getMemoryEstimate (double r) const override { return (size_t) (r * 0.25 * 4 * 2 * maxChannels); }
 
     // For the page: the last pitches, sung and corrected (MIDI with fraction, negative without a pitch).
     static constexpr int historySize = 300;
@@ -82,7 +86,9 @@ private:
     // The sound waits for its own pitch estimate (which describes the middle of the analysis window), so a
     // correction lands on the stretch it was measured on: vibrato is followed, not chased.
     std::array<std::vector<float>, maxChannels> align;
-    int alignSamples = 0, alignWrite = 0;
+    int alignSamples = 0, alignWrite = 0, shifterLatency = 0;
+    std::atomic<bool> lowLatency { false };
+    bool aligned = true; // whether the align delay is in use (switching clears it)
     std::vector<float> mono;
     double rate = 48000.0;
     int latency = 0, note = -1, unvoicedHops = 0;

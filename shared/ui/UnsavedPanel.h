@@ -1,9 +1,9 @@
 #pragma once
 
-#include "../PluginProcessor.h"
-#include "shared/ui/Widgets.h"
+#include <juce_gui_basics/juce_gui_basics.h>
+#include "Widgets.h"
 
-namespace ampstack
+namespace diesl
 {
 
 // The question before leaving a preset with unsaved edits, drawn over the whole editor: what changed, and
@@ -129,4 +129,4 @@ private:
     juce::TextButton discard { "Discard" }, save { "Save" }, saveAsNew { "Save as new" }, cancel { "Cancel" };
 };
 
-} // namespace ampstack
+} // namespace diesl

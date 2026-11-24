@@ -5,7 +5,7 @@
 #include "shared/plugin/ModuleProcessor.h"
 #include "SoundKit.h"
 #include "ui/KitPanel.h"
-#include "ui/UnsavedPanel.h"
+#include "shared/ui/UnsavedPanel.h"
 #include "shared/core/Spectrum.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>

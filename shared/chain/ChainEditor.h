@@ -3,13 +3,16 @@
 #include "ChainProcessor.h"
 #include "shared/presets/BlockPresetBar.h"
 #include "shared/ui/LookAndFeel.h"
+#include "shared/ui/UnsavedPanel.h"
 #include "shared/ui/Widgets.h"
 
 namespace diesl
 {
 
-// A chain plugin's window: the chain presets and meters on top, a row of tiles (one per block plus OUTPUT), and
-// the selected block's page with its own presets, the same page as in the block's Diesl plugin.
+// A chain plugin's window, laid out like AmpStack: a header with the chain presets (menu by source, save, the
+// unsaved-changes question), tuner and Low latency buttons, CPU / RAM / LAT, IN and OUT with meters and the
+// limiter's pill, and the main menu; a row of tiles, one per block; and the selected block's page with its own
+// presets (the same page as in the block's Diesl plugin). T opens the tuner, Tab moves to the next block.
 class ChainEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -18,30 +21,36 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    bool keyPressed (const juce::KeyPress&) override;
 
-    void selectBlock (int index); // modules, then OUTPUT
+    void selectBlock (int index);
     int getSelectedBlock() const { return selected; }
+    void setTunerOpen (bool open);
+    bool isTunerOpen() const;
+    // Runs change at once, or first asks what to do with unsaved edits to the current preset.
+    void guardPresetChange (std::function<void()> change);
 
-    static constexpr int baseWidth = 1180, baseHeight = 700;
+    static constexpr int baseWidth = 1180, baseHeight = 720;
 
 private:
+    class Header;
     class Tile;
-    class OutputPage;
+    class TunerOverlay;
     void timerCallback() override;
 
     ChainProcessor& processor;
     DieslLookAndFeel lookAndFeel;
     DelayedTooltipWindow tooltips { this };
-    BlockPresetBar chainPresets;
-    LevelMeter inMeter, outMeter;
+    std::unique_ptr<Header> header;
     juce::OwnedArray<Tile> tiles;
-    int selected = 0, ticks = 0;
+    int selected = 0;
 
-    // The page of the selected block.
     std::unique_ptr<PowerButton> power;
     std::unique_ptr<BlockPresetBar> blockPresets;
     std::unique_ptr<juce::Component> page;
-    juce::Rectangle<int> panelArea, meterLabels;
+    std::unique_ptr<TunerOverlay> tuner;
+    UnsavedPanel unsavedPanel;
+    juce::Rectangle<int> panelArea;
 };
 
 } // namespace diesl

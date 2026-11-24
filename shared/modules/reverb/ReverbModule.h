@@ -49,6 +49,11 @@ public:
     std::vector<FactoryBlockPreset> getFactoryPresets() const override { return factoryPresets(); }
     static std::vector<FactoryBlockPreset> factoryPresets(); // without building a module (it starts a thread)
     double getTailSeconds() const override { return SpaceReverb::maxSeconds; }
+    // The FDN's lines and pre-delay, and a loaded space as the convolution holds it (about 4x, partitioned).
+    size_t getMemoryEstimate (double rate) const override
+    {
+        return (size_t) (rate * 0.4 * 12 * sizeof (float)) + (spaceLoaded.load() ? (size_t) (getSpaceShape().seconds * rate * 2 * 4 * sizeof (float)) : 0);
+    }
 
     bool usesFile() const override { return true; }
     juce::String getFileReference() const override { return getSpaceReference(); }

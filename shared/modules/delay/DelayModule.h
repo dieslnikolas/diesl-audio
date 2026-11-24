@@ -43,6 +43,7 @@ public:
     std::vector<FactoryBlockPreset> getFactoryPresets() const override;
     void setTempo (double bpm) override { if (bpm > 20.0) tempo = bpm; }
     double getTailSeconds() const override { return 5.0; }
+    size_t getMemoryEstimate (double rate) const override { return (size_t) (rate * StereoDelay::maxSeconds * 2 * sizeof (float)); }
 
     // The echo spacing the knobs give right now, in milliseconds.
     float currentTimeMs() const;

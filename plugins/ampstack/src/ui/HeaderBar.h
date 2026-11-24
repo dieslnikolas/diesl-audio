@@ -1,33 +1,12 @@
 #pragma once
 
 #include "../PluginProcessor.h"
-#include "UnsavedPanel.h"
+#include "shared/ui/GainControl.h"
+#include "shared/ui/UnsavedPanel.h"
 #include "shared/ui/Widgets.h"
 
 namespace ampstack
 {
-
-// Label, live meter and a small gain knob in one strip.
-class GainControl : public juce::Component
-{
-public:
-    GainControl (juce::AudioProcessorValueTreeState& state, const juce::String& paramId, const juce::String& label);
-    void setLevel (float peak) { meter.setLevel (peak); }
-    // Optional on/off pill in the label row (the output's safety limiter).
-    void addSwitch (juce::AudioProcessorValueTreeState& state, const juce::String& paramId, const juce::String& label);
-    void setSwitchActive (bool limiting);
-    void paint (juce::Graphics&) override;
-    void resized() override;
-
-private:
-    juce::String name;
-    juce::Slider knob;
-    LevelMeter meter;
-    std::unique_ptr<juce::ToggleButton> pill;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> pillAttachment;
-    bool pillActive = false;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
-};
 
 // Top bar: brand, preset browser, CPU, input/output level and gain.
 class HeaderBar : public juce::Component, public juce::TooltipClient, private juce::Timer, private juce::ChangeListener

@@ -261,6 +261,23 @@ bool BlockPresets::matches (const juce::String& name) const
     return true;
 }
 
+juce::StringArray BlockPresets::differences (const juce::String& name) const
+{
+    juce::StringArray changed;
+    const auto it = cache.find (name);
+    if (it == cache.end())
+        return changed;
+    for (const auto& id : paramIds)
+    {
+        auto* p = state.getParameter (id);
+        const auto v = it->second.find (id);
+        const float stored = p->convertTo0to1 (v != it->second.end() ? v->second : p->convertFrom0to1 (p->getDefaultValue()));
+        if (std::abs (stored - p->getValue()) > 1.0e-4f)
+            changed.add (id);
+    }
+    return changed;
+}
+
 juce::String BlockPresets::findMatch (const juce::String& preferred) const
 {
     if (cache.count (preferred) > 0 && matches (preferred))

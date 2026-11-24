@@ -136,7 +136,8 @@ void TuneModule::prepare (double sampleRate, int maxBlock, int)
     alignSamples = tracker.lagSamples();
     for (auto& a : align)
         a.assign ((size_t) alignSamples + 1, 0.0f);
-    latency = shifters[0].latencySamples() + alignSamples;
+    shifterLatency = shifters[0].latencySamples();
+    latency = shifterLatency + alignSamples;
     mono.assign ((size_t) maxBlock, 0.0f);
     reset();
 }
@@ -159,6 +160,13 @@ void TuneModule::process (float* const* channels, int numChannels, int n)
 {
     numChannels = std::min (numChannels, maxChannels);
     const int size = alignSamples + 1;
+    const bool align = ! lowLatency.load();
+    if (align != aligned)
+    {
+        aligned = align;
+        for (auto& a : this->align)
+            std::fill (a.begin(), a.end(), 0.0f);
+    }
     for (int i = 0; i < n; ++i)
     {
         float s = 0.0f;
@@ -167,9 +175,10 @@ void TuneModule::process (float* const* channels, int numChannels, int n)
             // Analysis gets the sound now; the shifter gets it alignSamples later.
             const float x = channels[c][i];
             s += x;
-            auto& a = align[(size_t) c];
+            auto& a = this->align[(size_t) c];
             a[(size_t) alignWrite] = x;
-            channels[c][i] = a[(size_t) ((alignWrite + 1) % size)];
+            if (align)
+                channels[c][i] = a[(size_t) ((alignWrite + 1) % size)];
         }
         alignWrite = (alignWrite + 1) % size;
         mono[(size_t) i] = s / (float) numChannels;

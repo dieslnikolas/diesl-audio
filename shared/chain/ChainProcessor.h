@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shared/core/DspMath.h"
+#include "shared/core/SignalTap.h"
 #include "shared/core/EffectModule.h"
 #include "shared/presets/BlockPresets.h"
 
@@ -20,6 +21,8 @@ struct ChainSpec
     juce::uint32 colour = 0xff4fd6c8;
     std::function<std::vector<std::unique_ptr<EffectModule>>()> makeModules;
     std::vector<FactoryBlockPreset> presets;
+    juce::String version;                       // shown in About
+    std::function<juce::String()> changelog;    // What's new
     // The last few modules run after the output gain (a limiter must be the very last thing).
     int afterOutput = 0;
 };
@@ -72,6 +75,35 @@ public:
 
     // Peaks since the editor last took them.
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
+
+    // --- Presets of the whole chain (also the host's programs) ---
+    BlockPresets& getPresets() { return *programs; }
+    juce::String getCurrentPreset() const { return currentPreset; }
+    void loadPreset (const juce::String& name);
+    void setCurrentPreset (const juce::String& name) { currentPreset = name; }
+    // The current preset was changed since it was loaded or saved.
+    bool isDirty() const;
+    // What changed, by block ("Comp: 2 changes, EQ: 1 change"), for the unsaved-changes question.
+    juce::String describeUnsavedChanges() const;
+
+    // --- Header readouts and modes ---
+    double getCpuLoad() const { return loadMeasurer.getLoadAsProportion(); }
+    size_t getMemoryEstimate() const;
+    // One line per block that adds latency, then the host buffer.
+    juce::StringArray describeLatency() const;
+    // Low latency mode for every instance (a setting, not in the project): Tune without its wait for the analysis,
+    // Pitch on its fast shifter.
+    void setLowLatency (bool on);
+    bool isLowLatency() const { return lowLatency; }
+    // The safety limiter's gain reduction right now (dB, <= 0), for the LIMIT pill.
+    float getLimiterReduction() const;
+    // The settings file of this chain plugin (Low latency, tuner mute, ask before leaving a preset).
+    juce::PropertiesFile& settings();
+
+    // --- Tuner ---
+    // While the tuner is open the input is copied for it; with mute on the output is silent.
+    std::atomic<bool> tunerActive { false }, tunerMute { true };
+    SignalTap tunerInput { 8192 };
     // The block the editor shows, saved with the project.
     int selectedBlock = 0;
 
@@ -92,6 +124,10 @@ private:
     std::unique_ptr<BlockPresets> programs; // the chain presets, for the host's program list
     juce::StringArray programNames;
     int currentProgram = 0;
+    juce::String currentPreset;
+    bool lowLatency = false;
+    juce::AudioProcessLoadMeasurer loadMeasurer;
+    std::vector<float> tunerMono;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChainProcessor)
 };

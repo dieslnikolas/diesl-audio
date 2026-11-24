@@ -146,7 +146,7 @@ TEST ("voxstack: the editor opens on every block and renders")
     auto* e = dynamic_cast<ChainEditor*> (editor.get());
     CHECK (e != nullptr);
     const auto vocal = syntheticVocal ((int) sr);
-    for (int block = 0; block <= p.getNumModules(); ++block)
+    for (int block = 0; block < p.getNumModules(); ++block)
     {
         e->selectBlock (block);
         juce::AudioBuffer<float> out;
@@ -154,9 +154,9 @@ TEST ("voxstack: the editor opens on every block and renders")
         juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
         auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
         CHECK (image.isValid());
-        if (shotDir.isNotEmpty() && (block == 0 || block == 4 || block == 5 || block == 11 || block == p.getNumModules()))
+        if (shotDir.isNotEmpty() && (block == 0 || block == 1 || block == 4 || block == 5 || block == 11))
         {
-            const auto name = block == p.getNumModules() ? juce::String ("OUTPUT") : juce::String (p.getModule (block).getInfo().shortName);
+            const auto name = juce::String (p.getModule (block).getInfo().shortName);
             const auto f = juce::File::getCurrentWorkingDirectory().getChildFile (shotDir).getChildFile ("voxstack-" + name + ".png");
             f.deleteFile();
             juce::FileOutputStream stream (f);
@@ -200,4 +200,66 @@ TEST ("voxstack: the built VST3 loads in a host and plays")
     CHECK_GT (peak, 0.01f);
     CHECK_LT (peak, 1.0f);
     plugin->releaseResources();
+}
+
+TEST ("voxstack: like AmpStack - latency readout, Low latency mode, unsaved changes, tuner, the preset in the project")
+{
+    ChainProcessor p (voxstack::voxStackSpec());
+    p.setLowLatency (false);
+    p.prepareToPlay (sr, 256);
+    p.loadPreset ("Hard tune");
+    CHECK (p.getCurrentPreset() == "Hard tune");
+    CHECK (! p.isDirty());
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
+
+    // Tune is on in Hard tune: its 18 ms are reported and listed; Low latency brings them to ~3 ms.
+    const int normal = p.getLatencySamples();
+    INFO (p.describeLatency().joinIntoString (" | "));
+    CHECK_NEAR (normal * 1000.0 / sr, 18.9, 0.3); // Tune 18.3 + the saturation's oversampling 0.6
+    CHECK (p.describeLatency()[0].startsWith ("Tune"));
+    p.setLowLatency (true);
+    CHECK_LT (p.getLatencySamples() * 1000.0 / sr, 4.5);
+    p.setLowLatency (false);
+    CHECK (p.getLatencySamples() == normal);
+
+    // An edit makes the preset dirty and is described by block.
+    auto* drive = p.getState().getParameter (SaturationModule::ids::drive);
+    drive->setValueNotifyingHost (drive->convertTo0to1 (12.0f));
+    CHECK (p.isDirty());
+    INFO (p.describeUnsavedChanges());
+    CHECK (p.describeUnsavedChanges().contains ("Saturation: 1 change"));
+
+    // The preset's name travels with the project.
+    juce::MemoryBlock blob;
+    p.getStateInformation (blob);
+    ChainProcessor q (voxstack::voxStackSpec());
+    q.setStateInformation (blob.getData(), (int) blob.getSize());
+    CHECK (q.getCurrentPreset() == "Hard tune");
+    CHECK (q.isDirty());
+
+    // The tuner hears the input and, muting, silences the output.
+    p.tunerActive = true;
+    p.tunerMute = true;
+    juce::AudioBuffer<float> b (2, 256);
+    juce::MidiBuffer midi;
+    for (int i = 0; i < 256; ++i)
+        for (int c = 0; c < 2; ++c)
+            b.setSample (c, i, 0.3f * std::sin (0.05f * (float) i));
+    p.processBlock (b, midi);
+    CHECK (b.getMagnitude (0, 256) == 0.0f);
+    std::vector<float> heard (256);
+    p.tunerInput.read (heard.data(), 256);
+    CHECK_GT (rms (heard.data(), 256), 0.1f);
+    p.tunerActive = false;
+
+    // The editor: T opens the tuner, Tab moves to the next block.
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    auto* e = dynamic_cast<ChainEditor*> (editor.get());
+    e->selectBlock (0);
+    CHECK (e->keyPressed (juce::KeyPress ('t', {}, 't')));
+    CHECK (e->isTunerOpen() && p.tunerActive.load());
+    CHECK (e->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
+    CHECK (! e->isTunerOpen());
+    CHECK (e->keyPressed (juce::KeyPress (juce::KeyPress::tabKey)));
+    CHECK (e->getSelectedBlock() == 1);
 }

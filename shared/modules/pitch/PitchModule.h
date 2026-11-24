@@ -40,6 +40,8 @@ public:
     std::unique_ptr<juce::Component> createPage (juce::AudioProcessorValueTreeState&) override;
     std::vector<FactoryBlockPreset> getFactoryPresets() const override;
     int getLatencySamples() const override { return fast.load() ? fastLatency : normalLatency; }
+    void setLowLatency (bool on) override { fast = on; }
+    size_t getMemoryEstimate (double rate) const override { return (size_t) (rate * 0.25 * 4 * 2 * maxChannels); }
     void saveExtraState (juce::XmlElement& xml) const override { xml.setAttribute ("lowLatency", fast.load()); }
     void loadExtraState (const juce::XmlElement& xml) override { fast = xml.getBoolAttribute ("lowLatency", false); }
 

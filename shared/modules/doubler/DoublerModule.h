@@ -35,6 +35,7 @@ public:
     std::unique_ptr<juce::Component> createPage (juce::AudioProcessorValueTreeState&) override;
     std::vector<FactoryBlockPreset> getFactoryPresets() const override;
     double getTailSeconds() const override { return 0.1; }
+    size_t getMemoryEstimate (double rate) const override { return (size_t) (rate * 0.08 * 2 * sizeof (float)); }
 
     // How late each double plays right now (ms), for the page.
     float getDoubleDelayMs (int voice) const { return doubler.liveDelayMs[voice].load(); }

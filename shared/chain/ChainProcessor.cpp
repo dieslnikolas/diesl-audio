@@ -1,6 +1,10 @@
 #include "ChainProcessor.h"
 
 #include "ChainEditor.h"
+#include "shared/core/Settings.h"
+#include "shared/modules/limiter/LimiterModule.h"
+
+#include <map>
 
 namespace diesl
 {
@@ -57,7 +61,93 @@ ChainProcessor::ChainProcessor (ChainSpec s)
     programs = std::make_unique<BlockPresets> (state, chainPresetSpec());
     programNames = programs->getAllNames();
     programNames.insert (0, "- no preset -");
+    lowLatency = settings().getBoolValue ("low_latency", false);
+    for (auto& m : modules)
+        m->setLowLatency (lowLatency);
+    tunerMute = settings().getBoolValue ("tuner_mute", true);
     startTimerHz (5);
+}
+
+juce::PropertiesFile& ChainProcessor::settings() { return pluginSettings (spec.name); }
+
+void ChainProcessor::setLowLatency (bool on)
+{
+    lowLatency = on;
+    settings().setValue ("low_latency", on);
+    for (auto& m : modules)
+        m->setLowLatency (on);
+    if (sampleRate > 0.0)
+        setLatencySamples (computeLatency());
+}
+
+float ChainProcessor::getLimiterReduction() const
+{
+    for (const auto& m : modules)
+        if (auto* lim = dynamic_cast<const LimiterModule*> (m.get()); lim != nullptr && lim->isOn())
+            return lim->getReduction();
+    return 0.0f;
+}
+
+void ChainProcessor::loadPreset (const juce::String& name)
+{
+    programs->refresh();
+    if (programs->load (name))
+    {
+        currentPreset = name;
+        currentProgram = std::max (0, programNames.indexOf (name));
+    }
+}
+
+bool ChainProcessor::isDirty() const
+{
+    return currentPreset.isNotEmpty() && programs->findMatch (currentPreset) != currentPreset;
+}
+
+juce::String ChainProcessor::describeUnsavedChanges() const
+{
+    // A parameter belongs to the module whose on/off id shares its prefix, or that lists it for its presets.
+    std::map<juce::String, int> counts;
+    juce::StringArray order;
+    for (const auto& id : programs->differences (currentPreset))
+    {
+        juce::String block = "Levels";
+        for (const auto& m : modules)
+        {
+            const juce::String prefix = juce::String (m->getInfo().enableId).upToFirstOccurrenceOf ("_", true, false);
+            if (id.startsWith (prefix) || m->getPresetParameterIds().contains (id))
+            {
+                block = m->getInfo().name;
+                break;
+            }
+        }
+        order.addIfNotAlreadyThere (block);
+        ++counts[block];
+    }
+    juce::StringArray lines;
+    for (const auto& b : order)
+        lines.add (b + ": " + juce::String (counts[b]) + (counts[b] == 1 ? " change" : " changes"));
+    return lines.joinIntoString ("\n");
+}
+
+size_t ChainProcessor::getMemoryEstimate() const
+{
+    const double rate = sampleRate > 0.0 ? sampleRate : 48000.0;
+    size_t bytes = (size_t) 8192 * sizeof (float) * 2; // tuner tap and scratch
+    for (const auto& m : modules)
+        bytes += m->getMemoryEstimate (rate);
+    return bytes;
+}
+
+juce::StringArray ChainProcessor::describeLatency() const
+{
+    juce::StringArray lines;
+    const double rate = sampleRate > 0.0 ? sampleRate : 48000.0;
+    auto ms = [rate] (double samples) { return juce::String (samples * 1000.0 / rate, 1) + " ms"; };
+    for (const auto& m : modules)
+        if (m->isOn() && m->getLatencySamples() > 0)
+            lines.add (juce::String (m->getInfo().name) + ": " + ms (m->getLatencySamples()));
+    lines.add ("Host buffer: " + juce::String (maxBlock) + " samples, " + ms (maxBlock) + " (set in the host's audio settings)");
+    return lines;
 }
 
 int ChainProcessor::getNumPrograms() { return programNames.size(); }
@@ -70,10 +160,7 @@ void ChainProcessor::setCurrentProgram (int index)
         return;
     currentProgram = index;
     if (index > 0)
-    {
-        programs->refresh(); // your own presets saved since
-        programs->load (programNames[index]);
-    }
+        loadPreset (programNames[index]);
 }
 
 ChainProcessor::~ChainProcessor() { stopTimer(); }
@@ -97,6 +184,8 @@ void ChainProcessor::prepareToPlay (double sr, int samplesPerBlock)
     }
     std::fill (wasOn.begin(), wasOn.end(), false);
     spare.assign ((size_t) maxBlock, 0.0f);
+    tunerMono.assign ((size_t) maxBlock, 0.0f);
+    loadMeasurer.reset (sr, samplesPerBlock);
     for (auto* g : { &inGain, &outGain })
         g->reset (sr, 0.03);
     inGain.setCurrentAndTargetValue (dbToGain (inGainParam->load()));
@@ -107,6 +196,7 @@ void ChainProcessor::prepareToPlay (double sr, int samplesPerBlock)
 void ChainProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
+    const juce::AudioProcessLoadMeasurer::ScopedTimer timer (loadMeasurer, buffer.getNumSamples());
     if (auto* head = getPlayHead())
         if (auto pos = head->getPosition())
             if (auto bpm = pos->getBpm(); bpm.hasValue())
@@ -133,6 +223,20 @@ void ChainProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start, 
         std::copy (pair[0], pair[0] + n, pair[1]);
 
     storeMax (inputPeak, std::max (juce::FloatVectorOperations::findMaximum (pair[0], n), -juce::FloatVectorOperations::findMinimum (pair[0], n)));
+    if (tunerActive.load())
+    {
+        for (int i = 0; i < n; ++i)
+            tunerMono[(size_t) i] = 0.5f * (pair[0][i] + pair[1][i]);
+        tunerInput.push (tunerMono.data(), n);
+        if (tunerMute.load())
+        {
+            for (auto* ch : pair)
+                std::fill (ch, ch + n, 0.0f);
+            if (channels < 2)
+                std::fill (pair[0], pair[0] + n, 0.0f);
+            return;
+        }
+    }
     inGain.setTargetValue (dbToGain (inGainParam->load()));
     applyGain (pair, 2, n, inGain);
 
@@ -207,6 +311,7 @@ void ChainProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto xml = state.copyState().createXml();
     xml->setAttribute ("block", selectedBlock);
+    xml->setAttribute ("preset", currentPreset);
     for (auto& m : modules)
     {
         auto* extra = xml->createNewChildElement ("EXTRA");
@@ -221,7 +326,9 @@ void ChainProcessor::setStateInformation (const void* data, int sizeInBytes)
     auto xml = getXmlFromBinary (data, sizeInBytes);
     if (xml == nullptr || ! xml->hasTagName (state.state.getType()))
         return;
-    selectedBlock = juce::jlimit (0, (int) modules.size(), xml->getIntAttribute ("block", 0));
+    selectedBlock = juce::jlimit (0, (int) modules.size() - 1, xml->getIntAttribute ("block", 0));
+    currentPreset = xml->getStringAttribute ("preset");
+    xml->removeAttribute ("preset");
     for (auto& m : modules)
         if (auto* extra = xml->getChildByAttribute ("module", m->getInfo().shortName))
             m->loadExtraState (*extra);

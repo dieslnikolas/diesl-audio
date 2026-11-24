@@ -97,6 +97,9 @@ public:
     // empty when the block has been changed away from every preset.
     juce::String findMatch (const juce::String& preferred = {}) const;
 
+    // The parameters whose value differs from the preset's (with the block's defaults for the ones it does not name).
+    juce::StringArray differences (const juce::String& name) const;
+
     // Writes missing factory presets and re-reads both folders.
     void refresh();
 
