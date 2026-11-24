@@ -471,13 +471,15 @@ TEST ("compressor: the #27 parameters sit at the end of AmpStack's list, older s
     auto idAt = [&params] (int i) { return dynamic_cast<juce::RangedAudioParameter*> (params[i])->paramID; };
     const int n = params.size();
     // Appended in this order: the compressor's (#27), then ducking of the delay and the reverb.
-    CHECK (idAt (n - 7) == CompModule::ids::type);
-    CHECK (idAt (n - 6) == CompModule::ids::mix);
-    CHECK (idAt (n - 5) == CompModule::ids::sidechain);
-    CHECK (idAt (n - 4) == DelayModule::ids::duck);
-    CHECK (idAt (n - 3) == DelayModule::ids::duckRelease);
-    CHECK (idAt (n - 2) == ReverbModule::ids::duck);
-    CHECK (idAt (n - 1) == ReverbModule::ids::duckRelease);
+    CHECK (idAt (n - 15) == CompModule::ids::type);
+    CHECK (idAt (n - 14) == CompModule::ids::mix);
+    CHECK (idAt (n - 13) == CompModule::ids::sidechain);
+    CHECK (idAt (n - 12) == DelayModule::ids::duck);
+    CHECK (idAt (n - 11) == DelayModule::ids::duckRelease);
+    CHECK (idAt (n - 10) == ReverbModule::ids::duck);
+    CHECK (idAt (n - 9) == ReverbModule::ids::duckRelease);
+    CHECK (idAt (n - 8) == EqModule::ids::dyn[0]); // then the dynamic EQ bands
+    CHECK (idAt (n - 1) == EqModule::ids::threshold[3]);
 
     auto xml = p.createStateXml (false);
     for (auto id : { CompModule::ids::type, CompModule::ids::mix })

@@ -25,7 +25,15 @@ public:
         static constexpr auto high = "eq_high";
         static constexpr auto highCut = "eq_highcut";
         static constexpr auto steep = "eq_steep";
+        // Dynamic bands (added later, at the end): Low, Low mid, High mid and High each Static or Dynamic, with a
+        // threshold. A dynamic band applies its gain only while that part of the sound is over the threshold.
+        static constexpr const char* dyn[4] { "eq_low_dyn", "eq_mid1_dyn", "eq_mid2_dyn", "eq_high_dyn" };
+        static constexpr const char* threshold[4] { "eq_low_thr", "eq_mid1_thr", "eq_mid2_thr", "eq_high_thr" };
     };
+    // The bands that can be dynamic, in the order above.
+    enum Band { lowBand, mid1Band, mid2Band, highBand };
+    // How far over the threshold a dynamic band reaches its full gain.
+    static constexpr float dynamicRangeDb = 12.0f;
     static const ModuleInfo info;
     static constexpr int maxChannels = 2;
 
@@ -34,6 +42,7 @@ public:
     // The parameters from before Steep cuts, and Steep cuts (AmpStack adds it at the end of its list).
     static void addCoreParameters (juce::AudioProcessorValueTreeState::ParameterLayout&);
     static void addSteepParameter (juce::AudioProcessorValueTreeState::ParameterLayout&);
+    static void addDynamicParameters (juce::AudioProcessorValueTreeState::ParameterLayout&);
     juce::String getHelp (const juce::String& paramId) const override { return help (paramId); }
     static juce::String help (const juce::String& paramId);
 
@@ -46,6 +55,11 @@ public:
     std::vector<std::pair<const char*, float>> getLegacyValues() const override { return { { ids::steep, 0.0f } }; }
 
     Equalizer::Settings getSettings() const;
+    // The settings as they play right now: dynamic bands at their current gain (the curve in the picture).
+    Equalizer::Settings getLiveSettings() const;
+    bool anyDynamic() const;
+    // How much of its gain a dynamic band applies right now (0..1), for the picture.
+    std::array<std::atomic<float>, 4> dynamicAmount {};
     double getSampleRate() const { return sampleRate > 0.0 ? sampleRate : 48000.0; }
 
     // The signal before and after the EQ (mono sum) for the page's spectrum.
@@ -60,6 +74,12 @@ private:
     double sampleRate = 0.0;
     std::array<Equalizer, maxChannels> eqs;
     std::vector<float> dry, mono; // dry: maxBlock per channel
+    // Dynamic bands: a detector per band on the mono sum, and its envelope (dB).
+    Biquad detect[4];
+    std::array<float, 4> env {};
+    float detectFreq[4] { -1.0f, -1.0f, -1.0f, -1.0f };
+    float envAttack = 0.0f, envRelease = 0.0f;
+    std::array<std::atomic<float>*, 4> dynParams {}, thrParams {};
     int blockSize = 0;
     std::atomic<float>* lowCut = nullptr, *low = nullptr, *mid1 = nullptr, *mid1Freq = nullptr, *mid2 = nullptr,
                       *mid2Freq = nullptr, *high = nullptr, *highCut = nullptr, *steep = nullptr;

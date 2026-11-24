@@ -2,6 +2,13 @@
 
 ## 2026-11-25
 
+- **Dynamic EQ**: the Low, Low mid, High mid and High bands can each be Static or **Dyn** (dynamic) with a Threshold.
+  A dynamic band applies its gain only while that part of the sound is over the threshold (full gain 12 dB above), so
+  it takes boom, mud, harshness or fizz out only when it is there. The curve moves live, the thin line shows the most
+  it can do, and each band's row fills while it acts. Measured: a -9 dB dynamic band at 3 kHz leaves a quiet note
+  untouched and takes a loud one exactly 9 dB down. New presets: Dynamic palm-mute boom, Dynamic harsh notes,
+  Dynamic fizz control (Guitar), Vocal dynamic de-mud, Vocal dynamic de-harsh, Vocal proximity control (Vox). In
+  AmpStack, VoxStack and Diesl EQ; off by default, so everything sounds as before.
 - **Ducking reverb and delay**: new **Duck** and **Release** knobs on Reverb and Delay (AmpStack, VoxStack, Diesl
   Reverb / Delay). While you sing or play, the wet part dips by up to Duck dB and blooms back over Release in the
   gaps; the dry sound is not touched, a delay keeps feeding back. Measured: 12 dB of duck takes the tail exactly 12 dB

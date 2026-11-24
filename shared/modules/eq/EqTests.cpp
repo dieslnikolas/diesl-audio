@@ -132,3 +132,29 @@ TEST ("eq steep cuts: new instances have them, states from before them load with
     loaded.setStateInformation (old.getData(), (int) old.getSize());
     CHECK (loaded.getState().getRawParameterValue (EqModule::ids::steep)->load() < 0.5f);
 }
+
+TEST ("eq dynamic bands: a band cuts only while that part of the sound is over its threshold")
+{
+    ModuleProcessor p (std::make_unique<EqModule>());
+    auto& eq = dynamic_cast<EqModule&> (p.getModule());
+    setParam (p.getState(), EqModule::ids::lowCut, 20.0f);
+    setParam (p.getState(), EqModule::ids::highCut, 20000.0f);
+    setParam (p.getState(), EqModule::ids::mid2, -9.0f);
+    setParam (p.getState(), EqModule::ids::mid2Freq, 3000.0f);
+    setParam (p.getState(), EqModule::ids::dyn[2], 1.0f);
+    setParam (p.getState(), EqModule::ids::threshold[2], -30.0f);
+    p.prepareToPlay (sr, 512);
+    auto cutAt = [&] (float amp) {
+        auto l = sine (3000.0, sr, 48000, amp), r = l;
+        runStereo (p, l, r, 512);
+        return db (tone (l, 3000.0, sr, 24000)) - db (amp);
+    };
+    // Quiet (-50 dBFS, under the threshold): untouched. Loud (-10 dBFS, 20 dB over): the full -9 dB.
+    const float quiet = cutAt (0.003f), loud = cutAt (0.3f);
+    INFO ("3 kHz band: quiet " << quiet << " dB, loud " << loud << " dB, live amount " << eq.dynamicAmount[2].load());
+    CHECK_NEAR (quiet, 0.0, 0.3);
+    CHECK_NEAR (loud, -9.0, 0.8);
+    // Static (Dynamic off) cuts at any level.
+    setParam (p.getState(), EqModule::ids::dyn[2], 0.0f);
+    CHECK_NEAR (cutAt (0.003f), -9.0, 0.8);
+}

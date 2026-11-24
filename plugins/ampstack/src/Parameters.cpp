@@ -151,6 +151,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     DelayModule::addDuckParameters (layout);
     ReverbModule::addParameter (layout, ids::revDuck);
     ReverbModule::addParameter (layout, ids::revDuckRelease);
+    // Dynamic EQ bands.
+    EqModule::addDynamicParameters (layout);
 
     return layout;
 }

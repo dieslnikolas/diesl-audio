@@ -1,5 +1,6 @@
 #include "EqModule.h"
 
+#include "shared/core/DspMath.h"
 #include "shared/core/Spectrum.h"
 #include "shared/ui/ModulePage.h"
 
@@ -137,7 +138,22 @@ namespace
                 g.strokePath (spectrumPath (outDb, false), juce::PathStrokeType (1.3f, juce::PathStrokeType::curved));
             }
 
-            const auto s = settings();
+            // With dynamic bands the bright curve moves with them; the thin line is the most they can do.
+            const bool dynamic = module.anyDynamic();
+            if (dynamic)
+            {
+                const auto full = settings();
+                juce::Path most;
+                for (int i = 0; i <= 200; ++i)
+                {
+                    const double f = 20.0 * std::pow (1000.0, i / 200.0);
+                    const juce::Point<float> pt (xFor (f), yFor (juce::jlimit (-15.0f, 15.0f, Equalizer::responseDb (full, module.getSampleRate(), f))));
+                    i == 0 ? most.startNewSubPath (pt) : most.lineTo (pt);
+                }
+                g.setColour (colour.withAlpha (0.45f));
+                g.strokePath (most, juce::PathStrokeType (1.0f), juce::AffineTransform());
+            }
+            const auto s = dynamic ? module.getLiveSettings() : settings();
             juce::Path curve;
             for (int i = 0; i <= 200; ++i)
             {
@@ -260,6 +276,18 @@ void EqModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLayou
     addCoreParameters (layout);
     // Appended; states saved before it load with it off (getLegacyValues), so they sound as they did.
     addSteepParameter (layout);
+    addDynamicParameters (layout);
+}
+
+void EqModule::addDynamicParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
+{
+    using namespace params;
+    static const char* names[4] { "Low", "Low Mid", "High Mid", "High" };
+    for (int b = 0; b < 4; ++b)
+    {
+        addBool (layout, ids::dyn[b], (juce::String ("EQ ") + names[b] + " Dynamic").toRawUTF8(), false);
+        addFloat (layout, ids::threshold[b], (juce::String ("EQ ") + names[b] + " Threshold").toRawUTF8(), Range (-60.0f, 0.0f, 0.1f), -30.0f, formatDb);
+    }
 }
 
 void EqModule::addSteepParameter (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
@@ -293,6 +321,14 @@ juce::String EqModule::help (const juce::String& id)
         { ids::high, "Treble: more for sparkle, less if it is fizzy." },
         { ids::highCut, "Removes fizz above this frequency. 8-10 kHz is typical for distorted guitars." },
         { ids::steep, "Low cut and High cut at 24 dB per octave instead of 12." },
+        { ids::dyn[0], "Dynamic: the Low gain only acts while the lows are over the threshold - tames boom on palm mutes or a close mic, leaves the rest full." },
+        { ids::dyn[1], "Dynamic: the Low mid gain only acts while that band is over the threshold - takes mud or boxiness out only when it builds up." },
+        { ids::dyn[2], "Dynamic: the High mid gain only acts while that band is over the threshold - tames harsh notes and shouts, the rest keeps its bite." },
+        { ids::dyn[3], "Dynamic: the High gain only acts while the top is over the threshold - takes fizz or sibilance down only when it is too much." },
+        { ids::threshold[0], "Level where the dynamic Low band starts to act; its full gain is 12 dB above." },
+        { ids::threshold[1], "Level where the dynamic Low mid band starts to act; its full gain is 12 dB above." },
+        { ids::threshold[2], "Level where the dynamic High mid band starts to act; its full gain is 12 dB above." },
+        { ids::threshold[3], "Level where the dynamic High band starts to act; its full gain is 12 dB above." },
     };
     const auto it = texts.find (id);
     return it != texts.end() ? it->second : juce::String();
@@ -310,6 +346,29 @@ void EqModule::attach (juce::AudioProcessorValueTreeState& s)
     high = param (s, ids::high);
     highCut = param (s, ids::highCut);
     steep = param (s, ids::steep);
+    for (int b = 0; b < 4; ++b)
+    {
+        dynParams[(size_t) b] = param (s, ids::dyn[b]);
+        thrParams[(size_t) b] = param (s, ids::threshold[b]);
+    }
+}
+
+bool EqModule::anyDynamic() const
+{
+    for (auto* p : dynParams)
+        if (p != nullptr && p->load() > 0.5f)
+            return true;
+    return false;
+}
+
+Equalizer::Settings EqModule::getLiveSettings() const
+{
+    auto s = getSettings();
+    float* gains[4] { &s.low, &s.mid1, &s.mid2, &s.high };
+    for (int b = 0; b < 4; ++b)
+        if (dynParams[(size_t) b] != nullptr && dynParams[(size_t) b]->load() > 0.5f)
+            *gains[b] *= dynamicAmount[(size_t) b].load (std::memory_order_relaxed);
+    return s;
 }
 
 Equalizer::Settings EqModule::getSettings() const
@@ -324,6 +383,10 @@ void EqModule::prepare (double sr, int maxBlock, int numChannels)
     for (auto& eq : eqs)
         eq.prepare (sr);
     dry.assign ((size_t) (maxBlock * juce::jlimit (1, maxChannels, numChannels)), 0.0f);
+    envAttack = timeCoeff (3.0f, sr);
+    envRelease = timeCoeff (80.0f, sr);
+    for (auto& f : detectFreq)
+        f = -1.0f;
     mono.assign ((size_t) maxBlock, 0.0f);
 }
 
@@ -331,6 +394,9 @@ void EqModule::reset()
 {
     for (auto& eq : eqs)
         eq.reset();
+    for (auto& d : detect)
+        d.reset();
+    env.fill (-120.0f);
 }
 
 void EqModule::pushTap (SignalTap& tap, const float* const* channels, int numChannels, int n)
@@ -354,14 +420,74 @@ void EqModule::process (float* const* channels, int numChannels, int n)
     if (tapIn.active.load())
         pushTap (tapIn, channels, numChannels, n);
 
+    if (isDelta || isCompare)
+        for (int c = 0; c < numChannels; ++c)
+            std::copy (channels[c], channels[c] + n, dry.data() + (size_t) (c * blockSize));
+
+    if (! anyDynamic())
+    {
+        for (int c = 0; c < numChannels; ++c)
+        {
+            eqs[(size_t) c].setSettings (settings);
+            eqs[(size_t) c].process (channels[c], n); // keeps running while comparing, so switching back is seamless
+        }
+    }
+    else
+    {
+        // Dynamic bands: detectors on the mono input, the gains updated every 32 samples.
+        const float freqs[4] { 150.0f, settings.mid1Freq, settings.mid2Freq, 5000.0f };
+        for (int b = 0; b < 4; ++b)
+            if (freqs[b] != detectFreq[b])
+            {
+                detectFreq[b] = freqs[b];
+                const auto type = b == lowBand ? Biquad::Type::lowPass : (b == highBand ? Biquad::Type::highPass : Biquad::Type::bandPass);
+                detect[b].set (type, sampleRate, freqs[b], b == lowBand || b == highBand ? 0.707 : 1.2);
+            }
+        bool dynamic[4];
+        float thr[4];
+        for (int b = 0; b < 4; ++b)
+        {
+            dynamic[b] = dynParams[(size_t) b]->load() > 0.5f;
+            thr[b] = thrParams[(size_t) b]->load();
+        }
+        constexpr int sub = 32;
+        for (int start = 0; start < n; start += sub)
+        {
+            const int len = std::min (sub, n - start);
+            for (int b = 0; b < 4; ++b)
+            {
+                float e = env[(size_t) b];
+                for (int i = start; i < start + len; ++i)
+                {
+                    float m = 0.0f;
+                    for (int c = 0; c < numChannels; ++c)
+                        m += channels[c][i];
+                    const float level = gainToDb (std::abs (detect[b].processSample (m / (float) numChannels)));
+                    e = level + (level > e ? envAttack : envRelease) * (e - level);
+                }
+                env[(size_t) b] = e;
+            }
+            auto live = settings;
+            float* gains[4] { &live.low, &live.mid1, &live.mid2, &live.high };
+            for (int b = 0; b < 4; ++b)
+                if (dynamic[b])
+                {
+                    const float amount = juce::jlimit (0.0f, 1.0f, (env[(size_t) b] - thr[b]) / dynamicRangeDb);
+                    *gains[b] *= amount;
+                    dynamicAmount[(size_t) b].store (amount, std::memory_order_relaxed);
+                }
+            for (int c = 0; c < numChannels; ++c)
+            {
+                eqs[(size_t) c].setSettings (live);
+                eqs[(size_t) c].process (channels[c] + start, len);
+            }
+        }
+    }
+
     for (int c = 0; c < numChannels; ++c)
     {
         float* x = channels[c];
-        float* d = dry.data() + (size_t) (c * blockSize);
-        eqs[(size_t) c].setSettings (settings);
-        if (isDelta || isCompare)
-            std::copy (x, x + n, d);
-        eqs[(size_t) c].process (x, n); // keeps running while comparing, so switching back is seamless
+        const float* d = dry.data() + (size_t) (c * blockSize);
         if (isCompare)
             std::copy (d, d + n, x);
         else if (isDelta)
@@ -391,12 +517,110 @@ namespace
     };
 } // namespace
 
+namespace
+{
+    // Under the curve: per gain band, Static or Dynamic and the threshold of a dynamic band. A dynamic band's
+    // row fills with colour as far as it is acting.
+    class DynamicStrip : public juce::Component, private juce::Timer
+    {
+    public:
+        DynamicStrip (EqModule& m, juce::AudioProcessorValueTreeState& s, juce::Colour c) : module (m), state (s), colour (c)
+        {
+            static const char* names[4] { "LOW", "LOW MID", "HIGH MID", "HIGH" };
+            for (int b = 0; b < 4; ++b)
+            {
+                auto& band = bands[(size_t) b];
+                band.name = names[b];
+                band.toggle.setButtonText ("Dyn");
+                band.toggle.setClickingTogglesState (true);
+                band.toggle.setTooltip (EqModule::help (EqModule::ids::dyn[b]));
+                band.toggle.setColour (juce::TextButton::buttonOnColourId, colour.withAlpha (0.8f));
+                band.toggle.setColour (juce::TextButton::textColourOnId, palette::background);
+                band.toggleAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, EqModule::ids::dyn[b], band.toggle);
+                band.threshold.setSliderStyle (juce::Slider::LinearHorizontal);
+                band.threshold.setTextBoxStyle (juce::Slider::TextBoxRight, false, 50, 20);
+                band.threshold.setColour (juce::Slider::trackColourId, colour.withAlpha (0.6f));
+                band.threshold.setColour (juce::Slider::textBoxTextColourId, palette::text);
+                band.threshold.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+                band.threshold.setTooltip (EqModule::help (EqModule::ids::threshold[b]));
+                band.threshold.setTextValueSuffix ("");
+                band.threshold.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v)) + " dB"; };
+                band.thresholdAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (s, EqModule::ids::threshold[b], band.threshold);
+                addAndMakeVisible (band.toggle);
+                addAndMakeVisible (band.threshold);
+            }
+            startTimerHz (15);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            for (int b = 0; b < 4; ++b)
+            {
+                const auto r = area (b).toFloat();
+                const bool on = state.getRawParameterValue (EqModule::ids::dyn[b])->load() > 0.5f;
+                g.setColour (palette::background);
+                g.fillRoundedRectangle (r, 6.0f);
+                if (on)
+                {
+                    const float amount = module.dynamicAmount[(size_t) b].load();
+                    g.setColour (colour.withAlpha (0.12f + 0.35f * amount));
+                    g.fillRoundedRectangle (r.withWidth (r.getWidth() * std::max (0.04f, amount)), 6.0f);
+                }
+                g.setColour (palette::textDim);
+                g.setFont (DieslLookAndFeel::font (11.0f, true));
+                g.drawText (bands[(size_t) b].name, r.reduced (8.0f, 0.0f).withHeight (16.0f), juce::Justification::centredLeft);
+            }
+        }
+
+        void resized() override
+        {
+            for (int b = 0; b < 4; ++b)
+            {
+                auto r = area (b).reduced (6, 3);
+                r.removeFromTop (14);
+                auto& band = bands[(size_t) b];
+                band.toggle.setBounds (r.removeFromLeft (68).withSizeKeepingCentre (68, 24));
+                r.removeFromLeft (6);
+                band.threshold.setBounds (r);
+            }
+        }
+
+    private:
+        juce::Rectangle<int> area (int b) const
+        {
+            const int w = getWidth() / 4;
+            return getLocalBounds().withX (b * w).withWidth (w - 8);
+        }
+
+        void timerCallback() override
+        {
+            for (int b = 0; b < 4; ++b)
+                bands[(size_t) b].threshold.setEnabled (state.getRawParameterValue (EqModule::ids::dyn[b])->load() > 0.5f);
+            repaint();
+        }
+
+        struct BandControls
+        {
+            juce::String name;
+            juce::TextButton toggle;
+            juce::Slider threshold;
+            std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> toggleAttachment;
+            std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> thresholdAttachment;
+        };
+        EqModule& module;
+        juce::AudioProcessorValueTreeState& state;
+        juce::Colour colour;
+        std::array<BandControls, 4> bands;
+    };
+} // namespace
+
 std::unique_ptr<juce::Component> EqModule::createPage (juce::AudioProcessorValueTreeState& state)
 {
     delta = false;
     compare = false;
     auto page = std::make_unique<EqPage> (state, *this);
-    page->addPicture (std::make_unique<EqCurve> (*this, juce::Colour (info.colour)), 170);
+    page->addPicture (std::make_unique<EqCurve> (*this, juce::Colour (info.colour)), 150);
+    page->addPicture (std::make_unique<DynamicStrip> (*this, state, juce::Colour (info.colour)), 46);
     auto* deltaButton = page->addSwitch ("Delta", "Plays only what the EQ adds or removes. Turn a knob and you hear exactly that part of the sound.");
     deltaButton->setToggleState (false, juce::dontSendNotification);
     deltaButton->onClick = [this, deltaButton] { delta = deltaButton->getToggleState(); };
@@ -431,6 +655,19 @@ std::vector<FactoryBlockPreset> EqModule::getFactoryPresets() const
         { "Vocal air", { { ids::lowCut, 90.0f }, { ids::high, 3.5f }, { ids::highCut, 20000.0f } }, "Vox", "breathy, pop, ballads" },
         { "Backing vocals thin", { { ids::lowCut, 200.0f }, { ids::low, -3.0f }, { ids::mid2, -1.5f }, { ids::mid2Freq, 2500.0f } },
           "Vox", "stacks behind the lead" },
+        // Dynamic: the band only acts while it is too much.
+        { "Dynamic palm-mute boom", { { ids::lowCut, 80.0f }, { ids::low, -6.0f }, { ids::dyn[0], 1.0f }, { ids::threshold[0], -24.0f } },
+          "Guitar", "tight chugs, full chords" },
+        { "Dynamic harsh notes", { { ids::mid2, -5.0f }, { ids::mid2Freq, 3000.0f }, { ids::dyn[2], 1.0f }, { ids::threshold[2], -30.0f } },
+          "Guitar", "tames piercing leads and spikes" },
+        { "Dynamic fizz control", { { ids::high, -6.0f }, { ids::dyn[3], 1.0f }, { ids::threshold[3], -36.0f }, { ids::highCut, 16000.0f } },
+          "Guitar", "fizz down only when it builds" },
+        { "Vocal dynamic de-mud", { { ids::lowCut, 100.0f }, { ids::mid1, -5.0f }, { ids::mid1Freq, 300.0f }, { ids::dyn[1], 1.0f }, { ids::threshold[1], -30.0f } },
+          "Vox", "boxy only on loud low notes" },
+        { "Vocal dynamic de-harsh", { { ids::lowCut, 100.0f }, { ids::mid2, -5.0f }, { ids::mid2Freq, 3500.0f }, { ids::dyn[2], 1.0f }, { ids::threshold[2], -32.0f } },
+          "Vox", "belted notes without the sting" },
+        { "Vocal proximity control", { { ids::lowCut, 80.0f }, { ids::low, -6.0f }, { ids::dyn[0], 1.0f }, { ids::threshold[0], -28.0f } },
+          "Vox", "boom only when you lean in" },
     };
 }
 
