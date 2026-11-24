@@ -17,9 +17,10 @@ namespace voxstack
 
 using namespace diesl;
 
-// VoxStack (issue #12): AmpStack's idea for vocals, built from the same modules. Gate -> Comp -> EQ -> De-esser ->
-// Tune -> Pitch -> Vocoder -> Doubler -> Delay -> Reverb, then output and limiter. Presets first: each one is a
-// whole vocal chain.
+// VoxStack (issue #12): AmpStack's idea for vocals, built from the same modules. Gate -> Tune -> Comp -> EQ ->
+// De-esser -> Pitch -> Vocoder -> Doubler -> Delay -> Reverb, then output and limiter. Tune comes right after the
+// gate: it hears the voice clean and uncoloured, and the compressor, EQ and de-esser after it smooth what the
+// correction leaves. Presets first: each one is a whole vocal chain.
 inline ChainSpec voxStackSpec()
 {
     ChainSpec spec;
@@ -29,12 +30,12 @@ inline ChainSpec voxStackSpec()
     spec.makeModules = [] {
         std::vector<std::unique_ptr<EffectModule>> m;
         m.push_back (std::make_unique<GateModule>());
+        m.push_back (std::make_unique<TuneModule>());
         auto comp = std::make_unique<CompModule>();
         comp->sidechainAvailable = false; // no sidechain bus in the chain
         m.push_back (std::move (comp));
         m.push_back (std::make_unique<EqModule>());
         m.push_back (std::make_unique<DeesserModule>());
-        m.push_back (std::make_unique<TuneModule>());
         m.push_back (std::make_unique<PitchModule>());
         auto vocoder = std::make_unique<VocoderModule>();
         vocoder->sidechainAvailable = false;

@@ -68,7 +68,7 @@ TEST ("voxstack: the chain is the modules in order, every preset plays and they 
 {
     ChainProcessor p (voxstack::voxStackSpec());
     CHECK (p.getNumModules() == 10);
-    const char* order[] { "GATE", "COMP", "EQ", "DE-ESS", "TUNE", "PITCH", "VOCODER", "DOUBLE", "DELAY", "REVERB" };
+    const char* order[] { "GATE", "TUNE", "COMP", "EQ", "DE-ESS", "PITCH", "VOCODER", "DOUBLE", "DELAY", "REVERB" };
     for (int i = 0; i < 10; ++i)
         CHECK (juce::String (p.getModule (i).getInfo().shortName) == order[i]);
     p.prepareToPlay (sr, 256);
@@ -154,7 +154,7 @@ TEST ("voxstack: the editor opens on every block and renders")
         juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
         auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
         CHECK (image.isValid());
-        if (shotDir.isNotEmpty() && (block == 0 || block == 3 || block == p.getNumModules()))
+        if (shotDir.isNotEmpty() && (block == 0 || block == 4 || block == p.getNumModules()))
         {
             const auto name = block == p.getNumModules() ? juce::String ("OUTPUT") : juce::String (p.getModule (block).getInfo().shortName);
             const auto f = juce::File::getCurrentWorkingDirectory().getChildFile (shotDir).getChildFile ("voxstack-" + name + ".png");

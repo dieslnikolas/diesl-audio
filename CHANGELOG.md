@@ -2,6 +2,9 @@
 
 ## 2026-11-24
 
+- VoxStack: TUNE moves right after the gate (Gate, Tune, Comp, EQ, De-esser, ...): the autotune hears the voice clean,
+  and compression, EQ and de-essing come after the correction, as on a studio vocal chain. Presets and projects
+  are unchanged (the order is not stored). Tile names no longer get cut ("VOC...").
 - **Diesl Tune** and VoxStack's TUNE block: pitch correction in the spirit of Graillon. Key, Scale (chromatic, major,
   minor, pentatonics, blues, harmonic minor, dorian), Speed (0 ms = the hard robotic snap, 20-60 ms natural, slow
   keeps vibrato) and Amount. A picture shows the sung pitch and where it is pulled to over the note lanes of the

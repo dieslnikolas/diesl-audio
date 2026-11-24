@@ -22,7 +22,7 @@ public:
     void selectBlock (int index); // modules, then OUTPUT
     int getSelectedBlock() const { return selected; }
 
-    static constexpr int baseWidth = 1120, baseHeight = 700;
+    static constexpr int baseWidth = 1180, baseHeight = 700;
 
 private:
     class Tile;

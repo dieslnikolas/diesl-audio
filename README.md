@@ -66,7 +66,7 @@ A full guitar chain in one native plugin (VST3, LV2, standalone):
 
 ![VoxStack](docs/screenshots/voxstack-DE-ESS.png)
 
-AmpStack's idea for vocals (VST3, LV2, standalone `voxstack`): **Gate -> Compressor -> EQ -> De-esser -> Tune -> Pitch ->
+AmpStack's idea for vocals (VST3, LV2, standalone `voxstack`): **Gate -> Tune -> Compressor -> EQ -> De-esser -> Pitch ->
 Vocoder -> Doubler -> Delay -> Reverb -> Output** (with a safety limiter), all the shared modules, so every page is the one
 of the matching Diesl plugin. Presets first: the bar at the top loads a whole vocal chain - Pop lead, Rock lead,
 Punk shout, Ballad (a real hall), Rap and spoken, Backing vocals wide, Octave double, Telephone, Ambient wash (York

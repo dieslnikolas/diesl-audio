@@ -36,8 +36,9 @@ public:
         g.setColour (colour.withAlpha (isOn ? 1.0f : 0.3f));
         g.fillRoundedRectangle (r.removeFromLeft (4.0f).reduced (0.0f, 10.0f).translated (8.0f, 0.0f), 2.0f);
         g.setColour (isOn ? palette::text : palette::textDim);
-        g.setFont (DieslLookAndFeel::font (13.0f, true));
-        g.drawText (name, getLocalBounds().reduced (20, 0).withTrimmedRight (power != nullptr ? 26 : 0), juce::Justification::centredLeft, true);
+        g.setFont (DieslLookAndFeel::font (12.5f, true));
+        // Squeezed a little rather than cut to "VOC...": every block keeps its whole name.
+        g.drawFittedText (name, getLocalBounds().withTrimmedLeft (18).withTrimmedRight (power != nullptr ? 34 : 8), juce::Justification::centredLeft, 1, 0.7f);
     }
 
     void resized() override
