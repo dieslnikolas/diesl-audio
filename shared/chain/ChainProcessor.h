@@ -52,10 +52,12 @@ public:
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override;
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
+    // The chain presets (factory and your own) as host presets, so a host or a script can pick one by name.
+    // Program 0 is "no preset".
+    int getNumPrograms() override;
+    int getCurrentProgram() override { return currentProgram; }
+    void setCurrentProgram (int index) override;
+    const juce::String getProgramName (int index) override;
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock&) override;
@@ -89,6 +91,9 @@ private:
     std::atomic<float>* inGainParam = nullptr, *outGainParam = nullptr, *limOnParam = nullptr, *limCeilingParam = nullptr;
     int maxBlock = 0;
     double sampleRate = 0.0;
+    std::unique_ptr<BlockPresets> programs; // the chain presets, for the host's program list
+    juce::StringArray programNames;
+    int currentProgram = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChainProcessor)
 };

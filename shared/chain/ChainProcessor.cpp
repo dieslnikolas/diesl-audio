@@ -58,7 +58,26 @@ ChainProcessor::ChainProcessor (ChainSpec s)
     outGainParam = state.getRawParameterValue (ids::outGain);
     limOnParam = state.getRawParameterValue (ids::limOn);
     limCeilingParam = state.getRawParameterValue (ids::limCeiling);
+    programs = std::make_unique<BlockPresets> (state, chainPresetSpec());
+    programNames = programs->getAllNames();
+    programNames.insert (0, "- no preset -");
     startTimerHz (5);
+}
+
+int ChainProcessor::getNumPrograms() { return programNames.size(); }
+
+const juce::String ChainProcessor::getProgramName (int index) { return programNames[index]; }
+
+void ChainProcessor::setCurrentProgram (int index)
+{
+    if (! juce::isPositiveAndBelow (index, programNames.size()))
+        return;
+    currentProgram = index;
+    if (index > 0)
+    {
+        programs->refresh(); // your own presets saved since
+        programs->load (programNames[index]);
+    }
 }
 
 ChainProcessor::~ChainProcessor() { stopTimer(); }

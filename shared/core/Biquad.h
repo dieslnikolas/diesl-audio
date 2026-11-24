@@ -12,7 +12,7 @@ namespace diesl
 class Biquad
 {
 public:
-    enum class Type { lowPass, highPass, lowShelf, highShelf, peak };
+    enum class Type { lowPass, highPass, lowShelf, highShelf, peak, bandPass };
 
     void set (Type type, double sampleRate, double freq, double q, double gainDb = 0.0)
     {
@@ -30,6 +30,10 @@ public:
                 break;
             case Type::highPass:
                 b0 = (1 + cw) / 2; b1 = -(1 + cw); b2 = (1 + cw) / 2;
+                a0 = 1 + alpha; a1 = -2 * cw; a2 = 1 - alpha;
+                break;
+            case Type::bandPass: // constant 0 dB peak gain
+                b0 = alpha; b1 = 0; b2 = -alpha;
                 a0 = 1 + alpha; a1 = -2 * cw; a2 = 1 - alpha;
                 break;
             case Type::peak:

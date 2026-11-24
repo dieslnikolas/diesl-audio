@@ -2,6 +2,18 @@
 
 ## 2026-11-24
 
+- **Diesl Tune** and VoxStack's TUNE block: pitch correction in the spirit of Graillon. Key, Scale (chromatic, major,
+  minor, pentatonics, blues, harmonic minor, dorian), Speed (0 ms = the hard robotic snap, 20-60 ms natural, slow
+  keeps vibrato) and Amount. A picture shows the sung pitch and where it is pulled to over the note lanes of the
+  key. Measured: a note sung 40 cents sharp lands within 0.1 cent; a 5 Hz vibrato of +-30 cents is flattened to 2
+  cents by the hard snap and kept (58 of 60) at Speed 300 ms. About 18 ms of latency, reported to the host.
+- **Diesl Vocoder** and VoxStack's VOCODER block (#35): the voice's bands shape a carrier - Robot (a saw on the note
+  you sing), Chord (a power chord on it), Whisper (noise) or a synth on the sidechain input (the plugin, channels 3/4
+  in Reaper). Bands 12-32, Response, Formant, Octave, Sibilance (keeps the words clear) and Mix.
+- VoxStack: TUNE after the de-esser, VOCODER after Pitch; new presets Hard tune, Robot vocoder, Daft chord vocoder,
+  and five **dry** ones for templates whose sends bring the space (Lead, Whisper, Shout, Backing, Choir dry). Its
+  chain presets are host presets now, so a host or a script can load one by name.
+
 - **VoxStack** (#12): a new plugin, the vocal chain - Gate, Compressor, EQ, De-esser, Pitch, Doubler, Delay, Reverb,
   then Output with a safety limiter - built from the same modules as AmpStack, so every page is the Diesl plugin's.
   Nine chain presets levelled to the same loudness (Pop lead, Rock lead, Punk shout, Ballad, Rap and spoken, Backing

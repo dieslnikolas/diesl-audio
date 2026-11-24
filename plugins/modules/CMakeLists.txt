@@ -15,3 +15,7 @@ diesl_add_module_plugin(DieslPitch NAME "Diesl Pitch" MODULE diesl::PitchModule 
                         CODE Dpit CATEGORIES Fx "Pitch Shift")
 diesl_add_module_plugin(DieslDeesser NAME "Diesl De-esser" MODULE diesl::DeesserModule HEADER modules/deesser/DeesserModule.h
                         CODE Ddes CATEGORIES Fx Dynamics)
+diesl_add_module_plugin(DieslTune NAME "Diesl Tune" MODULE diesl::TuneModule HEADER modules/tune/TuneModule.h
+                        CODE Dtun CATEGORIES Fx "Pitch Shift")
+diesl_add_module_plugin(DieslVocoder NAME "Diesl Vocoder" MODULE diesl::VocoderModule HEADER modules/vocoder/VocoderModule.h
+                        CODE Dvoc CATEGORIES Fx Modulation)

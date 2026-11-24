@@ -5,7 +5,7 @@
 #include "shared/core/Limiter.h"
 #include "shared/core/Biquad.h"
 #include "dsp/NamAmp.h"
-#include "dsp/PitchDetector.h"
+#include "shared/core/PitchDetector.h"
 #include "shared/modules/pitch/PitchShifter.h"
 #include "shared/modules/reverb/SpaceReverb.h"
 #include "shared/modules/delay/DelayDsp.h"

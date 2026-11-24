@@ -4,14 +4,21 @@
 #include <cmath>
 #include <vector>
 
-namespace ampstack
+namespace diesl
 {
 
-// YIN pitch detection (de Cheveigné & Kawahara, 2002) for the tuner. Runs on the UI thread on a copy of
-// the input, so it is allowed to allocate. Covers 40 Hz (drop tunings, bass) to 1.3 kHz.
+// YIN pitch detection (de Cheveigné & Kawahara, 2002) for the tuner, Tune and Vocoder. Covers 40 Hz (drop
+// tunings, bass) to 1.3 kHz. Allocates only up to the largest lag it has seen: call reserve() first to use it
+// on the audio thread.
 class PitchDetector
 {
 public:
+    void reserve (int maxLag)
+    {
+        diff.reserve ((size_t) maxLag + 1);
+        cmnd.reserve ((size_t) maxLag + 1);
+    }
+
     // Returns the fundamental in Hz, or 0 when there is no clear pitch.
     double detect (const float* x, int n, double sampleRate)
     {
@@ -95,4 +102,4 @@ private:
     std::vector<float> diff, cmnd;
 };
 
-} // namespace ampstack
+} // namespace diesl

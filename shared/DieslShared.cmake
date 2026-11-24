@@ -16,7 +16,9 @@ set(DIESL_SHARED_SOURCES
   "${DIESL_SHARED_DIR}/modules/reverb/SpaceReverb.cpp"
   "${DIESL_SHARED_DIR}/modules/pitch/PitchModule.cpp"
   "${DIESL_SHARED_DIR}/modules/pitch/PitchShifter.cpp"
-  "${DIESL_SHARED_DIR}/modules/deesser/DeesserModule.cpp")
+  "${DIESL_SHARED_DIR}/modules/deesser/DeesserModule.cpp"
+  "${DIESL_SHARED_DIR}/modules/tune/TuneModule.cpp"
+  "${DIESL_SHARED_DIR}/modules/vocoder/VocoderModule.cpp")
 
 # A chain of modules as one plugin (VoxStack).
 set(DIESL_CHAIN_SOURCES
@@ -31,6 +33,7 @@ set(DIESL_SHARED_TEST_SOURCES
   "${DIESL_SHARED_DIR}/modules/eq/EqTests.cpp"
   "${DIESL_SHARED_DIR}/modules/TimeModuleTests.cpp"
   "${DIESL_SHARED_DIR}/modules/deesser/DeesserTests.cpp"
+  "${DIESL_SHARED_DIR}/modules/tune/VoiceModuleTests.cpp"
   "${DIESL_SHARED_DIR}/plugin/ModuleTests.cpp"
   "${DIESL_SHARED_DIR}/presets/BlockPresetTests.cpp")
 

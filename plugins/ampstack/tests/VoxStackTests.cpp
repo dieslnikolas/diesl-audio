@@ -67,9 +67,9 @@ float runChain (ChainProcessor& p, const std::vector<float>& in, juce::AudioBuff
 TEST ("voxstack: the chain is the modules in order, every preset plays and they sit at a similar level")
 {
     ChainProcessor p (voxstack::voxStackSpec());
-    CHECK (p.getNumModules() == 8);
-    const char* order[] { "GATE", "COMP", "EQ", "DE-ESS", "PITCH", "DOUBLE", "DELAY", "REVERB" };
-    for (int i = 0; i < 8; ++i)
+    CHECK (p.getNumModules() == 10);
+    const char* order[] { "GATE", "COMP", "EQ", "DE-ESS", "TUNE", "PITCH", "VOCODER", "DOUBLE", "DELAY", "REVERB" };
+    for (int i = 0; i < 10; ++i)
         CHECK (juce::String (p.getModule (i).getInfo().shortName) == order[i]);
     p.prepareToPlay (sr, 256);
 
@@ -112,7 +112,7 @@ TEST ("voxstack: state keeps the space and the selected block; Pitch's latency c
 
     ChainProcessor p (voxstack::voxStackSpec());
     p.prepareToPlay (sr, 256);
-    auto& reverb = dynamic_cast<ReverbModule&> (p.getModule (7));
+    auto& reverb = dynamic_cast<ReverbModule&> (p.getModule (9));
     reverb.loadSpaceReference ("@Spaces/Vox Test Room|vox_room");
     CHECK (reverb.waitForSpace (10000));
     p.selectedBlock = 3;
@@ -122,7 +122,7 @@ TEST ("voxstack: state keeps the space and the selected block; Pitch's latency c
     ChainProcessor q (voxstack::voxStackSpec());
     q.prepareToPlay (sr, 256);
     q.setStateInformation (blob.getData(), (int) blob.getSize());
-    auto& reverb2 = dynamic_cast<ReverbModule&> (q.getModule (7));
+    auto& reverb2 = dynamic_cast<ReverbModule&> (q.getModule (9));
     CHECK (reverb2.waitForSpace (10000));
     CHECK (reverb2.getSpaceReference() == "@Spaces/Vox Test Room|vox_room");
     CHECK (q.selectedBlock == 3);

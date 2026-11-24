@@ -5,7 +5,7 @@
 
 #include "TestFramework.h"
 
-#include "dsp/PitchDetector.h"
+#include "shared/core/PitchDetector.h"
 #include "shared/modules/pitch/PitchShifter.h"
 #include "StretchShifter.h"
 #include "shared/core/Biquad.h"

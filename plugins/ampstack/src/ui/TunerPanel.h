@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../PluginProcessor.h"
-#include "../dsp/PitchDetector.h"
+#include "shared/core/PitchDetector.h"
 #include "shared/ui/Widgets.h"
 
 namespace ampstack

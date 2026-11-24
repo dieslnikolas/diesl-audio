@@ -9,6 +9,8 @@
 #include "shared/modules/gate/GateModule.h"
 #include "shared/modules/pitch/PitchModule.h"
 #include "shared/modules/reverb/ReverbModule.h"
+#include "shared/modules/tune/TuneModule.h"
+#include "shared/modules/vocoder/VocoderModule.h"
 
 namespace voxstack
 {
@@ -16,7 +18,8 @@ namespace voxstack
 using namespace diesl;
 
 // VoxStack (issue #12): AmpStack's idea for vocals, built from the same modules. Gate -> Comp -> EQ -> De-esser ->
-// Pitch -> Doubler -> Delay -> Reverb, then output and limiter. Presets first: each one is a whole vocal chain.
+// Tune -> Pitch -> Vocoder -> Doubler -> Delay -> Reverb, then output and limiter. Presets first: each one is a
+// whole vocal chain.
 inline ChainSpec voxStackSpec()
 {
     ChainSpec spec;
@@ -31,7 +34,11 @@ inline ChainSpec voxStackSpec()
         m.push_back (std::move (comp));
         m.push_back (std::make_unique<EqModule>());
         m.push_back (std::make_unique<DeesserModule>());
+        m.push_back (std::make_unique<TuneModule>());
         m.push_back (std::make_unique<PitchModule>());
+        auto vocoder = std::make_unique<VocoderModule>();
+        vocoder->sidechainAvailable = false;
+        m.push_back (std::move (vocoder));
         m.push_back (std::make_unique<DoublerModule>());
         m.push_back (std::make_unique<DelayModule>());
         m.push_back (std::make_unique<ReverbModule>());
@@ -46,6 +53,8 @@ inline ChainSpec voxStackSpec()
     using B = DoublerModule::ids;
     using L = DelayModule::ids;
     using R = ReverbModule::ids;
+    using U = TuneModule::ids;
+    using V = VocoderModule::ids;
     using T = CompModule::Type;
     const auto type = [] (T t) { return (float) t; };
     // Output: each preset levelled to about the same loudness on a sung test phrase (see the VoxStack tests).
@@ -58,9 +67,10 @@ inline ChainSpec voxStackSpec()
             { C::on, 1 }, { C::type, type (T::levelerPeaks) }, { C::threshold, -26 }, { C::ratio, 2.5f }, { C::attack, 10 }, { C::release, 200 }, { C::makeup, 6 },
             { E::on, 1 }, { E::lowCut, 100 }, { E::mid1, -2.5f }, { E::mid1Freq, 300 }, { E::mid2, 2 }, { E::mid2Freq, 3500 }, { E::high, 2.5f }, { E::highCut, 20000 }, { E::steep, 1 },
             { D::on, 1 }, { D::freq, 6500 }, { D::threshold, -30 }, { D::range, 8 },
+            { U::on, 1 }, { U::scale, 0 }, { U::speed, 40 }, { U::amount, 0.8f },
             { L::on, 1 }, { L::sync, 1 }, { L::division, 0 }, { L::feedback, 0.25f }, { L::mix, 0.12f }, { L::tone, 3000 }, { L::pingPong, 1 },
             { R::on, 1 }, { R::size, 0.4f }, { R::decay, 1.6f }, { R::predelay, 40 }, { R::tone, 8000 }, { R::lowCut, 300 }, { R::highCut, 10000 }, { R::mix, 0.15f } },
-          "Lead", "polished, upfront, modern" },
+          "Lead", "polished, gently tuned, modern" },
         { "Rock lead",
           { { O, -1.9f }, { G::on, 1 }, { G::threshold, -55 }, { G::release, 150 },
             { C::on, 1 }, { C::type, type (T::fet) }, { C::threshold, -24 }, { C::ratio, 4 }, { C::attack, 30 }, { C::release, 70 }, { C::makeup, 7 },
@@ -123,6 +133,65 @@ inline ChainSpec voxStackSpec()
             { L::on, 1 }, { L::sync, 1 }, { L::division, 5 }, { L::feedback, 0.5f }, { L::mix, 0.25f }, { L::tone, 2500 }, { L::pingPong, 1 },
             { R::on, 1 }, { R::mode, 1 }, { R::size, 0.5f }, { R::decay, 10 }, { R::predelay, 30 }, { R::tone, 4500 }, { R::lowCut, 300 }, { R::highCut, 8000 }, { R::mix, 0.35f } },
           "Effect", "a cathedral, long trails", "@Spaces/York Minster|minster1_000_ortf_48k" },
+        { "Hard tune",
+          { { O, 1.8f }, { G::on, 1 }, { G::threshold, -55 },
+            { C::on, 1 }, { C::type, type (T::levelerPeaks) }, { C::threshold, -26 }, { C::ratio, 2.5f }, { C::makeup, 6 },
+            { E::on, 1 }, { E::lowCut, 110 }, { E::mid1, -2.5f }, { E::mid1Freq, 300 }, { E::mid2, 2 }, { E::mid2Freq, 3500 }, { E::high, 3 }, { E::highCut, 20000 }, { E::steep, 1 },
+            { D::on, 1 }, { D::freq, 6500 }, { D::threshold, -30 }, { D::range, 8 },
+            { U::on, 1 }, { U::scale, 0 }, { U::speed, 0 }, { U::amount, 1 },
+            { L::on, 1 }, { L::sync, 1 }, { L::division, 2 }, { L::feedback, 0.2f }, { L::mix, 0.1f }, { L::tone, 3500 }, { L::pingPong, 1 },
+            { R::on, 1 }, { R::size, 0.4f }, { R::decay, 1.4f }, { R::predelay, 30 }, { R::tone, 8000 }, { R::lowCut, 300 }, { R::mix, 0.12f } },
+          "Effect", "the robotic snap, set Key on Tune" },
+        { "Robot vocoder",
+          { { O, 2.3f }, { G::on, 1 }, { G::threshold, -50 },
+            { C::on, 1 }, { C::type, type (T::fet) }, { C::threshold, -24 }, { C::ratio, 4 }, { C::makeup, 6 },
+            { E::on, 1 }, { E::lowCut, 100 }, { E::highCut, 20000 }, { E::steep, 1 },
+            { V::on, 1 }, { V::carrier, 0 }, { V::bands, 1 }, { V::response, 25 }, { V::sibilance, 0.4f },
+            { R::on, 1 }, { R::size, 0.3f }, { R::decay, 0.9f }, { R::predelay, 10 }, { R::tone, 7000 }, { R::lowCut, 250 }, { R::mix, 0.1f } },
+          "Effect", "talk and it buzzes on your note" },
+        { "Daft chord vocoder",
+          { { O, 0.9f }, { G::on, 1 }, { G::threshold, -50 },
+            { C::on, 1 }, { C::type, type (T::fet) }, { C::threshold, -24 }, { C::ratio, 4 }, { C::makeup, 6 },
+            { E::on, 1 }, { E::lowCut, 100 }, { E::highCut, 20000 }, { E::steep, 1 },
+            { V::on, 1 }, { V::carrier, 1 }, { V::bands, 1 }, { V::response, 40 }, { V::sibilance, 0.5f },
+            { B::on, 1 }, { B::mix, 0.4f }, { B::width, 0.8f }, { B::spread, 16 }, { B::humanize, 0.3f },
+            { L::on, 1 }, { L::sync, 1 }, { L::division, 1 }, { L::feedback, 0.3f }, { L::mix, 0.15f }, { L::tone, 3000 }, { L::pingPong, 1 } },
+          "Effect", "power chord robot, 80s, house" },
+        // Dry: for a mix template whose sends bring the space (the Nikous one): no delay and no reverb. Tune is set
+        // up but off; the Key button sets its key.
+        { "Lead dry",
+          { { O, 0.3f }, { G::on, 1 }, { G::threshold, -50 }, { G::release, 150 },
+            { C::on, 1 }, { C::type, type (T::levelerPeaks) }, { C::threshold, -24 }, { C::ratio, 3 }, { C::attack, 8 }, { C::release, 150 }, { C::makeup, 5 },
+            { E::on, 1 }, { E::lowCut, 100 }, { E::mid1, -3.5f }, { E::mid1Freq, 350 }, { E::mid2, 3 }, { E::mid2Freq, 3200 }, { E::high, 3 }, { E::highCut, 20000 }, { E::steep, 1 },
+            { D::on, 1 }, { D::freq, 6500 }, { D::threshold, -30 }, { D::range, 6 },
+            { U::scale, 0 }, { U::speed, 40 }, { U::amount, 0.8f } },
+          "Dry", "lead vocal, space from sends" },
+        { "Whisper dry",
+          { { O, -4.6f }, { G::on, 1 }, { G::threshold, -55 }, { G::release, 250 },
+            { C::on, 1 }, { C::type, type (T::opto) }, { C::threshold, -32 }, { C::ratio, 4 }, { C::attack, 10 }, { C::release, 150 }, { C::makeup, 12 },
+            { E::on, 1 }, { E::lowCut, 120 }, { E::mid1, -2 }, { E::mid1Freq, 300 }, { E::mid2, 3 }, { E::mid2Freq, 2500 }, { E::high, 4 }, { E::highCut, 20000 }, { E::steep, 1 },
+            { D::on, 1 }, { D::freq, 6000 }, { D::threshold, -38 }, { D::range, 12 } },
+          "Dry", "close, loud whisper, no tune" },
+        { "Shout dry",
+          { { O, -2.6f }, { G::on, 1 }, { G::threshold, -48 }, { G::release, 120 },
+            { C::on, 1 }, { C::type, type (T::fet) }, { C::threshold, -24 }, { C::ratio, 6 }, { C::attack, 15 }, { C::release, 60 }, { C::makeup, 8 },
+            { E::on, 1 }, { E::lowCut, 110 }, { E::mid1, -3 }, { E::mid1Freq, 300 }, { E::mid2, 3 }, { E::mid2Freq, 1500 }, { E::high, 1.5f }, { E::highCut, 20000 }, { E::steep, 1 },
+            { D::on, 1 }, { D::freq, 6000 }, { D::threshold, -32 }, { D::range, 8 },
+            { U::scale, 0 }, { U::speed, 40 }, { U::amount, 0.8f } },
+          "Dry", "punk, shouted, space from sends" },
+        { "Backing dry",
+          { { O, 1.7f }, { G::on, 1 }, { G::threshold, -48 }, { G::release, 150 },
+            { C::on, 1 }, { C::type, type (T::fet) }, { C::threshold, -22 }, { C::ratio, 6 }, { C::attack, 3 }, { C::release, 60 }, { C::makeup, 6 },
+            { E::on, 1 }, { E::lowCut, 150 }, { E::mid1, -4 }, { E::mid1Freq, 350 }, { E::mid2, -1 }, { E::mid2Freq, 3000 }, { E::high, 1.5f }, { E::highCut, 20000 }, { E::steep, 1 },
+            { D::on, 1 }, { D::freq, 7000 }, { D::threshold, -32 }, { D::range, 9 },
+            { U::scale, 0 }, { U::speed, 30 }, { U::amount, 0.9f } },
+          "Dry", "backing vocals, space from sends" },
+        { "Choir dry",
+          { { O, -1.4f }, { G::on, 1 }, { G::threshold, -50 }, { G::release, 200 },
+            { C::on, 1 }, { C::type, type (T::opto) }, { C::threshold, -24 }, { C::ratio, 3 }, { C::attack, 10 }, { C::release, 120 }, { C::makeup, 5 },
+            { E::on, 1 }, { E::lowCut, 200 }, { E::mid1, -3 }, { E::mid1Freq, 350 }, { E::mid2, -2 }, { E::mid2Freq, 3000 }, { E::highCut, 14000 }, { E::steep, 1 },
+            { D::on, 1 }, { D::freq, 6500 }, { D::threshold, -30 }, { D::range, 6 } },
+          "Dry", "choir parts, space from sends" },
     };
     // Block on / off values the presets do not name are off: the default of most blocks, but not the EQ's or the
     // Gate's (on by default), so name them. Done above for every preset; De-esser, Pitch, Doubler, Delay, Reverb
