@@ -66,11 +66,11 @@ void BlockPresets::refresh()
     factoryDir.createDirectory();
     userDir.createDirectory();
 
+    // Factory files belong to the plugin: written when missing and rewritten when the shipped preset changed, so an
+    // update reaches them. Your own presets live in User and are never touched.
     for (const auto& preset : spec.factory)
     {
         const auto file = fileIn (factoryDir, preset.name);
-        if (file.existsAsFile())
-            continue;
         juce::XmlElement xml (rootTag);
         xml.setAttribute ("block", spec.folder);
         if (juce::String (preset.file).isNotEmpty())
@@ -86,7 +86,8 @@ void BlockPresets::refresh()
             child->setAttribute ("id", id);
             child->setAttribute ("value", value);
         }
-        xml.writeTo (file);
+        if (const auto text = xml.toString(); file.loadFileAsString() != text)
+            file.replaceWithText (text);
     }
 
     cache.clear();

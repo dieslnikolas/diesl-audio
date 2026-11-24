@@ -54,7 +54,7 @@ struct BlockPresetSpec
 
 // Presets for one block of the chain, as plain XML files next to the chain presets:
 //
-//   Presets/<Block>/Factory  shipped presets; written when missing, never overwritten or deleted
+//   Presets/<Block>/Factory  shipped presets; written when missing or changed by an update, never deleted
 //   Presets/<Block>/User     your own; saving under a factory name is refused
 //
 // AmpStack's block pages and the standalone Diesl plugins read and write the same files, so a preset saved in

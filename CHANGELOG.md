@@ -2,6 +2,9 @@
 
 ## 2026-11-24
 
+- Fix: factory block and chain presets in `Music/AmpStack/Presets/<Block>/Factory` were written once and never updated,
+  so changes to shipped presets did not reach an existing library (VoxStack's Shout dry played without its new
+  saturation). They are rewritten when they differ from the shipped ones now; your own presets (User) stay.
 - **Diesl Saturation** and VoxStack's SATURATE block (after the EQ): Tape (soft, odd harmonics), Tube (warm, even
   harmonics, gritty when pushed) and Console (clean, then it bites); Drive, Tone, Mix and Output, twice oversampled.
   Drive keeps the level of quiet sound, so it changes the character, not the volume.

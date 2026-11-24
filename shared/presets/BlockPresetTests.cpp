@@ -159,3 +159,25 @@ TEST ("block presets: grouped by source (Guitar, Vox), each factory preset has a
     }
     root.deleteRecursively();
 }
+
+TEST ("block presets: an update to a shipped preset reaches its file; your own presets stay")
+{
+    const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("diesl-block-update-test");
+    root.deleteRecursively();
+    ModuleProcessor p (std::make_unique<CompModule>());
+    auto spec = BlockPresetSpec::forModule (p.getModule());
+    {
+        BlockPresets presets (p.getState(), spec, root);
+        CHECK (presets.save ("Mine"));
+    }
+    // An older version wrote the first factory preset with other values.
+    const auto factoryFile = root.getChildFile ("Comp/Factory").getChildFile (juce::String (spec.factory[0].name) + BlockPresets::extension);
+    const auto shipped = factoryFile.loadFileAsString();
+    factoryFile.replaceWithText (shipped.replace ("comp_ratio", "comp_ratio_old"));
+    const auto mine = root.getChildFile ("Comp/User/Mine" + juce::String (BlockPresets::extension)).loadFileAsString();
+
+    BlockPresets again (p.getState(), spec, root);
+    CHECK (factoryFile.loadFileAsString() == shipped);
+    CHECK (root.getChildFile ("Comp/User/Mine" + juce::String (BlockPresets::extension)).loadFileAsString() == mine);
+    root.deleteRecursively();
+}
