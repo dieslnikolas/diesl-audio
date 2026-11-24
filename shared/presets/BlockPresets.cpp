@@ -15,8 +15,16 @@ BlockPresetSpec BlockPresetSpec::forModule (const EffectModule& m)
 {
     const auto& info = m.getInfo();
     const juce::String enableId (info.enableId);
-    return { juce::String (info.pluginName).fromFirstOccurrenceOf ("Diesl ", false, false),
-             enableId.upToFirstOccurrenceOf ("_", true, false), enableId, m.getFactoryPresets() };
+    BlockPresetSpec spec { juce::String (info.pluginName).fromFirstOccurrenceOf ("Diesl ", false, false),
+                           enableId.upToFirstOccurrenceOf ("_", true, false), enableId, m.getFactoryPresets() };
+    spec.paramIds = m.getPresetParameterIds();
+    if (m.usesFile())
+    {
+        auto* module = const_cast<EffectModule*> (&m);
+        spec.currentFile = [module] { return module->getFileReference(); };
+        spec.loadFile = [module] (const juce::String& ref) { module->loadFileReference (ref); };
+    }
+    return spec;
 }
 
 juce::File BlockPresets::defaultRoot() { return libraryFolder().getChildFile ("Presets"); }
@@ -28,7 +36,8 @@ BlockPresets::BlockPresets (juce::AudioProcessorValueTreeState& s, BlockPresetSp
 {
     for (auto* p : state.processor.getParameters())
         if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
-            if (ranged->paramID.startsWith (spec.idPrefix) && ranged->paramID != spec.enableId)
+            if ((spec.paramIds.isEmpty() ? ranged->paramID.startsWith (spec.idPrefix) : spec.paramIds.contains (ranged->paramID))
+                && ranged->paramID != spec.enableId)
                 paramIds.add (ranged->paramID);
     jassert (! paramIds.isEmpty());
     refresh();

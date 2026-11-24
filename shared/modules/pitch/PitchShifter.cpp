@@ -4,7 +4,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace ampstack
+namespace diesl
 {
 
 namespace
@@ -308,4 +308,4 @@ void PitchShifter::process (float* data, int numSamples, float semitones, float 
     }
 }
 
-} // namespace ampstack
+} // namespace diesl

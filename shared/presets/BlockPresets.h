@@ -40,13 +40,15 @@ struct BlockPresetSpec
     juce::String idPrefix; // "eq_"
     juce::String enableId; // "eq_on": not stored; loading a preset switches the block on
     std::vector<FactoryBlockPreset> factory;
+    juce::StringArray paramIds; // when set, these instead of every id with idPrefix
 
     // Blocks that play a file (the Reverb's space): what the block plays now (stored with a saved preset,
     // compared when matching) and how to load a preset's file. Unset: presets carry values only.
     std::function<juce::String()> currentFile;
     std::function<void (const juce::String&)> loadFile;
 
-    // Folder from the plugin name ("Diesl EQ" -> "EQ"), prefix from the on/off id, presets from the module.
+    // Folder from the plugin name ("Diesl EQ" -> "EQ"), prefix from the on/off id, presets from the module;
+    // a module that plays a file gets currentFile / loadFile wired to it.
     static BlockPresetSpec forModule (const EffectModule&);
 };
 

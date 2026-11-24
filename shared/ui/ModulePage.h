@@ -39,6 +39,21 @@ public:
         return b;
     }
 
+    // A menu bound to a choice parameter, in the switch row after the switches.
+    juce::ComboBox* addChoice (const char* paramId, const juce::StringArray& items, const char* tooltip)
+    {
+        auto* box = choices.add (new juce::ComboBox());
+        box->addItemList (items, 1);
+        box->setColour (juce::ComboBox::backgroundColourId, palette::panelRaised);
+        box->setColour (juce::ComboBox::outlineColourId, palette::outline);
+        box->setColour (juce::ComboBox::textColourId, palette::text);
+        box->setColour (juce::ComboBox::arrowColourId, palette::textDim);
+        box->setTooltip (tooltip);
+        choiceAttachments.add (new juce::AudioProcessorValueTreeState::ComboBoxAttachment (state, paramId, *box));
+        addAndMakeVisible (box);
+        return box;
+    }
+
     // A switch that is not a parameter (a listening aid); wire up onClick yourself.
     OnOffButton* addSwitch (const char* label, const char* tooltip)
     {
@@ -56,12 +71,17 @@ public:
             picture->setBounds (r.removeFromTop (height));
             r.removeFromTop (14);
         }
-        if (! switches.isEmpty())
+        if (! switches.isEmpty() || ! choices.isEmpty())
         {
             auto row = r.removeFromTop (36);
             for (auto* b : switches)
             {
                 b->setBounds (row.removeFromLeft (180));
+                row.removeFromLeft (8);
+            }
+            for (auto* c : choices)
+            {
+                c->setBounds (row.removeFromLeft (150));
                 row.removeFromLeft (8);
             }
             r.removeFromTop (16);
@@ -87,6 +107,8 @@ private:
     juce::OwnedArray<OnOffButton> switches;
     juce::OwnedArray<juce::AudioProcessorValueTreeState::ButtonAttachment> attachments;
     juce::OwnedArray<Knob> knobs;
+    juce::OwnedArray<juce::ComboBox> choices;
+    juce::OwnedArray<juce::AudioProcessorValueTreeState::ComboBoxAttachment> choiceAttachments;
 };
 
 } // namespace diesl

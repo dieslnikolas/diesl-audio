@@ -1507,7 +1507,7 @@ TEST ("block presets: AmpStack and the Diesl plugin share them; loading changes 
                 CHECK (presets.load (preset.name) && presets.findMatch (preset.name) == juce::String (preset.name));
             }
         }
-    CHECK (blocksWithPresets == 6); // gate, comp, EQ, doubler, delay, reverb
+    CHECK (blocksWithPresets == 7); // gate, comp, pitch, EQ, doubler, delay, reverb
 
     // Loading a delay preset leaves every other parameter of the chain alone.
     auto delay = diesl::BlockPresets (p.getState(), *blockPresetSpec (Module::delay), root);
@@ -1747,15 +1747,19 @@ TEST ("vst3: the built plugin loads a capture and processes it")
     plugin->releaseResources();
 }
 
-// Gate, compressor and EQ are shared modules. Their parameters inside AmpStack must be exactly the ones the
-// standalone plugins have, so presets, projects and automation mean the same in both.
-TEST ("modules: AmpStack's gate, comp and EQ parameters are the standalone plugins' own")
+// Every effect block is a shared module. Its parameters inside AmpStack must be exactly the ones the
+// standalone plugin has, so presets, projects and automation mean the same in both.
+TEST ("modules: AmpStack's effect blocks have the standalone plugins' own parameters")
 {
     AmpStackProcessor p;
     const std::pair<Module, std::function<std::unique_ptr<EffectModule>()>> modules[] {
         { Module::gate, [] { return std::make_unique<GateModule>(); } },
         { Module::comp, [] { return std::make_unique<CompModule>(); } },
+        { Module::pitch, [] { return std::make_unique<PitchModule>(); } },
         { Module::eq, [] { return std::make_unique<EqModule>(); } },
+        { Module::doubler, [] { return std::make_unique<DoublerModule>(); } },
+        { Module::delay, [] { return std::make_unique<DelayModule>(); } },
+        { Module::reverb, [] { return std::make_unique<ReverbModule>(); } },
     };
     for (auto& [m, make] : modules)
     {
@@ -1789,9 +1793,9 @@ TEST ("modules: AmpStack's gate, comp and EQ parameters are the standalone plugi
 }
 
 // The standalone module plugins as built: a host finds them, they load and process.
-TEST ("vst3: the built Diesl Gate / Comp / EQ load and process")
+TEST ("vst3: the built Diesl plugins load and process")
 {
-    for (auto name : { "Diesl Gate", "Diesl Comp", "Diesl EQ" })
+    for (auto name : { "Diesl Gate", "Diesl Comp", "Diesl EQ", "Diesl Doubler", "Diesl Delay", "Diesl Reverb", "Diesl Pitch" })
     {
         const auto bundle = juce::File (DIESL_MODULES_BUILD_DIR).getChildFile (juce::String (name).removeCharacters (" ") + "_artefacts")
                                 .getChildFile (DIESL_BUILD_CONFIG).getChildFile ("VST3").getChildFile (juce::String (name) + ".vst3");

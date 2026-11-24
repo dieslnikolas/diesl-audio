@@ -102,35 +102,7 @@ void Library::writeList (const juce::String& k, const juce::StringArray& list)
 
 juce::File Library::resolve (const juce::String& reference, bool strict)
 {
-    if (! isReference (reference))
-        return reference.isEmpty() ? juce::File() : juce::File (reference);
-
-    const auto folder = reference.substring (1).upToFirstOccurrenceOf ("|", false, false);
-    const auto keyword = reference.fromFirstOccurrenceOf ("|", false, false).trim().toLowerCase();
-    const auto dir = dataDirectory().getChildFile (folder);
-    const auto pattern = folder.startsWith ("Cabs") || folder.startsWith ("Spaces") ? extensionsFor (Kind::cab) : extensionsFor (Kind::amp);
-
-    juce::Array<juce::File> all, matches;
-    for (const auto& entry : juce::RangedDirectoryIterator (dir, true, pattern, juce::File::findFiles))
-    {
-        all.add (entry.getFile());
-        if (keyword.isEmpty() || entry.getFile().getFileNameWithoutExtension().toLowerCase().contains (keyword))
-            matches.add (entry.getFile());
-    }
-    if (matches.isEmpty() && ! strict)
-        matches = all;
-    if (matches.isEmpty())
-        return {};
-
-    std::sort (matches.begin(), matches.end(), [] (const juce::File& a, const juce::File& b) {
-        auto score = [] (const juce::File& f) {
-            const auto n = f.getFileName().toLowerCase();
-            return (n.contains ("full") ? 0 : 1) + (n.contains ("lite") ? 2 : 0);
-        };
-        const int sa = score (a), sb = score (b);
-        return sa != sb ? sa < sb : a.getFullPathName().compareNatural (b.getFullPathName()) < 0;
-    });
-    return matches.getFirst();
+    return diesl::resolveLibraryReference (reference, strict);
 }
 
 int Library::packOrder (const juce::String& name)

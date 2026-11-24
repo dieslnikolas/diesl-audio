@@ -2,6 +2,10 @@
 #include "shared/modules/comp/CompModule.h"
 #include "shared/modules/eq/EqModule.h"
 #include "shared/modules/gate/GateModule.h"
+#include "shared/modules/delay/DelayModule.h"
+#include "shared/modules/doubler/DoublerModule.h"
+#include "shared/modules/pitch/PitchModule.h"
+#include "shared/modules/reverb/ReverbModule.h"
 #include "shared/tests/ModuleTestHelpers.h"
 
 using namespace diesl;
@@ -15,7 +19,11 @@ std::vector<std::function<std::unique_ptr<EffectModule>()>> allModules()
 {
     return { [] { return std::make_unique<GateModule>(); },
              [] { return std::make_unique<CompModule>(); },
-             [] { return std::make_unique<EqModule>(); } };
+             [] { return std::make_unique<EqModule>(); },
+             [] { return std::make_unique<DoublerModule>(); },
+             [] { return std::make_unique<DelayModule>(); },
+             [] { return std::make_unique<ReverbModule>(); },
+             [] { return std::make_unique<PitchModule>(); } };
 }
 } // namespace
 

@@ -79,10 +79,15 @@ AmpStackProcessor::AmpStackProcessor()
       presets (*this),
       p (std::make_unique<Params> (apvts))
 {
-    for (auto* m : { (EffectModule*) &gate, (EffectModule*) &comp, (EffectModule*) &eq })
+    for (auto* m : { (EffectModule*) &gate, (EffectModule*) &comp, (EffectModule*) &pitch, (EffectModule*) &eq, (EffectModule*) &doubler,
+                     (EffectModule*) &delay, (EffectModule*) &reverb })
         m->attach (apvts);
+    // The header has the Low latency button; the space's status shows on the pages and the header.
+    pitch.ownLowLatencySwitch = false;
+    reverb.onSpaceChanged = [this] { fileStatusChanged.sendChangeMessage(); };
     presets.ensureFactoryPresets();
     lowLatency = library->getSetting ("low_latency", false);
+    pitch.fast = lowLatency.load();
     // Program 0 is "no preset", so a fresh instance does not look as if the first preset were loaded.
     programNames = presets.getPresetNames();
     programNames.insert (0, noPresetName);
@@ -149,17 +154,15 @@ void AmpStackProcessor::prepareDsp()
     // Everything up to the doubler runs in mono.
     gate.prepare (sampleRate, maxBlock, 1);
     comp.prepare (sampleRate, maxBlock, 1);
-    shifter.prepare (sampleRate, maxBlock);
-    shifter.setFast (lowLatency.load());
+    pitch.prepare (sampleRate, maxBlock, 1);
     eq.prepare (sampleRate, maxBlock, 1);
-    doubler.prepare (sampleRate);
+    // From the doubler on, stereo.
+    doubler.prepare (sampleRate, maxBlock, 2);
     cab.prepare ({ sampleRate, (juce::uint32) maxBlock, 1 });
     cabVoicing.prepare (sampleRate);
     voicingRunning = false;
-    delay.prepare (sampleRate);
-    reverb.prepare (sampleRate);
-    space.prepare (sampleRate, maxBlock);
-    lastReverbMode = -1;
+    delay.prepare (sampleRate, maxBlock, 2);
+    reverb.prepare (sampleRate, maxBlock, 2);
     limiter.prepare (sampleRate);
 
     for (auto* buf : { &rightBuf, &fadeBuf })
@@ -184,6 +187,7 @@ void AmpStackProcessor::setLowLatency (bool on)
     if (lowLatency.exchange (on) == on)
         return;
     library->setSetting ("low_latency", on);
+    pitch.fast = on; // the fast shifter (#28), from the next block
     // Captures are built with or without their resampler: load them again.
     for (int slot = 0; slot < (int) slots.size(); ++slot)
         if (const auto st = getNamStatus (slot); st.file != juce::File() && st.state != LoadState::failed)
@@ -210,8 +214,8 @@ juce::StringArray AmpStackProcessor::describeLatency() const
             lines.add (juce::String (names[slot]) + ": trained at " + trained + ", runs at the host rate (tone shifts a little)");
     }
     if (on (p->pitchOn))
-        lines.add ("Pitch: " + ms (shifter.latencySamples())
-                   + (shifter.isFast() ? juce::String (" (pick attacks; a held note floats up to one period of it above, about 2-15 ms)")
+        lines.add ("Pitch: " + ms (pitch.getLatencySamples())
+                   + (pitch.fast.load() ? juce::String (" (pick attacks; a held note floats up to one period of it above, about 2-15 ms)")
                                        : juce::String (" (pick attacks; a held note floats between about 4 and 30 ms, which keeps the shifted "
                                                        "sound clean; Low latency mode makes it about 3 ms)")));
     lines.add ("Host buffer: " + juce::String (maxBlock) + " samples, " + ms (maxBlock) + " (set in the host's audio settings)");
@@ -228,7 +232,7 @@ int AmpStackProcessor::computeLatency() const
             latency += model->getLatency();
     }
     if (on (p->pitchOn))
-        latency += shifter.latencySamples();
+        latency += pitch.getLatencySamples();
     return latency;
 }
 
@@ -295,10 +299,10 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
 
     if (on (p->pitchOn))
     {
-        shifter.setFast (lowLatency.load()); // Low latency mode: the fast shifter (#28); starts over when it changes
+        pitch.fast = lowLatency.load(); // Low latency mode: the fast shifter (#28); starts over when it changes
         if (enabled (Module::pitch, true))
-            shifter.reset();
-        shifter.process (x, n, val (p->shiftSemitones), val (p->shiftMix), true, val (p->shiftGlide), val (p->pitchTone));
+            pitch.reset();
+        pitch.process (mono, 1, n);
     }
     else
         wasOn[(size_t) Module::pitch] = false;
@@ -359,9 +363,10 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
     {
         if (enabled (Module::doubler, true))
             doubler.reset();
-        // The doubler reads the mono signal from left while writing left; keep a copy.
-        std::copy (x, x + n, rightBuf.data());
-        doubler.process (rightBuf.data(), left, right, n, val (p->dblMix), val (p->dblWidth), val (p->dblSpread), val (p->dblHumanize));
+        // The doubler takes the mono sound from both sides (it sums them): give it the same on each.
+        std::copy (x, x + n, right);
+        float* pair[] { left, right };
+        doubler.process (pair, 2, n);
     }
     else
     {
@@ -377,47 +382,22 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
         if (numOut < 2)
             std::copy (left, left + n, right);
 
+        float* pair[] { left, right };
         if (dlyOn)
         {
             if (enabled (Module::delay, true))
                 delay.reset();
-            const int division = juce::jlimit (0, (int) std::size (delayDivisions) - 1, (int) val (p->dlyDivision));
-            const float timeMs = on (p->dlySync) ? (float) (60000.0 / bpm) * delayDivisions[division] : val (p->dlyTime);
-            delay.process (left, right, n, timeMs, val (p->dlyFeedback), val (p->dlyMix), val (p->dlyTone), on (p->dlyPingPong));
+            delay.setTempo (bpm);
+            delay.process (pair, 2, n);
         }
         else
             wasOn[(size_t) Module::delay] = false;
 
         if (revOn)
         {
-            const int mode = val (p->revMode) > 0.5f ? 1 : 0;
-            if (enabled (Module::reverb, true) || mode != lastReverbMode)
-            {
+            if (enabled (Module::reverb, true))
                 reverb.reset();
-                space.reset();
-            }
-            lastReverbMode = mode;
-            if (mode == 0)
-            {
-                reverb.setCuts (val (p->revLowCut), val (p->revHighCut));
-                reverb.process (left, right, n, val (p->revSize), val (p->revDecay), val (p->revPredelay), val (p->revTone), val (p->revMix));
-            }
-            else if (spaceLoaded.load())
-            {
-                // Size, Decay and Tone are baked into the IR off this thread; pre-delay, cuts and mix work here.
-                space.setCuts (val (p->revLowCut), val (p->revHighCut));
-                space.process (left, right, n, val (p->revPredelay), val (p->revMix));
-            }
-            else
-            {
-                // No space yet: the dry part only, so the level does not jump when one arrives.
-                const float dry = 1.0f - 0.5f * val (p->revMix);
-                for (int i = 0; i < n; ++i)
-                {
-                    left[i] *= dry;
-                    right[i] *= dry;
-                }
-            }
+            reverb.process (pair, 2, n);
         }
         else
             wasOn[(size_t) Module::reverb] = false;
@@ -520,7 +500,11 @@ EffectModule* AmpStackProcessor::getEffectModule (Module m)
     {
         case Module::gate: return &gate;
         case Module::comp: return &comp;
+        case Module::pitch: return &pitch;
         case Module::eq: return &eq;
+        case Module::doubler: return &doubler;
+        case Module::delay: return &delay;
+        case Module::reverb: return &reverb;
         default: return nullptr;
     }
 }
@@ -543,7 +527,7 @@ size_t AmpStackProcessor::getMemoryEstimate() const
     const double rate = sampleRate > 0.0 ? sampleRate : 48000.0;
     bytes += (size_t) (rate * StereoDelay::maxSeconds * 2 * sizeof (float)); // delay lines
     bytes += (size_t) (rate * 0.4 * 12 * sizeof (float));                    // reverb lines, pre-delay
-    if (spaceLoaded.load())
+    if (reverb.isSpaceLoaded())
         bytes += (size_t) (getSpaceShape().seconds * rate * 2 * 4 * sizeof (float)); // space IR, partitioned
     bytes += (size_t) (rate * 0.08 * 2 * sizeof (float));                    // doubler
     bytes += (size_t) (tunerRingSize + 2 * 8192) * sizeof (float);           // tuner and EQ taps
@@ -968,130 +952,17 @@ void AmpStackProcessor::clearImpulse()
 
 AmpStackProcessor::FileStatus AmpStackProcessor::getSpaceStatus() const
 {
-    const juce::ScopedLock sl (statusLock);
-    return spaceStatus;
+    const auto st = reverb.getSpaceStatus();
+    const LoadState states[] { LoadState::empty, LoadState::loading, LoadState::ready, LoadState::failed };
+    return { st.file, states[(int) st.state], st.message };
 }
 
-SpaceReverb::Shaped AmpStackProcessor::getSpaceShape() const
-{
-    const juce::ScopedLock sl (spaceLock);
-    SpaceReverb::Shaped s;
-    s.envelopeDb = spaceShape.envelopeDb;
-    s.seconds = spaceShape.seconds;
-    s.naturalRt60 = spaceShape.naturalRt60;
-    s.rt60 = spaceShape.rt60;
-    return s;
-}
-
-AmpStackProcessor::SpaceSettings AmpStackProcessor::currentSpaceSettings() const
-{
-    return { val (p->revSize), val (p->revDecay), val (p->revTone), sampleRate > 0.0 ? sampleRate : 48000.0 };
-}
-
-void AmpStackProcessor::loadSpace (const juce::File& file)
-{
-    const int generation = ++spaceGeneration;
-    {
-        const juce::ScopedLock sl (refLock);
-        spaceRef = spaceReference (file);
-    }
-    {
-        const juce::ScopedLock sl (statusLock);
-        spaceStatus = { file, file.existsAsFile() ? LoadState::loading : LoadState::failed, file.existsAsFile() ? "" : "File not found" };
-    }
-    fileStatusChanged.sendChangeMessage();
-    if (! file.existsAsFile())
-        return;
-
-    ++spaceJobs;
-    loader.addJob ([this, file, generation] {
-        juce::String error;
-        auto ir = SpaceReverb::read (file, error);
-        if (generation == spaceGeneration.load())
-        {
-            if (ir == nullptr)
-            {
-                {
-                    const juce::ScopedLock sl (statusLock);
-                    spaceStatus = { file, LoadState::failed, error };
-                }
-                fileStatusChanged.sendChangeMessage();
-            }
-            else
-            {
-                {
-                    const juce::ScopedLock sl (spaceLock);
-                    spaceIr = std::move (ir);
-                }
-                shapeSpace (generation);
-                {
-                    const juce::ScopedLock sl (statusLock);
-                    spaceStatus = { file, LoadState::ready, {} };
-                }
-                fileStatusChanged.sendChangeMessage();
-            }
-        }
-        --spaceJobs;
-    });
-}
-
-// Loader thread: fits the space to the host rate and the knobs and hands it to the convolution.
-void AmpStackProcessor::shapeSpace (int generation)
-{
-    std::shared_ptr<const SpaceIr> ir;
-    {
-        const juce::ScopedLock sl (spaceLock);
-        ir = spaceIr;
-    }
-    if (ir == nullptr || generation != spaceGeneration.load())
-        return;
-    const auto settings = currentSpaceSettings();
-    auto shaped = SpaceReverb::shape (*ir, settings.rate, settings.size, settings.decay, settings.tone);
-    space.load (std::move (shaped.buffer), settings.rate);
-    spaceSwapAt = juce::Time::getMillisecondCounter();
-    {
-        const juce::ScopedLock sl (spaceLock);
-        spaceShape = std::move (shaped);
-        shapedFor = settings;
-    }
-    spaceLoaded = true;
-}
-
-void AmpStackProcessor::clearSpace()
-{
-    ++spaceGeneration;
-    {
-        const juce::ScopedLock sl (spaceLock);
-        spaceIr.reset();
-        spaceShape = {};
-        shapedFor = {};
-    }
-    {
-        const juce::ScopedLock sl (refLock);
-        spaceRef = {};
-    }
-    {
-        const juce::ScopedLock sl (statusLock);
-        spaceStatus = {};
-    }
-    spaceLoaded = false;
-    fileStatusChanged.sendChangeMessage();
-}
-
-bool AmpStackProcessor::waitForSpace (int timeoutMs)
-{
-    const auto deadline = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
-    while (spaceJobs.load() > 0 || getSpaceStatus().state == LoadState::loading)
-    {
-        if (juce::Time::getMillisecondCounter() > deadline)
-            return false;
-        juce::Thread::sleep (5);
-    }
-    // The convolution prepares the IR on its own thread; give it time before the next block picks it up.
-    while (juce::Time::getMillisecondCounter() - spaceSwapAt.load() < 400)
-        juce::Thread::sleep (5);
-    return getSpaceStatus().state == LoadState::ready;
-}
+SpaceReverb::Shaped AmpStackProcessor::getSpaceShape() const { return reverb.getSpaceShape(); }
+void AmpStackProcessor::loadSpace (const juce::File& file) { reverb.loadSpace (file); }
+void AmpStackProcessor::clearSpace() { reverb.clearSpace(); }
+bool AmpStackProcessor::waitForSpace (int timeoutMs) { return reverb.waitForSpace (timeoutMs); }
+void AmpStackProcessor::loadSpaceReference (const juce::String& ref) { reverb.loadSpaceReference (ref); }
+juce::String AmpStackProcessor::getSpaceReference() const { return reverb.getSpaceReference(); }
 
 // --- State ------------------------------------------------------------------------------------
 
@@ -1110,7 +981,7 @@ std::unique_ptr<juce::XmlElement> AmpStackProcessor::createStateXml (bool includ
         xml->setAttribute ("model", fileOrRef (getModelStatus().file, modelRef));
         xml->setAttribute ("pedal", fileOrRef (getPedalStatus().file, pedalRef));
         xml->setAttribute ("impulse", fileOrRef (getImpulseStatus().file, impulseRef));
-        xml->setAttribute ("space", fileOrRef (getSpaceStatus().file, spaceRef));
+        xml->setAttribute ("space", reverb.getSpaceReference());
     }
     return xml;
 }
@@ -1294,37 +1165,6 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
     markPresetClean();
 }
 
-void AmpStackProcessor::loadSpaceReference (const juce::String& ref)
-{
-    const auto file = Library::resolve (ref);
-    if (file == juce::File())
-    {
-        clearSpace();
-        {
-            const juce::ScopedLock sl (statusLock);
-            spaceStatus = { {}, LoadState::failed, "Not in your library yet: " + ref.substring (1).upToFirstOccurrenceOf ("|", false, false)
-                                                       + ". Menu > Sound kit shows where to get it." };
-        }
-        fileStatusChanged.sendChangeMessage();
-    }
-    else if (file != getSpaceStatus().file || getSpaceStatus().state == LoadState::failed)
-        loadSpace (file);
-    // The reference stays as the preset wrote it, so it survives saving even before the download.
-    const juce::ScopedLock sl (refLock);
-    spaceRef = Library::isReference (ref) ? ref : juce::String();
-}
-
-juce::String AmpStackProcessor::getSpaceReference() const
-{
-    const auto file = getSpaceStatus().file;
-    const juce::ScopedLock sl (refLock);
-    if (spaceRef.isNotEmpty() && (file == juce::File() || Library::resolve (spaceRef) == file))
-        return spaceRef;
-    if (const auto ref = spaceReference (file); ref.isNotEmpty())
-        return ref;
-    return file == juce::File() ? juce::String() : file.getFullPathName();
-}
-
 void AmpStackProcessor::setCurrentProgram (int index)
 {
     if (index > 0 && index < programNames.size())
@@ -1417,24 +1257,6 @@ std::vector<float> AmpStackProcessor::snapshotValues() const
 void AmpStackProcessor::timerCallback()
 {
     finishCrossfade (slots[ampSlot], false);
-
-    // Size, Decay or Tone moved in Real space mode (or the host rate changed): shape the space again.
-    if (spaceLoaded.load() && val (p->revMode) > 0.5f && spaceJobs.load() == 0)
-    {
-        bool changed;
-        {
-            const juce::ScopedLock sl (spaceLock);
-            changed = ! (shapedFor == currentSpaceSettings());
-        }
-        if (changed)
-        {
-            ++spaceJobs;
-            loader.addJob ([this, generation = spaceGeneration.load()] {
-                shapeSpace (generation);
-                --spaceJobs;
-            });
-        }
-    }
 
     // Latency changes (pitch shift on/off, a resampled model) are reported from the message thread.
     if (sampleRate > 0.0)

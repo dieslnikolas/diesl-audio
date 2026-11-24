@@ -9,7 +9,13 @@ set(DIESL_SHARED_SOURCES
   "${DIESL_SHARED_DIR}/presets/BlockPresetBar.cpp"
   "${DIESL_SHARED_DIR}/modules/gate/GateModule.cpp"
   "${DIESL_SHARED_DIR}/modules/comp/CompModule.cpp"
-  "${DIESL_SHARED_DIR}/modules/eq/EqModule.cpp")
+  "${DIESL_SHARED_DIR}/modules/eq/EqModule.cpp"
+  "${DIESL_SHARED_DIR}/modules/doubler/DoublerModule.cpp"
+  "${DIESL_SHARED_DIR}/modules/delay/DelayModule.cpp"
+  "${DIESL_SHARED_DIR}/modules/reverb/ReverbModule.cpp"
+  "${DIESL_SHARED_DIR}/modules/reverb/SpaceReverb.cpp"
+  "${DIESL_SHARED_DIR}/modules/pitch/PitchModule.cpp"
+  "${DIESL_SHARED_DIR}/modules/pitch/PitchShifter.cpp")
 
 set(DIESL_SHARED_PLUGIN_SOURCES "${DIESL_SHARED_DIR}/plugin/ModuleProcessor.cpp")
 
@@ -17,6 +23,7 @@ set(DIESL_SHARED_TEST_SOURCES
   "${DIESL_SHARED_DIR}/modules/gate/GateTests.cpp"
   "${DIESL_SHARED_DIR}/modules/comp/CompTests.cpp"
   "${DIESL_SHARED_DIR}/modules/eq/EqTests.cpp"
+  "${DIESL_SHARED_DIR}/modules/TimeModuleTests.cpp"
   "${DIESL_SHARED_DIR}/plugin/ModuleTests.cpp"
   "${DIESL_SHARED_DIR}/presets/BlockPresetTests.cpp")
 

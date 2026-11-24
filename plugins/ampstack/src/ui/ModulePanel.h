@@ -33,13 +33,10 @@ public:
     void resized() override;
 
 private:
-    class ReverbPicture;
-    class DoublerPicture;
     class FileSlot;
     class AmpInfo;
     class CabPicture;
     class StepLabel;
-    class SpacePicker;
 
     void rebuild();
     void timerCallback() override;
@@ -68,9 +65,6 @@ private:
     void updateStepLabel();
     // The page of a block that is a shared module (gate, comp, EQ): graphs and knobs come from the module.
     std::unique_ptr<juce::Component> modulePage;
-    std::unique_ptr<ReverbPicture> reverbPicture;
-    std::unique_ptr<SpacePicker> spacePicker;
-    std::unique_ptr<DoublerPicture> doublerPicture;
     juce::OwnedArray<juce::TextButton> modeButtons;
     std::unique_ptr<OnOffButton> normaliseButton;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> normaliseAttachment;

@@ -5,3 +5,11 @@ diesl_add_module_plugin(DieslComp NAME "Diesl Comp" MODULE diesl::CompModule HEA
                         CODE Dcmp CATEGORIES Fx Dynamics)
 diesl_add_module_plugin(DieslEQ NAME "Diesl EQ" MODULE diesl::EqModule HEADER modules/eq/EqModule.h
                         CODE Deqz CATEGORIES Fx EQ)
+diesl_add_module_plugin(DieslDoubler NAME "Diesl Doubler" MODULE diesl::DoublerModule HEADER modules/doubler/DoublerModule.h
+                        CODE Ddbl CATEGORIES Fx Spatial)
+diesl_add_module_plugin(DieslDelay NAME "Diesl Delay" MODULE diesl::DelayModule HEADER modules/delay/DelayModule.h
+                        CODE Ddly CATEGORIES Fx Delay)
+diesl_add_module_plugin(DieslReverb NAME "Diesl Reverb" MODULE diesl::ReverbModule HEADER modules/reverb/ReverbModule.h
+                        CODE Drev CATEGORIES Fx Reverb)
+diesl_add_module_plugin(DieslPitch NAME "Diesl Pitch" MODULE diesl::PitchModule HEADER modules/pitch/PitchModule.h
+                        CODE Dpit CATEGORIES Fx "Pitch Shift")

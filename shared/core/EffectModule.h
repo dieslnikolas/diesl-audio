@@ -53,6 +53,26 @@ public:
     // Shipped presets of this block (see BlockPresets); the same in AmpStack and the standalone plugin.
     virtual std::vector<FactoryBlockPreset> getFactoryPresets() const { return {}; }
 
+    // Parameter ids for the block presets, when they are not simply every id with the on/off switch's prefix
+    // (Pitch: pitch_ and shift_). Empty: by prefix.
+    virtual juce::StringArray getPresetParameterIds() const { return {}; }
+
+    // Blocks that play a file (the Reverb's space): the file as presets store it (a library reference or a
+    // path, empty for none), and loading one. Block presets and the plugin's state carry it.
+    virtual bool usesFile() const { return false; }
+    virtual juce::String getFileReference() const { return {}; }
+    virtual void loadFileReference (const juce::String&) {}
+
+    // Host tempo in BPM (the Delay's sync), set before each process().
+    virtual void setTempo (double) {}
+    // Delay the module adds and reports to the host (Pitch), in samples at the prepared rate.
+    virtual int getLatencySamples() const { return 0; }
+    // How long it keeps sounding after the input stops (delay, reverb), for the host.
+    virtual double getTailSeconds() const { return 0.0; }
+    // Settings that are not parameters (Pitch's low latency in the Diesl plugin), stored with the plugin's state.
+    virtual void saveExtraState (juce::XmlElement&) const {}
+    virtual void loadExtraState (const juce::XmlElement&) {}
+
     // Parameters added after states were already saved whose default would change how an old state sounds:
     // the value a state without them gets instead of the default (id, plain value).
     virtual std::vector<std::pair<const char*, float>> getLegacyValues() const { return {}; }

@@ -5,8 +5,6 @@ set(AMPSTACK_SOURCES
   src/PresetManager.cpp
   src/Library.cpp
   src/dsp/NamAmp.cpp
-  src/dsp/PitchShifter.cpp
-  src/dsp/SpaceReverb.cpp
   src/ui/ChainStrip.cpp
   src/ui/ModulePanel.cpp
   src/ui/LibraryPanel.cpp
@@ -76,7 +74,8 @@ if(DIESL_BUILD_TESTS)
     DIESL_BUILD_CONFIG="$<CONFIG>")
   target_compile_options(AmpStackTests PRIVATE ${DIESL_ARCH_FLAGS} ${DIESL_MSVC_FLAGS})
   target_sources(AmpStackTests PRIVATE $<TARGET_OBJECTS:nam_core>)
-  add_dependencies(AmpStackTests AmpStack_VST3 DieslGate_VST3 DieslComp_VST3 DieslEQ_VST3)
+  add_dependencies(AmpStackTests AmpStack_VST3 DieslGate_VST3 DieslComp_VST3 DieslEQ_VST3
+    DieslDoubler_VST3 DieslDelay_VST3 DieslReverb_VST3 DieslPitch_VST3)
   target_link_libraries(AmpStackTests
     PRIVATE ${AMPSTACK_JUCE_MODULES} nam_headers signalsmith_headers juce::juce_recommended_config_flags)
 endif()

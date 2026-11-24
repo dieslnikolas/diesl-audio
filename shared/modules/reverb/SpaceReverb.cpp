@@ -1,6 +1,6 @@
 #include "SpaceReverb.h"
 
-namespace ampstack
+namespace diesl
 {
 
 namespace
@@ -275,4 +275,4 @@ void SpaceReverb::process (float* left, float* right, int n, float predelayMs, f
     }
 }
 
-} // namespace ampstack
+} // namespace diesl

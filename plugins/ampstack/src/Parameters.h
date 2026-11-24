@@ -7,6 +7,10 @@
 #include "dsp/Shared.h"
 #include "shared/presets/BlockPresets.h"
 #include "shared/modules/comp/CompModule.h"
+#include "shared/modules/delay/DelayModule.h"
+#include "shared/modules/doubler/DoublerModule.h"
+#include "shared/modules/pitch/PitchModule.h"
+#include "shared/modules/reverb/ReverbModule.h"
 #include "shared/modules/eq/EqModule.h"
 #include "shared/modules/gate/GateModule.h"
 
@@ -20,7 +24,7 @@ namespace ids
     inline constexpr auto limCeiling = "lim_ceiling";
     inline constexpr auto outGain = "out_gain";
 
-    // Gate, compressor and EQ are shared modules (shared/modules); their ids live there.
+    // Gate, compressor, pitch, EQ, doubler, delay and reverb are shared modules (shared/modules); their ids live there.
     inline constexpr auto gateOn = GateModule::ids::on;
     inline constexpr auto gateThreshold = GateModule::ids::threshold;
     inline constexpr auto gateRelease = GateModule::ids::release;
@@ -33,15 +37,15 @@ namespace ids
     inline constexpr auto compRelease = CompModule::ids::release;
     inline constexpr auto compMakeup = CompModule::ids::makeup;
 
-    inline constexpr auto pitchOn = "pitch_on";
+    inline constexpr auto pitchOn = PitchModule::ids::on;
     inline constexpr auto pitchMode = "pitch_mode";
     inline constexpr auto octDown = "oct_down";
     inline constexpr auto octUp = "oct_up";
     inline constexpr auto octDry = "oct_dry";
-    inline constexpr auto shiftSemitones = "shift_semitones";
-    inline constexpr auto shiftMix = "shift_mix";
+    inline constexpr auto shiftSemitones = PitchModule::ids::semitones;
+    inline constexpr auto shiftMix = PitchModule::ids::mix;
     inline constexpr auto shiftSteps = "shift_steps";
-    inline constexpr auto shiftGlide = "shift_glide";
+    inline constexpr auto shiftGlide = PitchModule::ids::glide;
 
     inline constexpr auto pedalOn = "pedal_on";
     inline constexpr auto pedalInput = "pedal_input";
@@ -71,32 +75,32 @@ namespace ids
     inline constexpr auto eqHigh = EqModule::ids::high;
     inline constexpr auto eqHighCut = EqModule::ids::highCut;
 
-    inline constexpr auto dblOn = "dbl_on";
-    inline constexpr auto dblMix = "dbl_mix";
-    inline constexpr auto dblWidth = "dbl_width";
-    inline constexpr auto dblSpread = "dbl_spread";
-    inline constexpr auto dblHumanize = "dbl_humanize";
+    inline constexpr auto dblOn = DoublerModule::ids::on;
+    inline constexpr auto dblMix = DoublerModule::ids::mix;
+    inline constexpr auto dblWidth = DoublerModule::ids::width;
+    inline constexpr auto dblSpread = DoublerModule::ids::spread;
+    inline constexpr auto dblHumanize = DoublerModule::ids::humanize;
 
-    inline constexpr auto dlyOn = "dly_on";
-    inline constexpr auto dlyTime = "dly_time";
-    inline constexpr auto dlySync = "dly_sync";
-    inline constexpr auto dlyDivision = "dly_division";
-    inline constexpr auto dlyFeedback = "dly_feedback";
-    inline constexpr auto dlyMix = "dly_mix";
-    inline constexpr auto dlyTone = "dly_tone";
-    inline constexpr auto dlyPingPong = "dly_pingpong";
+    inline constexpr auto dlyOn = DelayModule::ids::on;
+    inline constexpr auto dlyTime = DelayModule::ids::time;
+    inline constexpr auto dlySync = DelayModule::ids::sync;
+    inline constexpr auto dlyDivision = DelayModule::ids::division;
+    inline constexpr auto dlyFeedback = DelayModule::ids::feedback;
+    inline constexpr auto dlyMix = DelayModule::ids::mix;
+    inline constexpr auto dlyTone = DelayModule::ids::tone;
+    inline constexpr auto dlyPingPong = DelayModule::ids::pingPong;
 
-    inline constexpr auto revOn = "rev_on";
-    inline constexpr auto revSize = "rev_size";
-    inline constexpr auto revDecay = "rev_decay";
-    inline constexpr auto revPredelay = "rev_predelay";
-    inline constexpr auto revTone = "rev_tone";
-    inline constexpr auto revMix = "rev_mix";
-    inline constexpr auto revLowCut = "rev_lowcut";
-    inline constexpr auto revHighCut = "rev_highcut";
+    inline constexpr auto revOn = ReverbModule::ids::on;
+    inline constexpr auto revSize = ReverbModule::ids::size;
+    inline constexpr auto revDecay = ReverbModule::ids::decay;
+    inline constexpr auto revPredelay = ReverbModule::ids::predelay;
+    inline constexpr auto revTone = ReverbModule::ids::tone;
+    inline constexpr auto revMix = ReverbModule::ids::mix;
+    inline constexpr auto revLowCut = ReverbModule::ids::lowCut;
+    inline constexpr auto revHighCut = ReverbModule::ids::highCut;
     // 0 = algorithmic, 1 = real space (convolution with an OpenAIR IR from the Spaces folder).
-    inline constexpr auto revMode = "rev_mode";
-    inline constexpr auto pitchTone = "pitch_tone";
+    inline constexpr auto revMode = ReverbModule::ids::mode;
+    inline constexpr auto pitchTone = PitchModule::ids::tone;
 
     inline constexpr auto bassOn = "bass_on";
     inline constexpr auto bassMode = "bass_mode";
@@ -116,10 +120,6 @@ inline constexpr int numModules = 10;
 // Most captures a pack can step through with the amp's Gain.
 inline constexpr int maxPackSteps = 32;
 
-// Tempo-synced delay divisions, in quarter notes.
-// New entries go at the end: presets store the index.
-inline constexpr float delayDivisions[] = { 1.0f, 0.75f, 0.5f, 1.0f / 3.0f, 0.25f, 1.5f };
-inline const juce::StringArray delayDivisionNames { "1/4", "1/8 dotted", "1/8", "1/8 triplet", "1/16", "1/4 dotted" };
 
 struct BlockInfo
 {

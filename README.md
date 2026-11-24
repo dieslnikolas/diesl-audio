@@ -6,7 +6,7 @@ Everything here builds and runs natively on Linux, no Wine or yabridge.
 | Path | What |
 |---|---|
 | `plugins/ampstack/` | **AmpStack** - guitar rig plugin (NAM amp, IR cab, gate, comp, EQ, pitch, doubler) |
-| `plugins/modules/` | **Diesl Gate**, **Diesl Comp**, **Diesl EQ** - AmpStack's blocks as plugins of their own |
+| `plugins/modules/` | **Diesl Gate**, **Comp**, **EQ**, **Pitch**, **Doubler**, **Delay**, **Reverb** - AmpStack's blocks as plugins of their own |
 | `shared/` | Code shared by all plugins: effect modules, DSP helpers, look and feel, widgets |
 | `reaper/scripts/` | Reaper scripts (none yet) |
 | `plugins/ampstack/presets/` | Genre presets (copies of what the generator installs) |
@@ -49,7 +49,7 @@ A full guitar chain in one native plugin (VST3, LV2, standalone):
   The preset name shows `*` when the current settings differ from the saved preset.
 - **Block presets**: Gate, Comp, EQ, Doubler, Delay and Reverb have their own presets in the page header
   ("Scoop", "Country squash", "Slapback", "Plate", ...). Loading one changes only that block. They are files in
-  `Presets/<Block>/Factory` and `Presets/<Block>/User`, shared with the Diesl Gate / Comp / EQ plugins.
+  `Presets/<Block>/Factory` and `Presets/<Block>/User`, shared with the Diesl plugins.
 - **Tuner**: TUNER button or the T key; mutes the output while open (switchable), accurate to under half a cent.
 - **Genre presets** with captures from `~/Music/Amp Models`, including L/R pairs for real double tracking
   (record twice, pan one take left and one right). Regenerate with `scripts/make-genre-presets.py`.
@@ -57,9 +57,13 @@ A full guitar chain in one native plugin (VST3, LV2, standalone):
 
 ### Modules and the Diesl plugins
 
-Gate, compressor and EQ are **modules** (`shared/modules/<name>/`): parameters, DSP and page in one place.
+Every effect block (gate, compressor, pitch, EQ, doubler, delay, reverb) is a **module** (`shared/modules/<name>/`):
+parameters, DSP and page in one place.
 The same module is a block in AmpStack's chain and, wrapped by `ModuleProcessor`, a plugin of its own:
-**Diesl Gate**, **Diesl Comp** and **Diesl EQ** (VST3, LV2, standalone; stereo-linked, mono works too).
+**Diesl Gate**, **Diesl Comp**, **Diesl EQ**, **Diesl Pitch**, **Diesl Doubler**, **Diesl Delay** and **Diesl Reverb**
+(VST3, LV2, standalone; stereo, mono works too), each with the block's presets (Guitar and Vox). Diesl Delay syncs to
+the host tempo, Diesl Pitch reports its latency and has its own Low latency switch, Diesl Reverb plays the same real
+spaces from `Music/AmpStack/Spaces` (its "Get spaces" button links the four OpenAIR downloads).
 Parameter ids are the same in both, so an AmpStack preset's EQ settings mean the same in Diesl EQ.
 
 ```

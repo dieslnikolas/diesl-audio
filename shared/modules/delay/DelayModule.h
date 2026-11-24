@@ -1,0 +1,58 @@
+#pragma once
+
+#include "DelayDsp.h"
+#include "shared/core/EffectModule.h"
+
+#include <vector>
+
+namespace diesl
+{
+
+// Stereo echo with darker repeats and a little tape wobble; free time or synced to the host tempo, ping-pong.
+// A mono channel runs through a stereo pair and is folded back.
+class DelayModule : public EffectModule
+{
+public:
+    struct ids
+    {
+        static constexpr auto on = "dly_on";
+        static constexpr auto time = "dly_time";
+        static constexpr auto sync = "dly_sync";
+        static constexpr auto division = "dly_division";
+        static constexpr auto feedback = "dly_feedback";
+        static constexpr auto mix = "dly_mix";
+        static constexpr auto tone = "dly_tone";
+        static constexpr auto pingPong = "dly_pingpong";
+    };
+    static const ModuleInfo info;
+
+    // Tempo-synced divisions, in quarter notes. New entries go at the end: presets store the index.
+    static constexpr float divisions[] = { 1.0f, 0.75f, 0.5f, 1.0f / 3.0f, 0.25f, 1.5f };
+    static const juce::StringArray& divisionNames();
+
+    const ModuleInfo& getInfo() const override { return info; }
+    void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout&) const override;
+    juce::String getHelp (const juce::String& paramId) const override { return help (paramId); }
+    static juce::String help (const juce::String& paramId);
+
+    void attach (juce::AudioProcessorValueTreeState&) override;
+    void prepare (double sampleRate, int maxBlock, int numChannels) override;
+    void reset() override { delay.reset(); }
+    void process (float* const* channels, int numChannels, int numSamples) override;
+    std::unique_ptr<juce::Component> createPage (juce::AudioProcessorValueTreeState&) override;
+    std::vector<FactoryBlockPreset> getFactoryPresets() const override;
+    void setTempo (double bpm) override { if (bpm > 20.0) tempo = bpm; }
+    double getTailSeconds() const override { return 5.0; }
+
+    // The echo spacing the knobs give right now, in milliseconds.
+    float currentTimeMs() const;
+
+private:
+    StereoDelay delay;
+    std::vector<float> scratch;
+    double tempo = 120.0;
+    std::atomic<float>* time = nullptr, *sync = nullptr, *division = nullptr, *feedback = nullptr, *mix = nullptr,
+                      *tone = nullptr, *pingPong = nullptr;
+};
+
+} // namespace diesl

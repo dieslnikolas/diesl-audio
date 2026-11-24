@@ -86,7 +86,7 @@ juce::String ChainStrip::subtitleFor (Module m) const
             return st.file == juce::File() ? juce::String ("No capture") : st.file.getFileNameWithoutExtension();
         }
         case Module::delay:
-            return value (ids::dlySync) > 0.5f ? delayDivisionNames[(int) value (ids::dlyDivision)] : text (ids::dlyTime);
+            return value (ids::dlySync) > 0.5f ? DelayModule::divisionNames()[(int) value (ids::dlyDivision)] : text (ids::dlyTime);
         case Module::reverb: return "Mix " + text (ids::revMix);
         case Module::eq: return "Low cut " + text (ids::eqLowCut);
         case Module::doubler: return "Mix " + text (ids::dblMix);

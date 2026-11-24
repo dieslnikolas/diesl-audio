@@ -5,9 +5,9 @@
 
 #include <memory>
 
-#include "TimeEffects.h"
+#include "shared/modules/reverb/ReverbDsp.h"
 
-namespace ampstack
+namespace diesl
 {
 
 // A measured space as read from its file: stereo (a mono file plays on both sides), starting at the direct
@@ -70,4 +70,4 @@ private:
     float lastLowCut = -1.0f, lastHighCut = -1.0f;
 };
 
-} // namespace ampstack
+} // namespace diesl

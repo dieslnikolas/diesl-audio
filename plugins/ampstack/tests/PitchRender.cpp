@@ -6,7 +6,7 @@
 #include "TestFramework.h"
 
 #include "dsp/PitchDetector.h"
-#include "dsp/PitchShifter.h"
+#include "shared/modules/pitch/PitchShifter.h"
 #include "StretchShifter.h"
 #include "shared/core/Biquad.h"
 
@@ -17,6 +17,7 @@
 #include <juce_dsp/juce_dsp.h>
 
 using namespace ampstack;
+using namespace diesl;
 using namespace test;
 using diesl::Biquad;
 

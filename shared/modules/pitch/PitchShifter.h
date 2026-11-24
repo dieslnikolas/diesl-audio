@@ -5,7 +5,7 @@
 
 #include "shared/core/Biquad.h"
 
-namespace ampstack
+namespace diesl
 {
 
 // The Pitch block: -12..+12 semitones, with Dry / Wet, Tone (a low-pass on the shifted sound) and Glide.
@@ -103,4 +103,4 @@ private:
     double heldMin = 0.0, heldMax = 0.0;
 };
 
-} // namespace ampstack
+} // namespace diesl

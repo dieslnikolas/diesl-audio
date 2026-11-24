@@ -1,20 +1,22 @@
 #include "TestFramework.h"
 
 #include "dsp/CabVoicing.h"
-#include "dsp/Doubler.h"
+#include "shared/modules/doubler/DoublerDsp.h"
 #include "dsp/Dynamics.h"
 #include "shared/core/Biquad.h"
 #include "dsp/NamAmp.h"
 #include "dsp/PitchDetector.h"
-#include "dsp/PitchShifter.h"
-#include "dsp/SpaceReverb.h"
-#include "dsp/TimeEffects.h"
+#include "shared/modules/pitch/PitchShifter.h"
+#include "shared/modules/reverb/SpaceReverb.h"
+#include "shared/modules/delay/DelayDsp.h"
+#include "shared/modules/reverb/ReverbDsp.h"
 
 #include <chrono>
 
 #include <juce_core/juce_core.h>
 
 using namespace ampstack;
+using namespace diesl;
 using namespace test;
 
 namespace

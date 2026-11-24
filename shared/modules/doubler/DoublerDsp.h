@@ -5,11 +5,11 @@
 #include <cstdint>
 #include <vector>
 
-#include "Dynamics.h"
+#include "shared/core/DspMath.h"
 #include "shared/core/Biquad.h"
 #include "shared/modules/comp/CompDsp.h"
 
-namespace ampstack
+namespace diesl
 {
 
 // Turns the mono guitar into a double-tracked stereo pair. Each side gets its own short,
@@ -116,4 +116,4 @@ private:
     Voice voices[2];
 };
 
-} // namespace ampstack
+} // namespace diesl

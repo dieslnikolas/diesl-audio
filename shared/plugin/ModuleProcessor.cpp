@@ -56,11 +56,16 @@ void ModuleProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     module->prepare (sampleRate, maxBlock, std::max (1, getTotalNumOutputChannels()));
     module->reset();
     wasOn = module->isOn();
+    setLatencySamples (module->getLatencySamples());
 }
 
 void ModuleProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
+    if (auto* head = getPlayHead())
+        if (auto pos = head->getPosition())
+            if (auto bpm = pos->getBpm(); bpm.hasValue())
+                module->setTempo (*bpm);
     const int numIn = getTotalNumInputChannels(), numOut = getTotalNumOutputChannels();
     // A mono input feeds both outputs.
     for (int c = numIn; c < numOut; ++c)
@@ -101,7 +106,10 @@ void ModuleProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start,
 void ModuleProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     if (auto xml = state.copyState().createXml())
+    {
+        module->saveExtraState (*xml);
         copyXmlToBinary (*xml, destData);
+    }
 }
 
 void ModuleProcessor::setStateInformation (const void* data, int sizeInBytes)
@@ -125,6 +133,8 @@ void ModuleProcessor::setStateInformation (const void* data, int sizeInBytes)
                     tree.appendChild (child, nullptr);
                 }
         state.replaceState (tree);
+        module->loadExtraState (*xml);
+        setLatencySamples (module->getLatencySamples());
     }
 }
 
@@ -220,6 +230,9 @@ void ModuleEditor::resized()
 
 void ModuleEditor::timerCallback()
 {
+    // A setting that changes the latency (Pitch's Low latency switch): tell the host.
+    if (const int latency = processor.getModule().getLatencySamples(); latency != processor.getLatencySamples())
+        processor.setLatencySamples (latency);
     inMeter.setLevel (processor.inputPeak.exchange (0.0f));
     outMeter.setLevel (processor.outputPeak.exchange (0.0f));
 }
