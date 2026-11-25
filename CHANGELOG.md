@@ -2,6 +2,20 @@
 
 ## 2026-11-25
 
+- **One look for the block strips**: AmpStack and VoxStack draw their blocks with the same component (`BlockStrip`):
+  tall tiles with the name, a live summary under it (Opto 3.0:1 -24 dB, 1/8 dotted, Ceiling -1.0 dB...) and the
+  power button in the corner, in labelled groups (VoxStack: VOICE, EFFECTS, SPACE, OUT). Every Diesl plugin wears the
+  same brand mark as AmpStack and VoxStack (the three bars, the first in the plugin's colour).
+- **Diesl Limiter** (new plugin, the Limiter module): Safety mode as before, plus **Master** mode with a 2 ms
+  lookahead (smooth, nothing over the ceiling, latency reported) and an **Input** knob for the loudness. Presets
+  Master -1 dB and Master loud. Made for the master of the Nikous Mix template (the Finish script sets Input).
+- **Return switch** on Diesl Reverb, Delay and Doubler: only the effect, no dry sound, for FX return tracks and ADT
+  tracks. AmpStack and VoxStack leave it out.
+- **Reverb picture**: the ducked tail is drawn (with the undocked one dashed and a bar for "singing"), and the band
+  under it is now the reverb's EQ curve (Low cut, High cut and Tone), so you see where it rings.
+- **Acoustic sim in AmpStack**: guitar body IRs (Dreadnought, Parlor) written into the library on start, played by
+  the Cab with the amp off; presets Acoustic - Sim Dreadnought, Sim Parlor and Sim 12-string, level-matched to the
+  others.
 - **Low latency in every Diesl plugin that has latency**: Diesl Tune, Diesl Pitch and Diesl Saturation have the bolt
   in their header (saved with the project, the host is told at once): Tune about 3 ms instead of 18, Pitch 3.3 instead
   of 10.6, Saturation without oversampling and so without latency. Pitch's own switch on its page is gone. In

@@ -52,22 +52,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds().reduced (20, 0);
-        auto logo = r.removeFromLeft (190);
-        auto mark = logo.removeFromLeft (26).withSizeKeepingCentre (22, 22).toFloat();
-        const juce::Colour bars[] { juce::Colour (processor.getSpec().colour), palette::accent, juce::Colour (0xffff6fae) };
-        for (int i = 0; i < 3; ++i)
-        {
-            g.setColour (bars[i]);
-            g.fillRoundedRectangle (mark.removeFromTop (6.0f).withTrimmedRight ((float) (i % 2) * 6.0f), 2.0f);
-            mark.removeFromTop (2.0f);
-        }
-        logo.removeFromLeft (8);
-        g.setColour (palette::text);
-        g.setFont (DieslLookAndFeel::font (21.0f, true));
-        g.drawText (processor.getSpec().name.toUpperCase(), logo.removeFromTop (logo.getHeight() / 2 + 6), juce::Justification::bottomLeft);
-        g.setColour (palette::textDim);
-        g.setFont (DieslLookAndFeel::font (11.5f));
-        g.drawText ("DIESL AUDIO", logo, juce::Justification::topLeft);
+        paintBrand (g, r.removeFromLeft (190), processor.getSpec().name, juce::Colour (processor.getSpec().colour));
 
         g.setFont (DieslLookAndFeel::font (12.0f, true));
         auto usage = cpuArea.reduced (0, 6);
@@ -321,61 +306,6 @@ private:
     friend class ChainEditor;
 };
 
-// --- Tile ------------------------------------------------------------------------------------------
-
-// One block in the row: its colour, name and on/off; click to open its page.
-class ChainEditor::Tile : public juce::Component, public juce::SettableTooltipClient
-{
-public:
-    Tile (ChainEditor& e, int i, const juce::String& n, juce::Colour c, const juce::String& enableId, const juce::String& help)
-        : editor (e), index (i), name (n), colour (c)
-    {
-        setTooltip (help);
-        if (enableId.isNotEmpty())
-        {
-            power = std::make_unique<PowerButton> (e.processor.getState(), enableId, c);
-            addAndMakeVisible (*power);
-            onParam = e.processor.getState().getRawParameterValue (enableId);
-        }
-    }
-
-    void paint (juce::Graphics& g) override
-    {
-        const bool isOn = onParam == nullptr || onParam->load() > 0.5f;
-        const bool isSelected = editor.getSelectedBlock() == index;
-        auto r = getLocalBounds().toFloat().reduced (2.0f);
-        g.setColour (isSelected ? palette::panelRaised.brighter (0.08f) : palette::panelRaised);
-        g.fillRoundedRectangle (r, 8.0f);
-        if (isSelected)
-        {
-            g.setColour (colour);
-            g.drawRoundedRectangle (r, 8.0f, 2.0f);
-        }
-        g.setColour (colour.withAlpha (isOn ? 1.0f : 0.3f));
-        g.fillRoundedRectangle (r.removeFromLeft (4.0f).reduced (0.0f, 10.0f).translated (8.0f, 0.0f), 2.0f);
-        g.setColour (isOn ? palette::text : palette::textDim);
-        g.setFont (DieslLookAndFeel::font (12.5f, true));
-        // Squeezed a little rather than cut to "VOC...": every block keeps its whole name.
-        g.drawFittedText (name, getLocalBounds().withTrimmedLeft (18).withTrimmedRight (power != nullptr ? 34 : 8), juce::Justification::centredLeft, 1, 0.7f);
-    }
-
-    void resized() override
-    {
-        if (power != nullptr)
-            power->setBounds (getLocalBounds().removeFromRight (34).withSizeKeepingCentre (26, 26));
-    }
-
-    void mouseUp (const juce::MouseEvent&) override { editor.selectBlock (index); }
-
-private:
-    ChainEditor& editor;
-    int index;
-    juce::String name;
-    juce::Colour colour;
-    std::unique_ptr<PowerButton> power;
-    std::atomic<float>* onParam = nullptr;
-};
-
 // --- Tuner ---------------------------------------------------------------------------------------
 
 class ChainEditor::TunerOverlay : public juce::Component
@@ -432,12 +362,20 @@ ChainEditor::ChainEditor (ChainProcessor& p) : juce::AudioProcessorEditor (p), p
     setLookAndFeel (&lookAndFeel);
     header = std::make_unique<Header> (*this, p);
     addAndMakeVisible (*header);
+    std::vector<BlockStrip::Block> blocks;
     for (int i = 0; i < p.getNumModules(); ++i)
     {
-        const auto& info = p.getModule (i).getInfo();
-        tiles.add (new Tile (*this, i, info.shortName, juce::Colour (info.colour), info.enableId, info.description));
-        addAndMakeVisible (tiles.getLast());
+        auto& m = p.getModule (i);
+        const auto& info = m.getInfo();
+        blocks.push_back ({ info.shortName, juce::Colour (info.colour), info.enableId, [&m, &p] { return m.getSummary (p.getState()); },
+                            juce::String (info.name) + ": " + info.description });
     }
+    std::vector<BlockStrip::Group> groups;
+    for (const auto& [label, count] : p.getSpec().groups)
+        groups.push_back ({ label, count });
+    strip = std::make_unique<BlockStrip> (p.getState(), std::move (blocks), std::move (groups));
+    strip->onSelect = [this] (int i) { selectBlock (i); };
+    addAndMakeVisible (*strip);
     setWantsKeyboardFocus (true);
     setResizable (true, true);
     setResizeLimits (960, 600, baseWidth * 2, baseHeight * 2);
@@ -472,8 +410,8 @@ void ChainEditor::selectBlock (int index)
     addAndMakeVisible (*page);
     if (tuner != nullptr)
         tuner->toFront (false);
-    for (auto* t : tiles)
-        t->repaint();
+    if (strip != nullptr)
+        strip->setSelected (selected);
     resized();
     repaint();
 }
@@ -561,10 +499,7 @@ void ChainEditor::resized()
 {
     auto r = getLocalBounds();
     header->setBounds (r.removeFromTop (68));
-    auto strip = r.removeFromTop (58).reduced (16, 6);
-    const int w = strip.getWidth() / std::max (1, tiles.size());
-    for (auto* t : tiles)
-        t->setBounds (strip.removeFromLeft (w));
+    strip->setBounds (r.removeFromTop (100));
 
     panelArea = r.reduced (16, 0).withTrimmedBottom (16);
     if (tuner != nullptr)
@@ -583,9 +518,7 @@ void ChainEditor::resized()
 
 void ChainEditor::timerCallback()
 {
-    // The tiles follow on / off from presets and automation.
-    for (auto* t : tiles)
-        t->repaint();
+    // The block strip follows on / off from presets and automation by itself.
 }
 
 } // namespace diesl

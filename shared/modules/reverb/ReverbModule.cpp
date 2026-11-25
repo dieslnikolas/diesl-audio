@@ -27,6 +27,8 @@ void ReverbModule::addParameters (juce::AudioProcessorValueTreeState::ParameterL
     for (auto id : { ids::on, ids::size, ids::decay, ids::predelay, ids::tone, ids::lowCut, ids::highCut, ids::mix, ids::mode, ids::duck,
                      ids::duckRelease })
         addParameter (layout, id);
+    if (returnAvailable)
+        addParameter (layout, ids::wetOnly);
 }
 
 void ReverbModule::addParameter (juce::AudioProcessorValueTreeState::ParameterLayout& layout, const juce::String& id)
@@ -57,6 +59,8 @@ void ReverbModule::addParameter (juce::AudioProcessorValueTreeState::ParameterLa
                   [] (float v, int) { return v < 0.05f ? juce::String ("Off") : "-" + juce::String (v, 1) + " dB"; });
     else if (id == ids::duckRelease)
         addFloat (layout, ids::duckRelease, "Reverb Duck Release", skewed (50.0f, 2000.0f, 400.0f), 400.0f, formatMs);
+    else if (id == ids::wetOnly)
+        addBool (layout, ids::wetOnly, "Reverb Return", false);
     else
         jassertfalse;
 }
@@ -74,6 +78,7 @@ juce::String ReverbModule::help (const juce::String& id)
         { ids::duck, "Ducking: while you sing, the reverb tail is turned down by this much, and it blooms in the gaps. "
                      "Keeps a big space without washing out the words. 6-10 dB is typical on a vocal." },
         { ids::duckRelease, "How fast the tail comes back after a phrase. Short pumps with the words, long swells in slowly." },
+        { ids::wetOnly, "Return: only the reverb, no dry sound. For an FX return track that the other tracks send to." },
         { ids::mode, "Algorithmic: a smooth synthetic room you can shape freely. Real space: a measured room, hall or "
                      "cathedral from the OpenAIR library (download them in the Sound kit)." },
     };
@@ -94,6 +99,7 @@ void ReverbModule::attach (juce::AudioProcessorValueTreeState& s)
     mode = param (s, ids::mode);
     duck = param (s, ids::duck);
     duckRelease = param (s, ids::duckRelease);
+    wetOnly = s.getRawParameterValue (ids::wetOnly);
 }
 
 void ReverbModule::prepare (double sr, int maxBlock, int)
@@ -102,6 +108,8 @@ void ReverbModule::prepare (double sr, int maxBlock, int)
     reverb.prepare (sr);
     space.prepare (sr, maxBlock);
     scratch.assign ((size_t) maxBlock, 0.0f);
+    dryL.assign ((size_t) maxBlock, 0.0f);
+    dryR.assign ((size_t) maxBlock, 0.0f);
     duckGains.assign ((size_t) maxBlock, 1.0f);
     ducker.prepare (sr);
     lastMode = -1;
@@ -120,6 +128,14 @@ void ReverbModule::process (float* const* channels, int numChannels, int n)
     float* right = numChannels > 1 ? channels[1] : scratch.data();
     if (numChannels < 2)
         std::copy (left, left + n, right);
+
+    // Return: keep the input and take the dry part off afterwards (every path mixes it in as 1 - mix / 2).
+    const bool returnOnly = wetOnly != nullptr && wetOnly->load() > 0.5f;
+    if (returnOnly)
+    {
+        std::copy (left, left + n, dryL.data());
+        std::copy (right, right + n, dryR.data());
+    }
 
     const int m = val (mode) > 0.5f ? 1 : 0;
     if (m != lastMode)
@@ -153,6 +169,16 @@ void ReverbModule::process (float* const* channels, int numChannels, int n)
         {
             left[i] *= dry;
             right[i] *= dry;
+        }
+    }
+
+    if (returnOnly)
+    {
+        const float dry = 1.0f - 0.5f * val (mix);
+        for (int i = 0; i < n; ++i)
+        {
+            left[i] -= dry * dryL[(size_t) i];
+            right[i] -= dry * dryR[(size_t) i];
         }
     }
 
@@ -357,7 +383,9 @@ public:
     {
         setTooltip ("One pluck through the reverb: white = your note, then the pre-delay gap, the first reflections "
                     "(more and later in a bigger room) and the tail fading out over the Decay time. "
-                    "The bar below is the part of the sound the reverb keeps (between Low cut and High cut).");
+                    "With Duck up, the tail stays down while you sing (the bright bar at the bottom) and blooms after it; "
+                    "the dashed line is the tail without ducking. "
+                    "The curve below is the reverb's EQ: which frequencies ring (Low cut, High cut and Tone), over 20 Hz - 20 kHz.");
         startTimerHz (15);
     }
 
@@ -375,7 +403,7 @@ public:
         g.setColour (palette::background);
         g.fillRoundedRectangle (r, 8.0f);
         auto area = r.reduced (12.0f, 10.0f);
-        auto bandArea = area.removeFromBottom (22.0f);
+        auto bandArea = area.removeFromBottom (46.0f);
         area.removeFromBottom (8.0f);
 
         const float span = real ? std::max (0.6f, pre + (hasSpace ? space.seconds : 2.0f)) : std::max (0.6f, pre + decay * 1.15f);
@@ -395,10 +423,30 @@ public:
         const auto tail = colour.interpolatedWith (juce::Colours::white, juce::jlimit (0.0f, 0.6f, (std::min (tone, highCut) - 2000.0f) / 20000.0f));
         const float level = juce::Decibels::gainToDecibels (std::max (mix, 0.01f));
 
+        // Ducking: the tail stays down by Duck while the voice sings (a phrase, drawn as a bar along the bottom),
+        // then comes back over the release. duckAt (t) is how many dB the tail is down at t.
+        const float duckDb = v (ReverbModule::ids::duck), duckRelease = v (ReverbModule::ids::duckRelease) * 0.001f;
+        const bool ducking = duckDb > 0.05f;
+        const float phrase = span * 0.3f;
+        auto duckAt = [=] (float t) {
+            if (! ducking)
+                return 0.0f;
+            return t <= phrase ? duckDb : duckDb * std::exp (-4.6f * (t - phrase) / std::max (0.02f, duckRelease));
+        };
+
         if (real)
-            paintSpace (g, space, area, xFor, yFor, pre, level, tail, isOn);
+            paintSpace (g, space, area, xFor, yFor, pre, level, tail, isOn, duckAt);
         else
-            paintTail (g, area, xFor, yFor, span, pre, size, decay, level, tail, isOn);
+            paintTail (g, area, xFor, yFor, span, pre, size, decay, level, tail, isOn, duckAt);
+
+        if (ducking)
+        {
+            g.setColour (palette::text.withAlpha (0.55f));
+            g.fillRoundedRectangle (juce::Rectangle<float> (xFor (0.0f), area.getBottom() - 4.0f, xFor (phrase) - xFor (0.0f), 3.0f), 1.5f);
+            g.setFont (DieslLookAndFeel::font (10.5f, true));
+            g.drawText ("SINGING: TAIL -" + juce::String (duckDb, 1) + " dB", juce::Rectangle<float> (xFor (phrase) - 200.0f, area.getBottom() - 18.0f, 196.0f, 12.0f),
+                        juce::Justification::right);
+        }
 
         // Dry hit and pre-delay.
         g.setColour (palette::text);
@@ -420,37 +468,89 @@ public:
             header << "   DUCK -" << juce::String (module.getDuckDb(), 1) << " dB";
         g.drawText (header, area.withHeight (14.0f), juce::Justification::topRight);
 
-        // Kept band (log 20 Hz - 20 kHz).
-        auto fx = [&] (float f) { return bandArea.getX() + bandArea.getWidth() * std::log (f / 20.0f) / std::log (1000.0f); };
-        g.setColour (palette::panelRaised);
-        g.fillRoundedRectangle (bandArea, 4.0f);
-        g.setGradientFill (juce::ColourGradient (tail.withAlpha (0.25f), fx (lowCut), 0.0f, tail.withAlpha (0.7f), fx (highCut), 0.0f, false));
-        g.fillRoundedRectangle (juce::Rectangle<float> (fx (lowCut), bandArea.getY(), fx (highCut) - fx (lowCut), bandArea.getHeight()), 4.0f);
-        g.setColour (palette::text);
-        g.setFont (DieslLookAndFeel::font (11.0f, true));
-        g.drawText ("REVERB KEEPS " + juce::String (juce::roundToInt (lowCut)) + " Hz - " + juce::String (highCut / 1000.0f, 1) + " kHz",
-                    bandArea, juce::Justification::centred);
+        paintResponse (g, bandArea, lowCut, highCut, tone, tail, isOn);
     }
 
 private:
-    template <typename XFor, typename YFor>
+    // The reverb's EQ over 20 Hz - 20 kHz: its low and high cut (12 dB/oct each) and Tone, which darkens the tail
+    // gently above it. Filled under the curve, the band that rings most is the brightest.
+    static void paintResponse (juce::Graphics& g, juce::Rectangle<float> r, float lowCut, float highCut, float tone, juce::Colour tail, bool isOn)
+    {
+        g.setColour (palette::panelRaised);
+        g.fillRoundedRectangle (r, 4.0f);
+        constexpr double rate = 48000.0;
+        Biquad hp, lp, damp;
+        hp.set (Biquad::Type::highPass, rate, lowCut, 0.707);
+        lp.set (Biquad::Type::lowPass, rate, std::min (highCut, 20000.0f), 0.707);
+        damp.set (Biquad::Type::lowPass, rate, std::min (tone * 1.5f, 20000.0f), 0.5);
+        auto fx = [&] (float f) { return r.getX() + r.getWidth() * std::log (f / 20.0f) / std::log (1000.0f); };
+        auto yFor = [&] (double db) { return juce::jmap ((float) juce::jlimit (-30.0, 3.0, db), -30.0f, 3.0f, r.getBottom() - 2.0f, r.getY() + 4.0f); };
+
+        g.setFont (DieslLookAndFeel::font (10.0f));
+        for (float f : { 100.0f, 1000.0f, 10000.0f })
+        {
+            g.setColour (palette::outline.withAlpha (0.6f));
+            g.drawVerticalLine ((int) fx (f), r.getY() + 2.0f, r.getBottom() - 2.0f);
+            g.setColour (palette::textDim.withAlpha (0.6f));
+            g.drawText (f < 1000.0f ? "100 Hz" : (f < 5000.0f ? "1 kHz" : "10 kHz"), juce::Rectangle<float> (fx (f) + 3.0f, r.getBottom() - 13.0f, 50.0f, 11.0f),
+                        juce::Justification::left);
+        }
+
+        juce::Path curve, fill;
+        fill.startNewSubPath (r.getX(), r.getBottom());
+        for (int i = 0; i <= 120; ++i)
+        {
+            const float f = 20.0f * std::pow (1000.0f, (float) i / 120.0f);
+            const double db = hp.magnitudeDb (f, rate) + lp.magnitudeDb (f, rate) + damp.magnitudeDb (f, rate);
+            const float x = fx (f), y = yFor (db);
+            if (i == 0)
+                curve.startNewSubPath (x, y);
+            else
+                curve.lineTo (x, y);
+            fill.lineTo (x, y);
+        }
+        fill.lineTo (r.getRight(), r.getBottom());
+        fill.closeSubPath();
+        g.setGradientFill (juce::ColourGradient (tail.withAlpha (isOn ? 0.45f : 0.12f), r.getX(), r.getY(), tail.withAlpha (0.05f), r.getX(), r.getBottom(), false));
+        g.fillPath (fill);
+        g.setColour (tail.withAlpha (isOn ? 1.0f : 0.4f));
+        g.strokePath (curve, juce::PathStrokeType (1.6f));
+
+        g.setColour (palette::text);
+        g.setFont (DieslLookAndFeel::font (10.5f, true));
+        g.drawText ("REVERB EQ  " + juce::String (juce::roundToInt (lowCut)) + " Hz - " + juce::String (highCut / 1000.0f, 1) + " kHz,  TONE "
+                        + juce::String (tone / 1000.0f, 1) + " kHz",
+                    r.reduced (8.0f, 3.0f), juce::Justification::topRight);
+    }
+
+    template <typename XFor, typename YFor, typename DuckAt>
     void paintTail (juce::Graphics& g, juce::Rectangle<float> area, XFor xFor, YFor yFor, float span, float pre, float size, float decay, float level,
-                    juce::Colour tail, bool isOn)
+                    juce::Colour tail, bool isOn, DuckAt duckAt)
     {
         // Tail: from the end of the early reflections down by 60 dB over the decay time.
         const float tailStart = pre + 0.01f + 0.06f * size;
-        juce::Path tailPath;
+        juce::Path tailPath, undocked;
         tailPath.startNewSubPath (xFor (tailStart), yFor (-60.0f));
+        bool ducked = false;
         for (int i = 0; i <= 80; ++i)
         {
             const float t = tailStart + (span - tailStart) * (float) i / 80.0f;
-            tailPath.lineTo (xFor (t), yFor (level - 6.0f - 60.0f * (t - tailStart) / std::max (0.05f, decay)));
+            const float db = level - 6.0f - 60.0f * (t - tailStart) / std::max (0.05f, decay);
+            const float d = duckAt (t);
+            ducked = ducked || d > 0.05f;
+            tailPath.lineTo (xFor (t), yFor (db - d));
+            if (i == 0)
+                undocked.startNewSubPath (xFor (t), yFor (db));
+            else
+                undocked.lineTo (xFor (t), yFor (db));
         }
         tailPath.lineTo (xFor (span), yFor (-60.0f));
         tailPath.closeSubPath();
         g.setGradientFill (juce::ColourGradient (tail.withAlpha (isOn ? 0.55f : 0.15f), xFor (tailStart), area.getY(),
                                                  tail.withAlpha (0.0f), xFor (span), area.getBottom(), false));
         g.fillPath (tailPath);
+        if (ducked)
+            strokeDashed (g, undocked, tail.withAlpha (isOn ? 0.7f : 0.25f));
 
         // Early reflections.
         juce::Random rng (17);
@@ -458,16 +558,16 @@ private:
         for (int k = 0; k < count; ++k)
         {
             const float t = pre + 0.004f + (0.01f + 0.06f * size) * rng.nextFloat();
-            const float db = level - 4.0f - 14.0f * rng.nextFloat() - 10.0f * (t - pre) / 0.07f;
+            const float db = level - 4.0f - 14.0f * rng.nextFloat() - 10.0f * (t - pre) / 0.07f - duckAt (t);
             g.setColour (tail.withAlpha (isOn ? 0.9f : 0.3f));
             g.drawLine (xFor (t), yFor (-60.0f), xFor (t), yFor (db), 1.6f);
         }
     }
 
     // The space's real envelope from the pre-delay on: the direct sound, its reflections and the tail.
-    template <typename XFor, typename YFor>
+    template <typename XFor, typename YFor, typename DuckAt>
     void paintSpace (juce::Graphics& g, const SpaceReverb::Shaped& space, juce::Rectangle<float> area, XFor xFor, YFor yFor,
-                     float pre, float level, juce::Colour tail, bool isOn)
+                     float pre, float level, juce::Colour tail, bool isOn, DuckAt duckAt)
     {
         if (space.envelopeDb.empty())
         {
@@ -477,17 +577,38 @@ private:
             return;
         }
         const int count = (int) space.envelopeDb.size();
-        juce::Path env;
+        juce::Path env, undocked;
         env.startNewSubPath (xFor (pre), yFor (-60.0f));
+        bool ducked = false;
         for (int k = 0; k < count; ++k)
-            env.lineTo (xFor (pre + space.seconds * (float) k / (float) count), yFor (level - 4.0f + space.envelopeDb[(size_t) k]));
+        {
+            const float t = pre + space.seconds * (float) k / (float) count;
+            const float db = level - 4.0f + space.envelopeDb[(size_t) k], d = duckAt (t);
+            ducked = ducked || d > 0.05f;
+            env.lineTo (xFor (t), yFor (db - d));
+            if (k == 0)
+                undocked.startNewSubPath (xFor (t), yFor (db));
+            else
+                undocked.lineTo (xFor (t), yFor (db));
+        }
         env.lineTo (xFor (pre + space.seconds), yFor (-60.0f));
         env.closeSubPath();
+        if (ducked)
+            strokeDashed (g, undocked, tail.withAlpha (isOn ? 0.6f : 0.2f));
         g.setGradientFill (juce::ColourGradient (tail.withAlpha (isOn ? 0.75f : 0.2f), xFor (pre), area.getY(),
                                                  tail.withAlpha (isOn ? 0.15f : 0.05f), xFor (pre + space.seconds), area.getBottom(), false));
         g.fillPath (env);
         g.setColour (tail.withAlpha (isOn ? 0.95f : 0.35f));
         g.strokePath (env, juce::PathStrokeType (1.2f));
+    }
+
+    static void strokeDashed (juce::Graphics& g, const juce::Path& p, juce::Colour c)
+    {
+        juce::Path dashed;
+        const float dashes[] { 4.0f, 3.0f };
+        juce::PathStrokeType (1.2f).createDashedStroke (dashed, p, dashes, 2);
+        g.setColour (c);
+        g.fillPath (dashed);
     }
 
     void timerCallback() override { repaint(); }
@@ -657,6 +778,13 @@ private:
                 b->onClick = [param, i] { param->setValueNotifyingHost (param->convertTo0to1 ((float) i)); };
                 addAndMakeVisible (b);
             }
+            if (state.getParameter (ReverbModule::ids::wetOnly) != nullptr)
+            {
+                returnSwitch = std::make_unique<OnOffButton> ("Return");
+                returnSwitch->setTooltip (ReverbModule::help (ReverbModule::ids::wetOnly));
+                returnAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, ReverbModule::ids::wetOnly, *returnSwitch);
+                addAndMakeVisible (*returnSwitch);
+            }
             addChildComponent (picker);
             addAndMakeVisible (picture);
             const std::pair<const char*, const char*> knobIds[] {
@@ -679,13 +807,15 @@ private:
                 b->setBounds (row.removeFromLeft (170));
                 row.removeFromLeft (8);
             }
+            if (returnSwitch != nullptr)
+                returnSwitch->setBounds (row.removeFromRight (150));
             r.removeFromTop (12);
             if (picker.isVisible())
             {
                 picker.setBounds (r.removeFromTop (66));
                 r.removeFromTop (12);
             }
-            picture.setBounds (r.removeFromTop (picker.isVisible() ? 150 : 168));
+            picture.setBounds (r.removeFromTop (picker.isVisible() ? 170 : 196));
             r.removeFromTop (14);
             const int count = knobs.size();
             const int knobW = juce::jlimit (78, 132, r.getWidth() / count);
@@ -712,6 +842,8 @@ private:
         ReverbModule& module;
         juce::Colour colour;
         juce::OwnedArray<juce::TextButton> modeButtons;
+        std::unique_ptr<OnOffButton> returnSwitch;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> returnAttachment;
         SpacePicker picker;
         ReverbPicture picture;
         juce::OwnedArray<Knob> knobs;

@@ -327,22 +327,7 @@ void HeaderBar::paint (juce::Graphics& g)
     auto r = getLocalBounds().reduced (20, 0);
 
     // Brand mark: three stacked bars (a tiny "stack") and the name.
-    auto logo = r.removeFromLeft (190);
-    auto mark = logo.removeFromLeft (26).withSizeKeepingCentre (22, 22).toFloat();
-    const juce::Colour bars[] { juce::Colour (0xff3ec9b6), palette::accent, juce::Colour (0xffff6fae) };
-    for (int i = 0; i < 3; ++i)
-    {
-        g.setColour (bars[i]);
-        g.fillRoundedRectangle (mark.removeFromTop (6.0f).withTrimmedRight ((float) (i % 2) * 6.0f), 2.0f);
-        mark.removeFromTop (2.0f);
-    }
-    logo.removeFromLeft (8);
-    g.setColour (palette::text);
-    g.setFont (DieslLookAndFeel::font (21.0f, true));
-    g.drawText ("AMPSTACK", logo.removeFromTop (logo.getHeight() / 2 + 6), juce::Justification::bottomLeft);
-    g.setColour (palette::textDim);
-    g.setFont (DieslLookAndFeel::font (11.5f));
-    g.drawText ("DIESL AUDIO", logo, juce::Justification::topLeft);
+    paintBrand (g, r.removeFromLeft (190), "AmpStack", juce::Colour (0xff3ec9b6));
 
     g.setColour (palette::textDim);
     g.setFont (DieslLookAndFeel::font (13.0f, true));

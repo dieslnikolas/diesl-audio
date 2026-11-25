@@ -116,7 +116,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 
     EqModule::addCoreParameters (layout);
 
-    DoublerModule().addParameters (layout);
+    {
+        DoublerModule doubler;
+        doubler.returnAvailable = false; // Return is for ADT tracks in a DAW, not a block in the chain
+        doubler.addParameters (layout);
+    }
     DelayModule::addCoreParameters (layout);
     for (auto id : { ids::revOn, ids::revSize, ids::revDecay, ids::revPredelay, ids::revTone, ids::revLowCut, ids::revHighCut, ids::revMix })
         ReverbModule::addParameter (layout, id);

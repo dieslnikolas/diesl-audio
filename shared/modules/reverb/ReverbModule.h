@@ -32,8 +32,12 @@ public:
         // Ducking (added later, at the end): the tail dips while the dry sound plays.
         static constexpr auto duck = "rev_duck";
         static constexpr auto duckRelease = "rev_duck_release";
+        // Return (wet only): no dry sound, for an FX return track fed by sends. Only in the Diesl Reverb plugin.
+        static constexpr auto wetOnly = "rev_return";
     };
     static const ModuleInfo info;
+    // Whether the Return switch exists (the Diesl Reverb plugin); VoxStack and AmpStack leave it out.
+    bool returnAvailable = true;
 
     ReverbModule();
     ~ReverbModule() override;
@@ -43,6 +47,10 @@ public:
     // One parameter (AmpStack adds them in its own historic order).
     static void addParameter (juce::AudioProcessorValueTreeState::ParameterLayout&, const juce::String& id);
     juce::String getHelp (const juce::String& paramId) const override { return help (paramId); }
+    juce::String getSummary (juce::AudioProcessorValueTreeState& s) const override
+    {
+        return "Mix " + paramText (s, ids::mix);
+    }
     static juce::String help (const juce::String& paramId);
 
     void attach (juce::AudioProcessorValueTreeState&) override;
@@ -113,6 +121,8 @@ private:
     Ducker ducker;
     double sampleRate = 0.0;
     int lastMode = -1;
+    std::atomic<float>* wetOnly = nullptr; // null where the Return switch is left out
+    std::vector<float> dryL, dryR;
     std::atomic<float>* size = nullptr, *decay = nullptr, *predelay = nullptr, *tone = nullptr, *mix = nullptr,
                       *lowCut = nullptr, *highCut = nullptr, *mode = nullptr, *duck = nullptr, *duckRelease = nullptr;
 

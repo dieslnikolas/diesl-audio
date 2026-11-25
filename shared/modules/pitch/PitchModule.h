@@ -30,6 +30,10 @@ public:
     // One parameter (AmpStack adds them in its own historic order).
     static void addParameter (juce::AudioProcessorValueTreeState::ParameterLayout&, const juce::String& id);
     juce::String getHelp (const juce::String& paramId) const override { return help (paramId); }
+    juce::String getSummary (juce::AudioProcessorValueTreeState& s) const override
+    {
+        return paramText (s, ids::semitones) + "  " + paramText (s, ids::mix);
+    }
     static juce::String help (const juce::String& paramId);
     juce::StringArray getPresetParameterIds() const override { return { ids::semitones, ids::mix, ids::glide, ids::tone }; }
 

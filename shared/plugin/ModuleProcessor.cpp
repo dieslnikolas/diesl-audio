@@ -221,15 +221,9 @@ void ModuleEditor::paint (juce::Graphics& g)
     const auto colour = juce::Colour (info.colour);
     g.fillAll (palette::background);
 
-    // Top bar: maker and plugin name, meters.
+    // Top bar: the brand mark with the plugin's name (as AmpStack and VoxStack), meters.
     auto bar = getLocalBounds().removeFromTop (52).reduced (20, 0);
-    g.setFont (DieslLookAndFeel::font (13.0f, true));
-    g.setColour (palette::accent);
-    g.drawText ("DIESL", bar.removeFromLeft (52), juce::Justification::centredLeft);
-    g.setColour (palette::text);
-    g.setFont (DieslLookAndFeel::font (19.0f, true));
-    g.drawText (juce::String (info.pluginName).fromFirstOccurrenceOf (" ", false, false).toUpperCase(), bar.removeFromLeft (300),
-                juce::Justification::centredLeft);
+    paintBrand (g, bar.removeFromLeft (300), juce::String (info.pluginName).fromFirstOccurrenceOf (" ", false, false), colour);
     g.setColour (palette::textDim);
     g.setFont (DieslLookAndFeel::font (11.5f, true));
     g.drawText ("IN", meterLabels.withWidth (24), juce::Justification::centredLeft);

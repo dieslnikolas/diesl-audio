@@ -75,6 +75,14 @@ public:
     virtual bool supportsLowLatency() const { return false; }
     // What Low latency does, one line for the bolt's hover help.
     virtual juce::String lowLatencyHelp() const { return {}; }
+    // A short live line for the block's tile in the chain strip ("FET 4.0:1  -24.0 dB"); empty for none.
+    virtual juce::String getSummary (juce::AudioProcessorValueTreeState&) const { return {}; }
+    // A parameter's value as the plugin shows it, for getSummary.
+    static juce::String paramText (juce::AudioProcessorValueTreeState& s, const char* id)
+    {
+        auto* p = s.getParameter (id);
+        return p != nullptr ? p->getCurrentValueAsText() : juce::String();
+    }
     // Rough memory the module holds at a sample rate (delay lines, IRs), for the header's RAM readout.
     virtual size_t getMemoryEstimate (double) const { return 0; }
 

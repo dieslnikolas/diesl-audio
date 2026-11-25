@@ -23,6 +23,8 @@ void DelayModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLa
 {
     addCoreParameters (layout);
     addDuckParameters (layout);
+    if (returnAvailable)
+        params::addBool (layout, ids::wetOnly, "Delay Return", false);
 }
 
 void DelayModule::addDuckParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout)
@@ -55,6 +57,7 @@ juce::String DelayModule::help (const juce::String& id)
         { ids::duck, "Ducking: while you sing or play, the echoes are turned down by this much; they come up in the gaps. "
                      "The classic vocal delay that never gets in the way of the words." },
         { ids::duckRelease, "How fast the echoes come back after a phrase." },
+        { ids::wetOnly, "Return: only the echoes, no dry sound. For an FX return track that the other tracks send to." },
         { ids::division, "Echo spacing in notes when Tempo sync is on; 1/8 dotted is the classic rhythmic delay." },
         { ids::feedback, "How many echoes you hear: low = one or two, high = a long trail." },
         { ids::mix, "How loud the echoes are compared to your guitar." },
@@ -76,12 +79,15 @@ void DelayModule::attach (juce::AudioProcessorValueTreeState& s)
     pingPong = param (s, ids::pingPong);
     duck = param (s, ids::duck);
     duckRelease = param (s, ids::duckRelease);
+    wetOnly = s.getRawParameterValue (ids::wetOnly);
 }
 
 void DelayModule::prepare (double sampleRate, int maxBlock, int)
 {
     delay.prepare (sampleRate);
     scratch.assign ((size_t) maxBlock, 0.0f);
+    dryL.assign ((size_t) maxBlock, 0.0f);
+    dryR.assign ((size_t) maxBlock, 0.0f);
     duckGains.assign ((size_t) maxBlock, 1.0f);
     ducker.prepare (sampleRate);
 }
@@ -104,7 +110,23 @@ void DelayModule::process (float* const* channels, int numChannels, int n)
         ducker.compute (left, right, n, d, val (duckRelease), duckGains.data());
         gains = duckGains.data();
     }
+    // Return: keep the input and take the dry part (1 - 0.4 mix) off afterwards.
+    const bool returnOnly = wetOnly != nullptr && wetOnly->load() > 0.5f;
+    if (returnOnly)
+    {
+        std::copy (left, left + n, dryL.data());
+        std::copy (right, right + n, dryR.data());
+    }
     delay.process (left, right, n, currentTimeMs(), val (feedback), val (mix), val (tone), val (pingPong) > 0.5f, gains);
+    if (returnOnly)
+    {
+        const float dry = 1.0f - 0.4f * val (mix);
+        for (int i = 0; i < n; ++i)
+        {
+            left[i] -= dry * dryL[(size_t) i];
+            right[i] -= dry * dryR[(size_t) i];
+        }
+    }
     if (numChannels < 2)
         for (int i = 0; i < n; ++i)
             left[i] = 0.5f * (left[i] + right[i]);
@@ -120,6 +142,8 @@ namespace
         {
             addSwitch (DelayModule::ids::sync, "Tempo sync", "Echo spacing follows the project tempo");
             addSwitch (DelayModule::ids::pingPong, "Ping-pong", "Repeats bounce between left and right");
+            if (s.getParameter (DelayModule::ids::wetOnly) != nullptr)
+                addSwitch (DelayModule::ids::wetOnly, "Return", "Only the echoes, no dry sound: for an FX return track");
             divisionBox = addChoice (DelayModule::ids::division, DelayModule::divisionNames(), "Echo spacing in notes when Tempo sync is on");
             timeKnob = addKnob (DelayModule::ids::time, "Time");
             addKnob (DelayModule::ids::feedback, "Feedback");

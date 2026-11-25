@@ -116,6 +116,8 @@ TEST ("module plugins: editor opens and renders")
         ModuleProcessor p (make());
         p.prepareToPlay (sr, 512);
         setParam (p.getState(), p.getModule().getInfo().enableId, 1.0f);
+        if (juce::String (p.getModule().getInfo().enableId) == "rev_on")
+            setParam (p.getState(), "rev_duck", 8.0f); // the picture shows the ducked tail
         std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
         CHECK (editor != nullptr);
         CHECK (editor->getWidth() == ModuleEditor::baseWidth);

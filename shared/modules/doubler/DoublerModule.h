@@ -20,12 +20,20 @@ public:
         static constexpr auto width = "dbl_width";
         static constexpr auto spread = "dbl_spread";
         static constexpr auto humanize = "dbl_humanize";
+        // Return (wet only): just the doubles, no dry voice, for an ADT track fed by a send. Diesl Doubler only.
+        static constexpr auto wetOnly = "dbl_return";
     };
     static const ModuleInfo info;
+    // Whether the Return switch exists (the Diesl Doubler plugin); VoxStack and AmpStack leave it out.
+    bool returnAvailable = true;
 
     const ModuleInfo& getInfo() const override { return info; }
     void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout&) const override;
     juce::String getHelp (const juce::String& paramId) const override { return help (paramId); }
+    juce::String getSummary (juce::AudioProcessorValueTreeState& s) const override
+    {
+        return "Mix " + paramText (s, ids::mix);
+    }
     static juce::String help (const juce::String& paramId);
 
     void attach (juce::AudioProcessorValueTreeState&) override;
@@ -43,6 +51,7 @@ public:
 private:
     Doubler doubler;
     std::vector<float> mono;
+    std::atomic<float>* wetOnly = nullptr; // null where the Return switch is left out
     std::atomic<float>* mix = nullptr, *width = nullptr, *spread = nullptr, *humanize = nullptr;
 };
 

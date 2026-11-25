@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the plugins in Release, run the tests and install them for the current user:
 #   VST3 -> ~/.vst3, LV2 -> ~/.lv2, standalone apps -> ~/.local/bin
-# Plugins: AmpStack, VoxStack and the shared modules as plugins of their own (Diesl Gate, Comp, EQ, Doubler,
+# Plugins: AmpStack, VoxStack and the shared modules as plugins of their own (Diesl Gate, Comp, EQ, Limiter, Doubler,
 # Delay, Reverb, Pitch, De-esser, Tune, Vocoder, Saturation, Tuner, Key).
 # Re-running replaces the previous build. Reaper picks new plugins up on its next start
 # (or Options > Preferences > Plug-ins > VST > Re-scan).
@@ -29,6 +29,7 @@ plugins=(
     "DieslSaturation|Diesl Saturation|plugins/modules/DieslSaturation_artefacts/Release|diesl-saturation"
     "DieslTuner|Diesl Tuner|plugins/modules/DieslTuner_artefacts/Release|diesl-tuner"
     "DieslKey|Diesl Key|plugins/modules/DieslKey_artefacts/Release|diesl-key"
+    "DieslLimiter|Diesl Limiter|plugins/modules/DieslLimiter_artefacts/Release|diesl-limiter"
 )
 
 if [[ "${1:-}" == "--check" ]]; then

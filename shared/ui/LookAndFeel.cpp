@@ -324,4 +324,23 @@ namespace icons
     }
 } // namespace icons
 
+void paintBrand (juce::Graphics& g, juce::Rectangle<int> logo, const juce::String& name, juce::Colour first)
+{
+    auto mark = logo.removeFromLeft (26).withSizeKeepingCentre (22, 22).toFloat();
+    const juce::Colour bars[] { first, palette::accent, juce::Colour (0xffff6fae) };
+    for (int i = 0; i < 3; ++i)
+    {
+        g.setColour (bars[i]);
+        g.fillRoundedRectangle (mark.removeFromTop (6.0f).withTrimmedRight ((float) (i % 2) * 6.0f), 2.0f);
+        mark.removeFromTop (2.0f);
+    }
+    logo.removeFromLeft (8);
+    g.setColour (palette::text);
+    g.setFont (DieslLookAndFeel::font (21.0f, true));
+    g.drawText (name.toUpperCase(), logo.removeFromTop (logo.getHeight() / 2 + 6), juce::Justification::bottomLeft);
+    g.setColour (palette::textDim);
+    g.setFont (DieslLookAndFeel::font (11.5f));
+    g.drawText ("DIESL AUDIO", logo, juce::Justification::topLeft);
+}
+
 } // namespace diesl

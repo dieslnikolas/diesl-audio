@@ -40,6 +40,10 @@ public:
     const ModuleInfo& getInfo() const override { return info; }
     void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout&) const override;
     juce::String getHelp (const juce::String& paramId) const override { return help (paramId); }
+    juce::String getSummary (juce::AudioProcessorValueTreeState& s) const override
+    {
+        return paramText (s, ids::type) + "  " + paramText (s, ids::drive);
+    }
     static juce::String help (const juce::String& paramId);
 
     void attach (juce::AudioProcessorValueTreeState&) override;

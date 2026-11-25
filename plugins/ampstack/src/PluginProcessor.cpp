@@ -2,6 +2,7 @@
 
 #include "PluginEditor.h"
 #include "SoundKit.h"
+#include "dsp/AcousticBody.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -86,6 +87,7 @@ AmpStackProcessor::AmpStackProcessor()
     comp.sidechainAvailable = false;
     reverb.onSpaceChanged = [this] { fileStatusChanged.sendChangeMessage(); };
     presets.ensureFactoryPresets();
+    AcousticBody::writeInto (Library::standardFolder (Library::Kind::cab).getChildFile ("Diesl Acoustic Body"));
     lowLatency = library->getSetting ("low_latency", false);
     pitch.fast = lowLatency.load();
     // Program 0 is "no preset", so a fresh instance does not look as if the first preset were loaded.

@@ -21,12 +21,15 @@ void DoublerModule::addParameters (juce::AudioProcessorValueTreeState::Parameter
     addFloat (layout, ids::width, "Double Width", Range (0.0f, 1.0f), 1.0f, formatPercent);
     addFloat (layout, ids::spread, "Double Spread", skewed (5.0f, 40.0f, 15.0f), 16.0f, formatMs);
     addFloat (layout, ids::humanize, "Double Humanize", Range (0.0f, 1.0f), 0.5f, formatPercent);
+    if (returnAvailable)
+        addBool (layout, ids::wetOnly, "Double Return", false);
 }
 
 juce::String DoublerModule::help (const juce::String& id)
 {
     static const std::map<juce::String, juce::String> texts {
         { ids::mix, "How loud the doubled copies are. 100 % sounds like two guitarists left and right." },
+        { ids::wetOnly, "Return: only the doubles, no dry sound. For an ADT track that the original sends to." },
         { ids::width, "How far apart the copies are spread left and right." },
         { ids::spread, "Time gap between the copies. Short is tight, long sounds looser." },
         { ids::humanize, "How much the copies drift in timing and pitch, like a real second take." },
@@ -42,6 +45,7 @@ void DoublerModule::attach (juce::AudioProcessorValueTreeState& s)
     width = param (s, ids::width);
     spread = param (s, ids::spread);
     humanize = param (s, ids::humanize);
+    wetOnly = s.getRawParameterValue (ids::wetOnly);
 }
 
 void DoublerModule::prepare (double sampleRate, int maxBlock, int)
@@ -58,6 +62,16 @@ void DoublerModule::process (float* const* channels, int numChannels, int n)
     for (int i = 0; i < n; ++i)
         mono[(size_t) i] = 0.5f * (channels[0][i] + channels[1][i]);
     doubler.process (mono.data(), channels[0], channels[1], n, val (mix), val (width), val (spread), val (humanize));
+    // Return: take the dry voice (1 - 0.35 mix on both sides) off again.
+    if (wetOnly != nullptr && wetOnly->load() > 0.5f)
+    {
+        const float dry = 1.0f - 0.35f * val (mix);
+        for (int i = 0; i < n; ++i)
+        {
+            channels[0][i] -= dry * mono[(size_t) i];
+            channels[1][i] -= dry * mono[(size_t) i];
+        }
+    }
 }
 
 namespace
@@ -204,6 +218,8 @@ std::unique_ptr<juce::Component> DoublerModule::createPage (juce::AudioProcessor
     page->addKnob (ids::width, "Width");
     page->addKnob (ids::spread, "Spread");
     page->addKnob (ids::humanize, "Humanize");
+    if (state.getParameter (ids::wetOnly) != nullptr)
+        page->addSwitch (ids::wetOnly, "Return", "Only the doubles, no dry sound: for an ADT track fed by a send");
     return page;
 }
 

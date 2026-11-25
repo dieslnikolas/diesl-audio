@@ -34,6 +34,11 @@ public:
     // One parameter (AmpStack adds the #27 ones at the end of its list).
     static void addParameter (juce::AudioProcessorValueTreeState::ParameterLayout&, const juce::String& id);
     juce::String getHelp (const juce::String& paramId) const override { return help (paramId); }
+    juce::String getSummary (juce::AudioProcessorValueTreeState& s) const override
+    {
+        const int t = (int) s.getRawParameterValue (ids::type)->load();
+        return (t > 0 ? typeNames()[t] + "  " : juce::String()) + paramText (s, ids::ratio) + "  " + paramText (s, ids::threshold);
+    }
     static juce::String help (const juce::String& paramId);
 
     void attach (juce::AudioProcessorValueTreeState&) override;

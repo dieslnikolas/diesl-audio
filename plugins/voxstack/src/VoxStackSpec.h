@@ -43,13 +43,21 @@ inline ChainSpec voxStackSpec()
         auto vocoder = std::make_unique<VocoderModule>();
         vocoder->sidechainAvailable = false;
         m.push_back (std::move (vocoder));
-        m.push_back (std::make_unique<DoublerModule>());
-        m.push_back (std::make_unique<DelayModule>());
-        m.push_back (std::make_unique<ReverbModule>());
+        auto doubler = std::make_unique<DoublerModule>();
+        doubler->returnAvailable = false;
+        m.push_back (std::move (doubler));
+        auto delay = std::make_unique<DelayModule>();
+        delay->returnAvailable = false; // Return is for FX return tracks, not a chain
+        m.push_back (std::move (delay));
+        auto reverb = std::make_unique<ReverbModule>();
+        reverb->returnAvailable = false;
+        m.push_back (std::move (reverb));
         m.push_back (std::make_unique<LimiterModule>());
         return m;
     };
     spec.afterOutput = 1; // the limiter is the very last thing, after the Output level
+    // The strip's groups: clean up and shape the voice, change it, put it in a space, the safety at the end.
+    spec.groups = { { "VOICE", 6 }, { "EFFECTS", 3 }, { "SPACE", 2 }, { "OUT", 1 } };
 
     using G = GateModule::ids;
     using C = CompModule::ids;

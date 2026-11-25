@@ -218,3 +218,52 @@ TEST ("ducking: the reverb and delay tails dip while the dry sound plays and blo
         CHECK_NEAR (tailDucked, tailPlain, 4.0); // it blooms back once the phrase ends
     }
 }
+
+TEST ("reverb, delay and doubler Return: only the effect, no dry sound (FX return and ADT tracks)")
+{
+    for (int which = 0; which < 3; ++which)
+    {
+        std::unique_ptr<EffectModule> module;
+        if (which == 0)
+            module = std::make_unique<ReverbModule>();
+        else if (which == 1)
+            module = std::make_unique<DelayModule>();
+        else
+            module = std::make_unique<DoublerModule>();
+        ModuleProcessor p (std::move (module));
+        auto& s = p.getState();
+        if (which == 0)
+        {
+            setParam (s, ReverbModule::ids::on, 1.0f);
+            setParam (s, ReverbModule::ids::mix, 1.0f);
+            setParam (s, ReverbModule::ids::predelay, 20.0f);
+            setParam (s, ReverbModule::ids::wetOnly, 1.0f);
+        }
+        else if (which == 2)
+        {
+            setParam (s, DoublerModule::ids::on, 1.0f);
+            setParam (s, DoublerModule::ids::mix, 1.0f);
+            setParam (s, DoublerModule::ids::wetOnly, 1.0f);
+        }
+        else
+        {
+            setParam (s, DelayModule::ids::on, 1.0f);
+            setParam (s, DelayModule::ids::sync, 0.0f);
+            setParam (s, DelayModule::ids::time, 100.0f);
+            setParam (s, DelayModule::ids::mix, 1.0f);
+            setParam (s, DelayModule::ids::wetOnly, 1.0f);
+        }
+        p.prepareToPlay (sr, 256);
+        auto l = click (24000, 1000), r = l;
+        runStereo (p, l, r, 256);
+        // The click itself is gone, the effect comes later.
+        float atClick = 0.0f, later = 0.0f;
+        for (int i = 990; i < 1010; ++i)
+            atClick = std::max (atClick, std::abs (l[(size_t) i]));
+        for (int i = 1200; i < 24000; ++i)
+            later = std::max (later, std::abs (l[(size_t) i]));
+        INFO ((which == 0 ? "reverb" : which == 1 ? "delay" : "doubler") << ": at the click " << atClick << ", later " << later);
+        CHECK_LT (atClick, 1.0e-4f);
+        CHECK_GT (later, 0.001f);
+    }
+}

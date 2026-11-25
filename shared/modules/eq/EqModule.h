@@ -44,6 +44,10 @@ public:
     static void addSteepParameter (juce::AudioProcessorValueTreeState::ParameterLayout&);
     static void addDynamicParameters (juce::AudioProcessorValueTreeState::ParameterLayout&);
     juce::String getHelp (const juce::String& paramId) const override { return help (paramId); }
+    juce::String getSummary (juce::AudioProcessorValueTreeState& s) const override
+    {
+        return "Low cut " + paramText (s, ids::lowCut);
+    }
     static juce::String help (const juce::String& paramId);
 
     void attach (juce::AudioProcessorValueTreeState&) override;

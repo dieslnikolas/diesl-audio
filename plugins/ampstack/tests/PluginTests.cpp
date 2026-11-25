@@ -739,6 +739,7 @@ TEST ("presets: every factory preset points into the sound kit, at a concrete fi
     juce::StringArray kitFolders;
     for (const auto& item : soundKit())
         kitFolders.add (item.folder);
+    kitFolders.add ("Cabs/Diesl Acoustic Body"); // written by AmpStack itself (the acoustic sim's guitar bodies)
 
     const auto dir = juce::File (AMPSTACK_SOURCE_DIR).getChildFile ("presets");
     int checked = 0, resolved = 0;
@@ -1861,9 +1862,10 @@ TEST ("modules: AmpStack's effect blocks have the standalone plugins' own parame
         { Module::comp, [] { return std::make_unique<CompModule>(); } },
         { Module::pitch, [] { return std::make_unique<PitchModule>(); } },
         { Module::eq, [] { return std::make_unique<EqModule>(); } },
-        { Module::doubler, [] { return std::make_unique<DoublerModule>(); } },
-        { Module::delay, [] { return std::make_unique<DelayModule>(); } },
-        { Module::reverb, [] { return std::make_unique<ReverbModule>(); } },
+        { Module::doubler, [] { auto d = std::make_unique<DoublerModule>(); d->returnAvailable = false; return d; } },
+        // The Return switch is only in the Diesl plugins (FX return tracks), AmpStack leaves it out.
+        { Module::delay, [] { auto d = std::make_unique<DelayModule>(); d->returnAvailable = false; return d; } },
+        { Module::reverb, [] { auto r = std::make_unique<ReverbModule>(); r->returnAvailable = false; return r; } },
     };
     for (auto& [m, make] : modules)
     {

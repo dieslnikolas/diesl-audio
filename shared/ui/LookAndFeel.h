@@ -39,6 +39,10 @@ public:
     int getDefaultScrollbarWidth() override { return 8; }
 };
 
+// The brand mark every Diesl plugin wears at the top left: three stacked bars (the first in the plugin's own colour),
+// the plugin's name and DIESL AUDIO under it. AmpStack, VoxStack and each Diesl module plugin draw the same.
+void paintBrand (juce::Graphics& g, juce::Rectangle<int> area, const juce::String& name, juce::Colour first);
+
 // Small vector icons drawn as paths, so nothing depends on an icon font.
 namespace icons
 {

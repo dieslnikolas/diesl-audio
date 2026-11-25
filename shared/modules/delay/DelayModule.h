@@ -27,8 +27,12 @@ public:
         // Ducking (added later, at the end): the echoes dip while the dry sound plays.
         static constexpr auto duck = "dly_duck";
         static constexpr auto duckRelease = "dly_duck_release";
+        // Return (wet only): no dry sound, for an FX return track. Only in the Diesl Delay plugin.
+        static constexpr auto wetOnly = "dly_return";
     };
     static const ModuleInfo info;
+    // Whether the Return switch exists (the Diesl Delay plugin); VoxStack and AmpStack leave it out.
+    bool returnAvailable = true;
 
     // Tempo-synced divisions, in quarter notes. New entries go at the end: presets store the index.
     static constexpr float divisions[] = { 1.0f, 0.75f, 0.5f, 1.0f / 3.0f, 0.25f, 1.5f };
@@ -40,6 +44,10 @@ public:
     static void addCoreParameters (juce::AudioProcessorValueTreeState::ParameterLayout&);
     static void addDuckParameters (juce::AudioProcessorValueTreeState::ParameterLayout&);
     juce::String getHelp (const juce::String& paramId) const override { return help (paramId); }
+    juce::String getSummary (juce::AudioProcessorValueTreeState& s) const override
+    {
+        return s.getRawParameterValue (ids::sync)->load() > 0.5f ? paramText (s, ids::division) : paramText (s, ids::time);
+    }
     static juce::String help (const juce::String& paramId);
 
     void attach (juce::AudioProcessorValueTreeState&) override;
@@ -61,7 +69,8 @@ public:
 
 private:
     StereoDelay delay;
-    std::vector<float> scratch, duckGains;
+    std::vector<float> scratch, duckGains, dryL, dryR;
+    std::atomic<float>* wetOnly = nullptr; // null where the Return switch is left out
     Ducker ducker;
     double tempo = 120.0;
     std::atomic<float>* time = nullptr, *sync = nullptr, *division = nullptr, *feedback = nullptr, *mix = nullptr,

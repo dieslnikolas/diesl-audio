@@ -79,7 +79,8 @@ built-in carrier that follows your pitch (Robot, Chord, Whisper) or on a synth f
 
 **Saturation** (also Diesl Saturation): Tape, Tube or Console, twice oversampled; Drive changes the character, not
 the volume. The **Limiter** is VoxStack's last block, after the Output level: a safety net (no lookahead, no latency)
-that keeps the track under the Ceiling. The compressor has a **Peaks + leveler** type too: a FET catches the peaks,
+that keeps the track under the Ceiling. As **Diesl Limiter** it has a **Master** mode too: 2 ms lookahead, so it can
+push a whole song loud without clicks, and an **Input** that sets the loudness (put it last on the master). The compressor has a **Peaks + leveler** type too: a FET catches the peaks,
 then an opto levels the rest (the 1176 into LA-2A studio pair).
 
 VoxStack's window works like AmpStack's: the same header (presets by purpose with the unsaved-changes question,
@@ -90,6 +91,15 @@ pill, the main menu with What's new), Tab through the blocks.
 glows; **Auto key** listens to the voice and sets Key and Scale by itself. **Diesl Key** names the key of whatever plays
 through it (put it on the master); the result is also a parameter for host scripts. **Diesl Tuner** is AmpStack's tuner
 as a plugin of its own (A4 430-450 Hz, Mute).
+
+**Diesl Reverb, Delay and Doubler** have a **Return** switch: only the effect, no dry sound, for an FX return track
+(or an ADT track) that other tracks send to. AmpStack and VoxStack leave it out. The Reverb picture shows the
+ducked tail (and dashed, the tail without ducking) and the reverb's EQ as a curve: where it rings.
+
+**AmpStack's acoustic sim** turns an electric guitar into an acoustic: with the amp off, the Cab plays a guitar body
+(Dreadnought or Parlor, impulse responses AmpStack writes into `Cabs/Diesl Acoustic Body`), the EQ takes the pickup's
+mid honk out and adds the string sparkle. Presets Acoustic - Sim Dreadnought, Sim Parlor and Sim 12-string (an octave
+up mixed in).
 
 The **De-esser** is a new module (and the Diesl De-esser plugin): split-band, it turns only the hiss above Frequency
 down while an S is over the threshold, by at most Range; Listen plays what it takes away.

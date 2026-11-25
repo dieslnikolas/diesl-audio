@@ -25,6 +25,8 @@ struct ChainSpec
     std::function<juce::String()> changelog;    // What's new
     // The last few modules run after the output gain (a limiter must be the very last thing).
     int afterOutput = 0;
+    // Labelled groups of the block strip, in order ({ "CLEAN", 6 }, ...); empty: one group without a label.
+    std::vector<std::pair<juce::String, int>> groups;
 };
 
 // A chain of shared modules as one plugin: input gain, the modules in order (each with its on/off), output gain,

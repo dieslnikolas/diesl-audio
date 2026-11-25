@@ -47,6 +47,43 @@ TEST ("saturation: quiet sound passes at its level, Drive adds harmonics, Tube a
     CHECK_LT (db (tone (dry, 600.0, sr, 24000)), -80.0);
 }
 
+TEST ("limiter Master mode: lookahead, nothing over the ceiling, clean below it, latency reported")
+{
+    ModuleProcessor p (std::make_unique<LimiterModule>());
+    setParam (p.getState(), LimiterModule::ids::mode, 1.0f);
+    setParam (p.getState(), LimiterModule::ids::ceiling, -1.0f);
+    setParam (p.getState(), LimiterModule::ids::input, 6.0f);
+    p.prepareToPlay (sr, 256);
+    auto& lim = p.getModule();
+    const int latency = lim.getLatencySamples();
+    CHECK (latency == (int) std::lround (0.002 * sr) - 1);
+
+    // A drum-like hit at full scale, +6 dB Input: 7 dB over the ceiling, and still nothing gets above it.
+    std::vector<float> l (24000, 0.0f);
+    for (int i = 0; i < 2000; ++i)
+        l[(size_t) (4000 + i)] = std::sin (2.0 * 3.14159265 * 80.0 * i / sr) * std::exp (-i / 600.0);
+    auto r = l;
+    runStereo (p, l, r, 256);
+    float peak = 0.0f;
+    for (float v : l)
+        peak = std::max (peak, std::abs (v));
+    CHECK_LT (db (peak), -0.99);
+    CHECK_GT (db (peak), -2.0);
+
+    // A quiet tone passes untouched (only the 6 dB of Input), late by the latency.
+    setParam (p.getState(), LimiterModule::ids::input, 0.0f);
+    p.getModule().reset();
+    std::vector<float> q (8000, 0.0f);
+    q[1000] = 0.5f;
+    auto q2 = q;
+    runStereo (p, q, q2, 256);
+    CHECK_NEAR (q[(size_t) (1000 + latency)], 0.5f, 0.01f);
+
+    // Safety mode: no latency.
+    setParam (p.getState(), LimiterModule::ids::mode, 0.0f);
+    CHECK (lim.getLatencySamples() == 0);
+}
+
 TEST ("limiter block: nothing over the ceiling; compressor Peaks + leveler: FET first, then opto")
 {
     ModuleProcessor p (std::make_unique<LimiterModule>());

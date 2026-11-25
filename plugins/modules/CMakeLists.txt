@@ -25,3 +25,5 @@ diesl_add_module_plugin(DieslTuner NAME "Diesl Tuner" MODULE diesl::TunerModule 
                         CODE Dtnr CATEGORIES Fx Analyzer)
 diesl_add_module_plugin(DieslKey NAME "Diesl Key" MODULE diesl::KeyModule HEADER modules/key/KeyModule.h
                         CODE Dkey CATEGORIES Fx Analyzer)
+diesl_add_module_plugin(DieslLimiter NAME "Diesl Limiter" MODULE diesl::LimiterModule HEADER modules/limiter/LimiterModule.h
+                        CODE Dlim CATEGORIES Fx Dynamics)

@@ -2,6 +2,7 @@
 
 #include "ChainProcessor.h"
 #include "shared/presets/BlockPresetBar.h"
+#include "shared/ui/BlockStrip.h"
 #include "shared/ui/LookAndFeel.h"
 #include "shared/ui/UnsavedPanel.h"
 #include "shared/ui/Widgets.h"
@@ -11,7 +12,7 @@ namespace diesl
 
 // A chain plugin's window, laid out like AmpStack: a header with the chain presets (menu by source, save, the
 // unsaved-changes question), tuner and Low latency buttons, CPU / RAM / LAT, IN and OUT with meters and the
-// limiter's pill, and the main menu; a row of tiles, one per block; and the selected block's page with its own
+// limiter's pill, and the main menu; the block strip (the same as AmpStack's); and the selected block's page with its own
 // presets (the same page as in the block's Diesl plugin). T opens the tuner, Tab moves to the next block.
 class ChainEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -30,11 +31,10 @@ public:
     // Runs change at once, or first asks what to do with unsaved edits to the current preset.
     void guardPresetChange (std::function<void()> change);
 
-    static constexpr int baseWidth = 1180, baseHeight = 720;
+    static constexpr int baseWidth = 1180, baseHeight = 760;
 
 private:
     class Header;
-    class Tile;
     class TunerOverlay;
     void timerCallback() override;
 
@@ -42,7 +42,7 @@ private:
     DieslLookAndFeel lookAndFeel;
     DelayedTooltipWindow tooltips { this };
     std::unique_ptr<Header> header;
-    juce::OwnedArray<Tile> tiles;
+    std::unique_ptr<BlockStrip> strip;
     int selected = 0;
 
     std::unique_ptr<PowerButton> power;
