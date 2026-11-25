@@ -2,6 +2,11 @@
 
 ## 2026-11-25
 
+- **Acoustic sim, take two**: the synthetic body IRs did not sound acoustic, so Sim Dreadnought and Sim Parlor are
+  gone (Sim 12-string stays). The new presets Acoustic - Sim AC-3, Sim AC-3 Strummed and Sim AC-3 12-string play a
+  NAM capture of a real acoustic simulator (Zoom AC-3 into a Boss Acoustic Singer, miked), a new optional item of
+  the Sound kit (Amps/Acoustic Sim Zoom AC-3 (full rig), from TONE3000). Their levels get matched once the capture
+  is downloaded.
 - **Every block shows a preset**: a chain preset is also a preset of each block it switches on, under its own name
   (VoxStack's "Pop lead", AmpStack's genre presets), so after loading one every block's bar names it and the menu
   lists them under "VoxStack presets" / "AmpStack presets". The Diesl plugins offer their presets to the host

@@ -25,13 +25,13 @@ struct KitItem
     bool optional = false;
 };
 
-inline const std::array<KitItem, 11>& soundKit()
+inline const std::array<KitItem, 12>& soundKit()
 {
     auto space = [] (int i) {
         const auto& s = openAirSpaces()[(size_t) i];
         return KitItem { s.id, Library::Kind::cab, s.folder, s.title, s.usedFor, s.url, s.credit, true };
     };
-    static const std::array<KitItem, 11> items { {
+    static const std::array<KitItem, 12> items { {
         { "ac30", Library::Kind::amp, "Amps/Vox AC30", "Vox AC30S1 head-only 10-pack",
           "clean, chime, brit pop, indie crunch", "https://www.tone3000.com/tones/ac30s1-head-only-10-pack-eq-neutral-55221" },
         { "jcm800", Library::Kind::amp, "Amps/Marshall JCM800", "Marshall JCM800 2203 (no cab)",
@@ -46,6 +46,10 @@ inline const std::array<KitItem, 11>& soundKit()
           "cabinet for the JCM800 and AC30", "https://www.tone3000.com/tones/celestion-greenback-marshall-1960tv-4x12-sm57-45022" },
         { "v30", Library::Kind::cab, "Cabs/Mesa 4x12 V30", "Mesa Oversized 4x12, V30",
           "cabinet for the 5150, Orange and metal", "https://www.tone3000.com/tones/mesa-os-4x12-v30-sm57-sm58-at2020-stereo-room-32550" },
+        // Electric made acoustic: a NAM capture of the Zoom AC-3 Acoustic Creator into a Boss Acoustic Singer, miked
+        // (amp and speaker in the capture, so the Cab stays off). For the Acoustic - Sim presets; optional.
+        { "ac3", Library::Kind::amp, "Amps/Acoustic Sim Zoom AC-3 (full rig)", "Zoom AC-3 into Boss Acoustic Singer (full rig)",
+          "acoustic guitar from an electric", "https://www.tone3000.com/tones/acoustic-guitar-26817", nullptr, true },
         // The Reverb's spaces (shared/modules/reverb/Spaces.h), optional.
         space (0), space (1), space (2), space (3),
     } };
@@ -65,6 +69,7 @@ inline const KitItem* kitItemForFile (const juce::File& file)
         { "bassman", { "bassman", "c12na" } },
         { "greenback", { "greenback", "1960" } },
         { "v30", { "v30", "mesa", "vintage 30" } },
+        { "ac3", { "acoustic", "ac-3", "zoom" } },
         { "typing", { "terrys_typing" } },
         { "stairway", { "stairwell", "stairway" } },
         { "spokane", { "spokane" } },

@@ -831,6 +831,7 @@ TEST ("sound kit: dropped downloads land in the right folder")
     CHECK (byName ("Mesa OS 4x12 V30 SM57.wav") == "v30");
     CHECK (byName ("02. Historic Chime - Gain 2.nam") == "none"); // the pack's captures do not say AC30
     CHECK (byName ("EVH 5150 III Red Bright.wav") == "none");      // an IR is never an amp
+    CHECK (byName ("Acoustic.nam") == "ac3");                      // the acoustic simulator capture
 
     AmpStackProcessor p;
     KitPanel panel (p);

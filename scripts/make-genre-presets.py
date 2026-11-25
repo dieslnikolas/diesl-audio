@@ -37,6 +37,8 @@ V30 = "@Cabs/Mesa 4x12 V30|v30 sm57 1"
 # Guitar bodies for the acoustic sim, written by AmpStack itself (src/dsp/AcousticBody.h).
 DREADNOUGHT = "@Cabs/Diesl Acoustic Body|dreadnought body"
 PARLOR = "@Cabs/Diesl Acoustic Body|parlor body"
+# The acoustic simulator capture (sound kit, optional download).
+AC3 = "@Amps/Acoustic Sim Zoom AC-3 (full rig)|"
 
 def jcm(ch):
     if ch == "CLEAN":
@@ -154,17 +156,22 @@ PRESETS = {
         amp_on=0, gate_threshold=-75, comp_on=1, comp_threshold=-24, comp_ratio=3, comp_attack=12, comp_release=150,
         comp_makeup=5, eq_lowcut=85, eq_low=-1, eq_mid1=-3, eq_mid1_freq=250, eq_mid2=1.5, eq_mid2_freq=3500,
         eq_high=2.5, eq_highcut=16000, dbl_on=1, dbl_mix=0.35, dbl_width=0.7, dbl_spread=20, dbl_humanize=0.4)),
-    # Acoustic sim: an electric guitar made acoustic. No amp; the Cab plays a guitar body IR that AmpStack writes
-    # into the library (Cabs/Diesl Acoustic Body); the EQ takes out the pickup's mid honk and adds the string
-    # sparkle an acoustic has, a fast compressor gives the pick attack, the doubler some width.
-    "Acoustic - Sim Dreadnought": ((None, DREADNOUGHT, {}), dict(
-        amp_on=0, cab_level=12, gate_threshold=-70, comp_on=1, comp_threshold=-28, comp_ratio=4, comp_attack=3, comp_release=120,
-        comp_makeup=5, eq_lowcut=90, eq_low=-2, eq_mid1=-4, eq_mid1_freq=550, eq_mid2=3, eq_mid2_freq=4500,
-        eq_high=6, eq_highcut=18000, dbl_on=1, dbl_mix=0.35, dbl_width=0.8, dbl_spread=18, dbl_humanize=0.4)),
-    "Acoustic - Sim Parlor": ((None, PARLOR, {}), dict(
-        amp_on=0, cab_level=12, gate_threshold=-70, comp_on=1, comp_threshold=-28, comp_ratio=4, comp_attack=3, comp_release=100,
-        comp_makeup=5, eq_lowcut=110, eq_low=-3, eq_mid1=-3, eq_mid1_freq=450, eq_mid2=2, eq_mid2_freq=3000,
-        eq_high=5, eq_highcut=17000, dbl_on=1, dbl_mix=0.3, dbl_width=0.7, dbl_spread=15, dbl_humanize=0.4)),
+    # Acoustic sim: an electric guitar made acoustic. The real thing is a capture of an acoustic simulator pedal
+    # (Zoom AC-3 into a Boss Acoustic Singer, miked: amp and speaker inside, so no Cab); the EQ only trims the lows
+    # a little and adds air, a fast compressor gives the pick attack, the doubler some width. (The synthetic guitar
+    # body IRs of the first try sounded like nothing, 2026-11-25; only the 12-string variant keeps them.)
+    "Acoustic - Sim AC-3": (AC3, dict(
+        gate_threshold=-70, comp_on=1, comp_threshold=-26, comp_ratio=3, comp_attack=5, comp_release=120,
+        comp_makeup=4, eq_lowcut=80, eq_low=-1, eq_high=2, eq_highcut=18000,
+        dbl_on=1, dbl_mix=0.3, dbl_width=0.7, dbl_spread=16, dbl_humanize=0.4)),
+    "Acoustic - Sim AC-3 Strummed": (AC3, dict(
+        gate_threshold=-70, comp_on=1, comp_threshold=-28, comp_ratio=4, comp_attack=10, comp_release=150,
+        comp_makeup=5, eq_lowcut=100, eq_low=-2, eq_mid1=-2, eq_mid1_freq=300, eq_high=3, eq_highcut=18000,
+        dbl_on=1, dbl_mix=0.5, dbl_width=1, dbl_spread=20, dbl_humanize=0.5)),
+    "Acoustic - Sim AC-3 12-string": (AC3, dict(
+        gate_threshold=-70, pitch_on=1, shift_semitones=12, shift_mix=0.35, comp_on=1, comp_threshold=-26,
+        comp_ratio=3, comp_attack=5, comp_release=120, comp_makeup=4, eq_lowcut=90, eq_high=3, eq_highcut=18000,
+        dbl_on=1, dbl_mix=0.4, dbl_width=0.9, dbl_spread=20, dbl_humanize=0.5)),
     "Acoustic - Sim 12-string": ((None, DREADNOUGHT, {}), dict(
         amp_on=0, cab_level=12, gate_threshold=-70, pitch_on=1, shift_semitones=12, shift_mix=0.35, comp_on=1, comp_threshold=-28,
         comp_ratio=4, comp_attack=3, comp_release=120, comp_makeup=5, eq_lowcut=100, eq_low=-2, eq_mid1=-4,
@@ -212,7 +219,8 @@ for d in factory_dirs:
 generated_names = set(PRESETS) | {"Style - Gojira-ish Tight Metal", "Style - Mayer-ish Clean", "Style - Blink-ish Pop Punk",
                                   "Nikous - Rhythm L (blues crunch)", "Nikous - Rhythm R (blues crunch)", "Nikous - Bass (DI)",
                                   "Nikous - Rhythm L", "Nikous - Rhythm R", "Nikous - Lead clean", "Nikous - High gain",
-                                  "Nikous - Acoustic", "Nikous - Bass", "Nikous - Bass from guitar"}
+                                  "Nikous - Acoustic", "Nikous - Bass", "Nikous - Bass from guitar",
+                                  "Acoustic - Sim Dreadnought", "Acoustic - Sim Parlor"}
 for d in factory_dirs:
     if d.exists():
         for f in d.rglob("*.ampstack"):

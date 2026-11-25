@@ -1,27 +1,27 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AmpStack model="" impulse="@Cabs/Diesl Acoustic Body|dreadnought body">
+<AmpStack model="@Amps/Acoustic Sim Zoom AC-3 (full rig)|" impulse="">
   <PARAM id="amp_input" value="0.0"/>
   <PARAM id="amp_normalise" value="1.0"/>
-  <PARAM id="amp_on" value="0.0"/>
+  <PARAM id="amp_on" value="1.0"/>
   <PARAM id="amp_output" value="0.0"/>
   <PARAM id="bass_drive" value="0.3"/>
   <PARAM id="bass_level" value="-6.0"/>
   <PARAM id="bass_on" value="0.0"/>
   <PARAM id="bass_tone" value="400.0"/>
-  <PARAM id="cab_level" value="12.0"/>
-  <PARAM id="cab_on" value="1.0"/>
-  <PARAM id="comp_attack" value="3.0"/>
+  <PARAM id="cab_level" value="0.0"/>
+  <PARAM id="cab_on" value="0.0"/>
+  <PARAM id="comp_attack" value="10.0"/>
   <PARAM id="comp_makeup" value="5.0"/>
   <PARAM id="comp_on" value="1.0"/>
   <PARAM id="comp_ratio" value="4.0"/>
-  <PARAM id="comp_release" value="120.0"/>
+  <PARAM id="comp_release" value="150.0"/>
   <PARAM id="comp_threshold" value="-28.0"/>
-  <PARAM id="dbl_humanize" value="0.4"/>
-  <PARAM id="dbl_mix" value="0.35"/>
+  <PARAM id="dbl_humanize" value="0.5"/>
+  <PARAM id="dbl_mix" value="0.5"/>
   <PARAM id="dbl_on" value="1.0"/>
-  <PARAM id="dbl_spread" value="18.0"/>
-  <PARAM id="dbl_width" value="0.8"/>
+  <PARAM id="dbl_spread" value="20.0"/>
+  <PARAM id="dbl_width" value="1.0"/>
   <PARAM id="dly_division" value="5.0"/>
   <PARAM id="dly_feedback" value="0.3"/>
   <PARAM id="dly_mix" value="0.25"/>
@@ -30,14 +30,14 @@
   <PARAM id="dly_sync" value="1.0"/>
   <PARAM id="dly_time" value="380.0"/>
   <PARAM id="dly_tone" value="4000.0"/>
-  <PARAM id="eq_high" value="6.0"/>
+  <PARAM id="eq_high" value="3.0"/>
   <PARAM id="eq_highcut" value="18000.0"/>
   <PARAM id="eq_low" value="-2.0"/>
-  <PARAM id="eq_lowcut" value="90.0"/>
-  <PARAM id="eq_mid1" value="-4.0"/>
-  <PARAM id="eq_mid1_freq" value="550.0"/>
-  <PARAM id="eq_mid2" value="3.0"/>
-  <PARAM id="eq_mid2_freq" value="4500.0"/>
+  <PARAM id="eq_lowcut" value="100.0"/>
+  <PARAM id="eq_mid1" value="-2.0"/>
+  <PARAM id="eq_mid1_freq" value="300.0"/>
+  <PARAM id="eq_mid2" value="0.0"/>
+  <PARAM id="eq_mid2_freq" value="2000.0"/>
   <PARAM id="eq_on" value="1.0"/>
   <PARAM id="eq_steep" value="0.0"/>
   <PARAM id="gate_attack" value="0.8"/>
@@ -51,7 +51,7 @@
   <PARAM id="oct_down" value="0.7"/>
   <PARAM id="oct_dry" value="1.0"/>
   <PARAM id="oct_up" value="0.0"/>
-  <PARAM id="out_gain" value="8.2"/>
+  <PARAM id="out_gain" value="0.0"/>
   <PARAM id="pedal_input" value="0.0"/>
   <PARAM id="pedal_on" value="0.0"/>
   <PARAM id="pedal_output" value="0.0"/>
