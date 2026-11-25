@@ -226,6 +226,8 @@ std::unique_ptr<juce::Component> DoublerModule::createPage (juce::AudioProcessor
 std::vector<FactoryBlockPreset> DoublerModule::getFactoryPresets() const
 {
     return {
+        { "Backing width", { { ids::mix, 0.3f }, { ids::width, 1.0f }, { ids::spread, 25 }, { ids::humanize, 0.6f } }, "Vox", "backing bus, wider" },
+
         { "Tight double", { { ids::mix, 0.8f }, { ids::width, 1.0f }, { ids::spread, 10 }, { ids::humanize, 0.25f } }, "Guitar", "rhythm, punk walls" },
         { "Loose double", { { ids::mix, 0.7f }, { ids::width, 1.0f }, { ids::spread, 25 }, { ids::humanize, 0.8f } }, "Guitar", "big indie chords" },
         { "Subtle widen", { { ids::mix, 0.4f }, { ids::width, 0.6f }, { ids::spread, 14 }, { ids::humanize, 0.4f } }, "Guitar", "cleans, a touch of width" },

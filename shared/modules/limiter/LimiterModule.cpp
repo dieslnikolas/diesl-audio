@@ -153,6 +153,8 @@ std::unique_ptr<juce::Component> LimiterModule::createPage (juce::AudioProcessor
 std::vector<FactoryBlockPreset> LimiterModule::getFactoryPresets() const
 {
     return {
+        { "Game master -1 dB", { { ids::mode, 1.0f }, { ids::ceiling, -1.0f }, { ids::release, 40.0f } }, "Game", "every game file's ceiling" },
+
         { "Safety -1 dB", { { ids::ceiling, -1.0f }, { ids::release, 80.0f } }, "Vox", "every track, just in case" },
         { "Tight vocal", { { ids::ceiling, -2.0f }, { ids::release, 40.0f } }, "Vox", "loud, shouted takes" },
         { "Smooth bus", { { ids::ceiling, -1.0f }, { ids::release, 200.0f } }, "Bus", "buses, slower recovery" },

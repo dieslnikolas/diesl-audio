@@ -181,3 +181,34 @@ TEST ("block presets: an update to a shipped preset reaches its file; your own p
     CHECK (root.getChildFile ("Comp/User/Mine" + juce::String (BlockPresets::extension)).loadFileAsString() == mine);
     root.deleteRecursively();
 }
+
+TEST ("block presets: a chain preset's version of a block is a preset under its name; hosts pick presets by name")
+{
+    const auto root = freshRoot();
+    ModuleProcessor p (std::make_unique<CompModule>());
+    auto& s = p.getState();
+    auto spec = BlockPresetSpec::forModule (p.getModule());
+    // As VoxStack passes "Pop lead": values of several blocks, only the compressor's are used.
+    spec.derived.push_back ({ "Pop lead", "VoxStack presets",
+                              { { CompModule::ids::threshold, -26.0f }, { CompModule::ids::ratio, 2.5f }, { "eq_low", 3.0f } }, {} });
+    BlockPresets presets (s, spec, root);
+    CHECK (presets.getSources().contains ("VoxStack presets"));
+    CHECK (presets.isFactory ("Pop lead"));
+    CHECK (! presets.save ("Pop lead")); // a chain preset's name is not free for your own
+    CHECK (presets.load ("Pop lead"));
+    CHECK (presets.findMatch() == "Pop lead");
+    CHECK_NEAR (s.getRawParameterValue (CompModule::ids::threshold)->load(), -26.0f, 0.01f);
+    CHECK (root.getChildFile ("Comp/Factory/Pop lead.blockpreset").existsAsFile() == false); // never written
+
+    // The Diesl plugin's programs are its presets: a host picks "Kick punch" and the plugin shows it.
+    ModuleProcessor host (std::make_unique<CompModule>());
+    int kick = -1;
+    for (int i = 0; i < host.getNumPrograms(); ++i)
+        if (host.getProgramName (i) == "Kick punch")
+            kick = i;
+    CHECK (kick > 0);
+    host.setCurrentProgram (kick);
+    CHECK (host.getCurrentProgram() == kick);
+    CHECK_NEAR (host.getState().getRawParameterValue (CompModule::ids::threshold)->load(), -15.0f, 0.01f);
+    root.deleteRecursively();
+}

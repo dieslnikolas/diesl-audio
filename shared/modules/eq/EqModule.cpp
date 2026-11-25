@@ -808,6 +808,33 @@ std::unique_ptr<juce::Component> EqModule::createPage (juce::AudioProcessorValue
 std::vector<FactoryBlockPreset> EqModule::getFactoryPresets() const
 {
     return {
+        // The Nikous Mix template's settings (buses, drums, synths, returns, game), so its tracks show a name.
+        { "Master subsonic + air", { { ids::lowCut, 25.0f }, { ids::highCut, 20000.0f }, { ids::high, 1.5f } }, "Bus", "master: below 25 Hz out, air" },
+        { "Lead vocal bus", { { ids::lowCut, 80.0f }, { ids::highCut, 20000.0f }, { ids::high, 1.0f } }, "Bus", "lows out, a touch of air" },
+        { "Backing vocal bus", { { ids::lowCut, 140.0f }, { ids::highCut, 20000.0f } }, "Bus", "thin them under the lead" },
+        { "Choir bus", { { ids::lowCut, 180.0f }, { ids::highCut, 20000.0f }, { ids::high, -1.5f } }, "Bus", "thin and a little darker" },
+        { "Rhythm guitar bus", { { ids::lowCut, 100.0f }, { ids::highCut, 20000.0f }, { ids::mid1, -1.0f }, { ids::mid1Freq, 220.0f }, { ids::mid2, 1.0f }, { ids::mid2Freq, 3500.0f } }, "Bus", "tight lows, less mud, presence" },
+        { "Lead guitar bus", { { ids::lowCut, 100.0f }, { ids::highCut, 20000.0f } }, "Bus", "just the lows out" },
+        { "Acoustic bus", { { ids::lowCut, 80.0f }, { ids::highCut, 20000.0f }, { ids::high, 1.0f } }, "Bus", "lows out, air on top" },
+        { "Low cut 25 Hz", { { ids::lowCut, 25.0f }, { ids::highCut, 20000.0f } }, "Bus", "subsonic only" },
+        { "Low cut 30 Hz", { { ids::lowCut, 30.0f }, { ids::highCut, 20000.0f } }, "Bus", "bass, synth bus: rumble out" },
+        { "Low cut 40 Hz", { { ids::lowCut, 40.0f }, { ids::highCut, 20000.0f } }, "Bus", "parallel and SFX buses" },
+        { "Low cut 120 Hz", { { ids::lowCut, 120.0f }, { ids::highCut, 20000.0f } }, "Bus", "voices, thin sources" },
+        { "Delay return", { { ids::lowCut, 250.0f }, { ids::highCut, 20000.0f } }, "Bus", "echoes without low mud" },
+        { "Drums bus", { { ids::lowCut, 30.0f }, { ids::highCut, 20000.0f }, { ids::high, 1.5f } }, "Drums", "rumble out, a little air" },
+        { "Kick", { { ids::lowCut, 30.0f }, { ids::highCut, 20000.0f }, { ids::low, 2.0f }, { ids::mid1, -4.0f }, { ids::mid1Freq, 350.0f }, { ids::mid2, 3.0f }, { ids::mid2Freq, 4000.0f } }, "Drums", "punch at 60, box out, click" },
+        { "Snare", { { ids::lowCut, 90.0f }, { ids::highCut, 20000.0f }, { ids::mid1, 2.0f }, { ids::mid1Freq, 200.0f }, { ids::mid2, 2.0f }, { ids::mid2Freq, 5000.0f } }, "Drums", "body at 200, crack at 5k" },
+        { "Toms", { { ids::lowCut, 60.0f }, { ids::highCut, 20000.0f }, { ids::mid1, -3.0f }, { ids::mid1Freq, 400.0f }, { ids::mid2, 2.0f }, { ids::mid2Freq, 4000.0f } }, "Drums", "box out at 400, attack at 4k" },
+        { "Overheads", { { ids::lowCut, 180.0f }, { ids::highCut, 20000.0f }, { ids::high, 2.0f }, { ids::mid1, -2.0f }, { ids::mid1Freq, 400.0f } }, "Drums", "cymbals: lows out, air" },
+        { "Room mics", { { ids::lowCut, 80.0f }, { ids::highCut, 10000.0f }, { ids::mid1, -2.0f }, { ids::mid1Freq, 500.0f } }, "Drums", "band-limited room" },
+        { "Drum machine", { { ids::lowCut, 30.0f }, { ids::highCut, 20000.0f }, { ids::mid1, -2.0f }, { ids::mid1Freq, 400.0f } }, "Drums", "whole kit: lows, 400 dip" },
+        { "Drum crush", { { ids::lowCut, 60.0f }, { ids::highCut, 10000.0f } }, "Drums", "parallel smash, band-limited" },
+        { "Synth lead", { { ids::lowCut, 100.0f }, { ids::highCut, 20000.0f }, { ids::high, 1.0f }, { ids::mid1, -1.5f }, { ids::mid1Freq, 500.0f } }, "Instruments", "high-pass, mid dip, air" },
+        { "Pad", { { ids::lowCut, 100.0f }, { ids::highCut, 12000.0f }, { ids::mid1, -2.0f }, { ids::mid1Freq, 500.0f } }, "Instruments", "band-limited, mid dip" },
+        { "Synth bass", { { ids::lowCut, 30.0f }, { ids::highCut, 20000.0f }, { ids::mid1, -2.0f }, { ids::mid1Freq, 300.0f } }, "Instruments", "rumble and mud out" },
+        { "Radio voice", { { ids::lowCut, 300.0f }, { ids::highCut, 3500.0f }, { ids::mid2, 4.0f }, { ids::mid2Freq, 1500.0f } }, "Game", "band-pass 300 Hz - 3.5 kHz" },
+        { "PA horn", { { ids::lowCut, 400.0f }, { ids::highCut, 3000.0f }, { ids::mid2, 5.0f }, { ids::mid2Freq, 1800.0f } }, "Game", "loudspeaker band, 1.8k bite" },
+
         { "Flat", { { ids::lowCut, 20.0f }, { ids::highCut, 20000.0f } }, "Guitar", "start from zero" },
         { "Tighten low end", { { ids::lowCut, 110.0f }, { ids::low, -2.0f } }, "Guitar", "high gain, busy mixes" },
         { "Cut mud 300 Hz", { { ids::mid1, -4.0f }, { ids::mid1Freq, 300.0f } }, "Guitar", "boomy cabs, dark amps" },

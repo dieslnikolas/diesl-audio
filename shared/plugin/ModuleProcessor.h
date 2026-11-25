@@ -29,16 +29,19 @@ public:
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return module->getTailSeconds(); }
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
+    // The block presets (factory and your own) as host presets, so a host or a script can pick one by name (the
+    // Nikous Mix template does). Program 0 is "no preset".
+    int getNumPrograms() override { return 1 + hostPresets().getAllNames().size(); }
+    int getCurrentProgram() override;
+    void setCurrentProgram (int index) override;
+    const juce::String getProgramName (int index) override;
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     EffectModule& getModule() { return *module; }
+    BlockPresets& hostPresets();
     // Low latency (the bolt in the header, for modules that support it); saved with the plugin's state.
     void setLowLatency (bool on);
     bool isLowLatency() const { return lowLatency; }
@@ -48,6 +51,7 @@ public:
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
 
 private:
+    std::unique_ptr<BlockPresets> programs; // made on first use (it reads and writes the preset folders)
     static BusesProperties busesFor (const EffectModule&);
     void processChunk (juce::AudioBuffer<float>& buffer, int start, int n);
 

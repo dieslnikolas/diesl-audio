@@ -207,6 +207,29 @@ std::unique_ptr<juce::Component> CompModule::createPage (juce::AudioProcessorVal
 std::vector<FactoryBlockPreset> CompModule::getFactoryPresets() const
 {
     return {
+        // The Nikous Mix template's settings, so its tracks show a name.
+        { "Master glue", { { ids::type, 3.0f }, { ids::threshold, -10.0f }, { ids::ratio, 2.0f }, { ids::attack, 30.0f }, { ids::release, 150.0f }, { ids::makeup, 0.0f } }, "Bus", "master: slow, gentle glue" },
+        { "Vocal bus glue", { { ids::type, 3.0f }, { ids::threshold, -10.0f }, { ids::ratio, 2.0f }, { ids::attack, 20.0f }, { ids::release, 150.0f }, { ids::makeup, 1.0f } }, "Bus", "vocal / acoustic bus" },
+        { "Backing bus glue", { { ids::type, 3.0f }, { ids::threshold, -12.0f }, { ids::ratio, 3.0f }, { ids::attack, 15.0f }, { ids::release, 120.0f }, { ids::makeup, 2.0f } }, "Bus", "backing vocals together" },
+        { "Choir bus glue", { { ids::type, 3.0f }, { ids::threshold, -12.0f }, { ids::ratio, 2.0f }, { ids::attack, 30.0f }, { ids::release, 200.0f }, { ids::makeup, 1.0f } }, "Bus", "slow, choir and stacks" },
+        { "Rhythm bus glue", { { ids::type, 3.0f }, { ids::threshold, -10.0f }, { ids::ratio, 2.0f }, { ids::attack, 30.0f }, { ids::release, 100.0f }, { ids::makeup, 1.0f } }, "Bus", "rhythm guitars together" },
+        { "Lead guitar bus glue", { { ids::type, 3.0f }, { ids::threshold, -10.0f }, { ids::ratio, 2.0f }, { ids::attack, 20.0f }, { ids::release, 120.0f }, { ids::makeup, 1.0f } }, "Bus", "leads, gentle" },
+        { "Bass bus glue", { { ids::type, 3.0f }, { ids::threshold, -12.0f }, { ids::ratio, 3.0f }, { ids::attack, 30.0f }, { ids::release, 150.0f }, { ids::makeup, 2.0f } }, "Bus", "bass, slow 3:1" },
+        { "Synth bus glue", { { ids::type, 3.0f }, { ids::threshold, -10.0f }, { ids::ratio, 2.0f }, { ids::attack, 30.0f }, { ids::release, 200.0f }, { ids::makeup, 1.0f } }, "Bus", "synths, slow release" },
+        { "Drums bus", { { ids::type, 3.0f }, { ids::threshold, -15.0f }, { ids::ratio, 4.0f }, { ids::attack, 30.0f }, { ids::release, 100.0f }, { ids::makeup, 3.0f } }, "Drums", "4:1, transients stay" },
+        { "Pump (sidechain kick)", { { ids::type, 0.0f }, { ids::threshold, -30.0f }, { ids::ratio, 8.0f }, { ids::attack, 1.0f }, { ids::release, 120.0f }, { ids::makeup, 0.0f }, { ids::sidechain, 1.0f } }, "Bus", "ducks under the key on 3/4" },
+        { "Duck under vocal", { { ids::type, 0.0f }, { ids::threshold, -32.0f }, { ids::ratio, 2.5f }, { ids::attack, 10.0f }, { ids::release, 150.0f }, { ids::makeup, 0.0f }, { ids::sidechain, 1.0f } }, "Bus", "dips while the vocal sings" },
+        { "Parallel crush", { { ids::type, 2.0f }, { ids::threshold, -24.0f }, { ids::ratio, 8.0f }, { ids::attack, 1.0f }, { ids::release, 80.0f }, { ids::makeup, 6.0f } }, "Bus", "parallel return: 8:1 fast" },
+        { "Kick punch", { { ids::type, 2.0f }, { ids::threshold, -15.0f }, { ids::ratio, 4.0f }, { ids::attack, 20.0f }, { ids::release, 80.0f }, { ids::makeup, 3.0f } }, "Drums", "4:1, the click through" },
+        { "Snare punch", { { ids::type, 2.0f }, { ids::threshold, -15.0f }, { ids::ratio, 4.0f }, { ids::attack, 10.0f }, { ids::release, 80.0f }, { ids::makeup, 3.0f } }, "Drums", "4:1, fast attack" },
+        { "Overheads control", { { ids::type, 0.0f }, { ids::threshold, -12.0f }, { ids::ratio, 2.0f }, { ids::attack, 30.0f }, { ids::release, 150.0f }, { ids::makeup, 1.0f } }, "Drums", "slow 2:1" },
+        { "Room smash", { { ids::type, 2.0f }, { ids::threshold, -25.0f }, { ids::ratio, 8.0f }, { ids::attack, 1.0f }, { ids::release, 60.0f }, { ids::makeup, 6.0f } }, "Drums", "8:1, blend it low" },
+        { "Drum crush", { { ids::type, 2.0f }, { ids::threshold, -30.0f }, { ids::ratio, 10.0f }, { ids::attack, 1.0f }, { ids::release, 50.0f }, { ids::makeup, 6.0f } }, "Drums", "10:1 parallel smash" },
+        { "Synth bass control", { { ids::type, 0.0f }, { ids::threshold, -18.0f }, { ids::ratio, 4.0f }, { ids::attack, 10.0f }, { ids::release, 100.0f }, { ids::makeup, 3.0f } }, "Instruments", "even synth bass" },
+        { "Game SFX bus", { { ids::type, 0.0f }, { ids::threshold, -14.0f }, { ids::ratio, 3.0f }, { ids::attack, 5.0f }, { ids::release, 80.0f }, { ids::makeup, 2.0f } }, "Game", "a group of sounds together" },
+        { "Radio squash", { { ids::type, 2.0f }, { ids::threshold, -24.0f }, { ids::ratio, 6.0f }, { ids::attack, 3.0f }, { ids::release, 60.0f }, { ids::makeup, 3.0f } }, "Game", "squashed radio voice" },
+        { "Robot control", { { ids::type, 0.0f }, { ids::threshold, -18.0f }, { ids::ratio, 4.0f }, { ids::attack, 5.0f }, { ids::release, 80.0f }, { ids::makeup, 3.0f } }, "Game", "machine voice even" },
+
         { "Gentle leveling", { { ids::threshold, -18.0f }, { ids::ratio, 2.0f }, { ids::attack, 15.0f }, { ids::release, 200.0f }, { ids::makeup, 3.0f } }, "Guitar", "cleans, even dynamics" },
         { "Country squash", { { ids::threshold, -30.0f }, { ids::ratio, 8.0f }, { ids::attack, 2.0f }, { ids::release, 100.0f }, { ids::makeup, 9.0f } }, "Guitar", "chicken picking, clean leads" },
         { "Sustain for leads", { { ids::threshold, -32.0f }, { ids::ratio, 6.0f }, { ids::attack, 20.0f }, { ids::release, 400.0f }, { ids::makeup, 9.0f } }, "Guitar", "solos, long notes" },

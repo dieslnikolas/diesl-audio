@@ -855,6 +855,18 @@ std::unique_ptr<juce::Component> ReverbModule::createPage (juce::AudioProcessorV
 std::vector<FactoryBlockPreset> ReverbModule::factoryPresets()
 {
     return {
+        // FX returns of the Nikous Mix template: 100 % wet with Return on (Diesl Reverb only).
+        { "Plate return", { { ids::size, 0.45f }, { ids::decay, 1.8f }, { ids::predelay, 25 }, { ids::tone, 8000 }, { ids::lowCut, 200 },
+                            { ids::highCut, 9000 }, { ids::mix, 1.0f }, { ids::wetOnly, 1.0f } }, "Bus", "vocal plate return, 1.8 s" },
+        { "Room return", { { ids::size, 0.15f }, { ids::decay, 0.8f }, { ids::predelay, 4 }, { ids::tone, 7000 }, { ids::lowCut, 100 },
+                           { ids::highCut, 10000 }, { ids::mix, 1.0f }, { ids::wetOnly, 1.0f } }, "Bus", "drum room return, 0.8 s" },
+        { "Hall return", { { ids::size, 0.75f }, { ids::decay, 3.0f }, { ids::predelay, 30 }, { ids::tone, 6000 }, { ids::lowCut, 150 },
+                           { ids::highCut, 8000 }, { ids::mix, 1.0f }, { ids::wetOnly, 1.0f } }, "Bus", "choir / pad hall return, 3 s" },
+        { "Ambient return", { { ids::size, 1.0f }, { ids::decay, 8.0f }, { ids::predelay, 60 }, { ids::tone, 4000 }, { ids::lowCut, 200 },
+                              { ids::highCut, 6000 }, { ids::mix, 1.0f }, { ids::wetOnly, 1.0f } }, "Bus", "8 s dark wash return" },
+        { "PA concrete", { { ids::size, 0.2f }, { ids::decay, 1.2f }, { ids::predelay, 10 }, { ids::tone, 5000 }, { ids::lowCut, 300 },
+                           { ids::highCut, 5000 }, { ids::mix, 0.3f } }, "Game", "loudspeaker in a hall" },
+
         { "Small room", { { ids::size, 0.2f }, { ids::decay, 0.6f }, { ids::predelay, 5 }, { ids::tone, 7000 }, { ids::mix, 0.18f } }, "Guitar", "rhythm, natural space" },
         { "Plate", { { ids::size, 0.45f }, { ids::decay, 1.8f }, { ids::predelay, 20 }, { ids::tone, 9000 },
                      { ids::lowCut, 250 }, { ids::highCut, 12000 }, { ids::mix, 0.22f } }, "Guitar", "cleans, leads" },

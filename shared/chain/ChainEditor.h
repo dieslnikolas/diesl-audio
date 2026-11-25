@@ -26,6 +26,8 @@ public:
 
     void selectBlock (int index);
     int getSelectedBlock() const { return selected; }
+    // What the selected block's preset bar shows (a preset name, "name  *", or "- Gate presets -").
+    juce::String getBlockPresetText() const { return blockPresets != nullptr ? blockPresets->getShownText() : juce::String(); }
     void setTunerOpen (bool open);
     bool isTunerOpen() const;
     // Runs change at once, or first asks what to do with unsaved edits to the current preset.

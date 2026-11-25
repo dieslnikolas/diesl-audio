@@ -222,6 +222,18 @@ std::unique_ptr<juce::Component> SaturationModule::createPage (juce::AudioProces
 std::vector<FactoryBlockPreset> SaturationModule::getFactoryPresets() const
 {
     return {
+        // The Nikous Mix template's settings, so its tracks show a name.
+        { "Console 4 dB", { { ids::type, 2 }, { ids::drive, 4 } }, "Bus", "console colour, 4 dB" },
+        { "Console 5 dB", { { ids::type, 2 }, { ids::drive, 5 } }, "Bus", "console colour, 5 dB" },
+        { "Console 6 dB", { { ids::type, 2 }, { ids::drive, 6 } }, "Bus", "console colour, 6 dB" },
+        { "Console 7 dB", { { ids::type, 2 }, { ids::drive, 7 } }, "Bus", "console colour, 7 dB" },
+        { "Console 8 dB", { { ids::type, 2 }, { ids::drive, 8 } }, "Bus", "console colour, 8 dB" },
+        { "Console 10 dB", { { ids::type, 2 }, { ids::drive, 10 } }, "Bus", "console colour, 10 dB" },
+        { "Console 12 dB", { { ids::type, 2 }, { ids::drive, 12 } }, "Bus", "console colour, 12 dB" },
+        { "Console 15 dB", { { ids::type, 2 }, { ids::drive, 15 } }, "Bus", "console colour, 15 dB" },
+        { "Tape 4 dB", { { ids::type, 0 }, { ids::drive, 4 } }, "Bus", "tape colour, 4 dB" },
+        { "Tape 14 dB", { { ids::type, 0 }, { ids::drive, 14 } }, "Bus", "tape colour, 14 dB" },
+
         { "Warm tape", { { ids::type, 0 }, { ids::drive, 4 } }, "Vox", "any vocal, felt more than heard" },
         { "Tube glow", { { ids::type, 1 }, { ids::drive, 6 } }, "Vox", "thicker, warmer lead" },
         { "Console colour", { { ids::type, 2 }, { ids::drive, 6 } }, "Vox", "Neve / API channel feel" },

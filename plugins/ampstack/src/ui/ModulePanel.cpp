@@ -521,6 +521,18 @@ void ModulePanel::rebuild()
         // A block that is a module brings its own presets, and the Reverb its space with them.
         if (auto* m = processor.getEffectModule (module))
             spec = diesl::BlockPresetSpec::forModule (*m);
+        // Every AmpStack preset that uses this block is also a preset of the block, under its own name: a block
+        // loaded with a genre preset shows that preset's name.
+        auto& pm = processor.getPresets();
+        for (const auto& name : pm.getPresetNames())
+            if (auto xml = juce::XmlDocument::parse (pm.fileFor (name)))
+            {
+                diesl::DerivedBlockPreset d { name, "AmpStack presets", {}, xml->getStringAttribute ("space") };
+                for (auto* p : xml->getChildWithTagNameIterator ("PARAM"))
+                    d.values[p->getStringAttribute ("id")] = (float) p->getDoubleAttribute ("value");
+                if (const auto on = d.values.find (info.enableId); on != d.values.end() && on->second > 0.5f)
+                    spec->derived.push_back (std::move (d));
+            }
         presetBar = std::make_unique<BlockPresetBar> (processor.getState(), std::move (*spec), colour);
         addAndMakeVisible (*presetBar);
     }

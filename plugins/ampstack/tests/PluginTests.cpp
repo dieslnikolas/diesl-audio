@@ -1604,11 +1604,15 @@ TEST ("block presets: AmpStack and the Diesl plugin share them; loading changes 
             {
                 for (const auto& [id, value] : preset.values)
                 {
+                    // Return (wet only) exists only in the Diesl Reverb / Delay plugins; AmpStack ignores it.
+                    if (juce::String (id).endsWith ("_return"))
+                        continue;
                     auto* param = p.getState().getParameter (id);
                     CHECK (param != nullptr && presets.getParameterIds().contains (id));
                     if (param != nullptr)
                         CHECK_NEAR (param->convertFrom0to1 (param->convertTo0to1 (value)), value, 0.051);
                 }
+                INFO (preset.name);
                 CHECK (presets.load (preset.name) && presets.findMatch (preset.name) == juce::String (preset.name));
             }
         }

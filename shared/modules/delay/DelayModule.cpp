@@ -178,6 +178,11 @@ std::vector<FactoryBlockPreset> DelayModule::getFactoryPresets() const
 {
     // Division index: 0 1/4, 1 1/8 dotted, 2 1/8, 3 1/8 triplet, 4 1/16, 5 1/4 dotted.
     return {
+        { "Quarter note return", { { ids::sync, 1 }, { ids::division, 0 }, { ids::feedback, 0.3f }, { ids::mix, 1.0f }, { ids::tone, 5000 },
+                          { ids::wetOnly, 1.0f } }, "Bus", "delay return, 1/4, filtered" },
+        { "PA slapback", { { ids::sync, 0 }, { ids::time, 110 }, { ids::feedback, 0.15f }, { ids::mix, 0.25f }, { ids::tone, 3000 } },
+          "Game", "loudspeaker slap" },
+
         { "Slapback", { { ids::sync, 0 }, { ids::time, 110 }, { ids::feedback, 0.1f }, { ids::mix, 0.25f }, { ids::tone, 3500 } }, "Guitar", "rockabilly, blues" },
         { "Dotted eighth", { { ids::sync, 1 }, { ids::division, 1 }, { ids::feedback, 0.35f }, { ids::mix, 0.25f }, { ids::tone, 4500 } }, "Guitar", "U2-style rhythm echo" },
         { "Quarter ping-pong", { { ids::sync, 1 }, { ids::division, 0 }, { ids::feedback, 0.4f }, { ids::mix, 0.25f },

@@ -154,6 +154,13 @@ TEST ("voxstack: the editor opens on every block and renders")
         juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
         auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
         CHECK (image.isValid());
+        // Every block "Pop lead" switches on shows a preset name, at least the chain preset's own.
+        if (p.getModule (block).isOn())
+        {
+            INFO (p.getModule (block).getInfo().name << ": " << e->getBlockPresetText());
+            CHECK (! e->getBlockPresetText().startsWith ("- "));
+            CHECK (! e->getBlockPresetText().endsWith ("*"));
+        }
         if (shotDir.isNotEmpty() && (block == 0 || block == 1 || block == 4 || block == 5 || block == 11))
         {
             const auto name = juce::String (p.getModule (block).getInfo().shortName);

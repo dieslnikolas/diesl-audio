@@ -2,6 +2,11 @@
 
 ## 2026-11-25
 
+- **Every block shows a preset**: a chain preset is also a preset of each block it switches on, under its own name
+  (VoxStack's "Pop lead", AmpStack's genre presets), so after loading one every block's bar names it and the menu
+  lists them under "VoxStack presets" / "AmpStack presets". The Diesl plugins offer their presets to the host
+  (programs), so a DAW or script can pick one by name. New presets for the Nikous Mix template's settings (buses,
+  drums, synths, returns with Return on, master, game): EQ, Comp, Saturation, Gate, Reverb, Delay, Doubler, Limiter.
 - **Build in 8 minutes instead of 70** (#36, first step): link-time optimisation only for releases
   (`scripts/deploy.sh --release`, CMake `DIESL_LTO`); every plugin x format used to spend about 2 minutes in its LTO
   link. `scripts/deploy.sh voxstack diesleq ...` builds and installs only the plugins you name.

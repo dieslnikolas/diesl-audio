@@ -108,6 +108,22 @@ void BlockPresets::refresh()
     };
     scan (factoryDir, factoryNames);
     scan (userDir, userNames);
+
+    // The chain presets' versions of the block: only this block's values; a name taken by a block preset stays it.
+    derivedNames.clear();
+    for (const auto& d : spec.derived)
+    {
+        if (cache.count (d.name) > 0 || derivedNames.contains (d.name))
+            continue;
+        Values values;
+        for (const auto& [id, v] : d.values)
+            if (paramIds.contains (id))
+                values[id] = v;
+        cache[d.name] = values;
+        if (d.file.isNotEmpty() && spec.currentFile)
+            files[d.name] = d.file;
+        derivedNames.add (d.name);
+    }
 }
 
 juce::String BlockPresets::sourceOf (const juce::String& name) const
@@ -117,6 +133,10 @@ juce::String BlockPresets::sourceOf (const juce::String& name) const
     for (const auto& p : spec.factory)
         if (name == p.name)
             return p.source;
+    if (derivedNames.contains (name))
+        for (const auto& d : spec.derived)
+            if (d.name == name)
+                return d.source;
     return factoryNames.contains (name) ? "Guitar" : juce::String(); // a factory file from an older version
 }
 
@@ -134,6 +154,8 @@ juce::StringArray BlockPresets::getSources() const
     for (const auto& n : factoryNames)
         if (const auto s = sourceOf (n); s.isNotEmpty())
             sources.addIfNotAlreadyThere (s);
+    for (const auto& n : derivedNames)
+        sources.addIfNotAlreadyThere (sourceOf (n));
     juce::StringArray ordered;
     for (const auto& s : blockPresetSources())
         if (sources.contains (s))
@@ -147,6 +169,9 @@ juce::StringArray BlockPresets::getFactoryNames (const juce::String& source) con
 {
     juce::StringArray names;
     for (const auto& n : factoryNames)
+        if (sourceOf (n) == source)
+            names.add (n);
+    for (const auto& n : derivedNames)
         if (sourceOf (n) == source)
             names.add (n);
     return names;
@@ -193,7 +218,7 @@ bool BlockPresets::load (const juce::String& name)
 bool BlockPresets::save (const juce::String& name)
 {
     const auto clean = name.trim();
-    if (clean.isEmpty() || factoryNames.contains (clean) || juce::File::createLegalFileName (clean).isEmpty())
+    if (clean.isEmpty() || factoryNames.contains (clean) || derivedNames.contains (clean) || juce::File::createLegalFileName (clean).isEmpty())
         return false;
 
     juce::XmlElement xml (rootTag);

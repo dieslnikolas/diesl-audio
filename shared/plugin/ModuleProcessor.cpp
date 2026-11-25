@@ -51,6 +51,30 @@ ModuleProcessor::ModuleProcessor (std::unique_ptr<EffectModule> m)
     module->attach (state);
 }
 
+BlockPresets& ModuleProcessor::hostPresets()
+{
+    if (programs == nullptr)
+        programs = std::make_unique<BlockPresets> (state, BlockPresetSpec::forModule (*module));
+    return *programs;
+}
+
+int ModuleProcessor::getCurrentProgram()
+{
+    const auto match = hostPresets().findMatch();
+    return match.isEmpty() ? 0 : 1 + hostPresets().getAllNames().indexOf (match);
+}
+
+void ModuleProcessor::setCurrentProgram (int index)
+{
+    if (index > 0)
+        hostPresets().load (hostPresets().getAllNames()[index - 1]);
+}
+
+const juce::String ModuleProcessor::getProgramName (int index)
+{
+    return index <= 0 ? juce::String ("- no preset -") : hostPresets().getAllNames()[index - 1];
+}
+
 bool ModuleProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto in = layouts.getMainInputChannelSet(), out = layouts.getMainOutputChannelSet();

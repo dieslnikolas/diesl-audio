@@ -404,7 +404,23 @@ void ChainEditor::selectBlock (int index)
     const juce::Colour colour (m.getInfo().colour);
     power = std::make_unique<PowerButton> (processor.getState(), m.getInfo().enableId, colour);
     addAndMakeVisible (*power);
-    blockPresets = std::make_unique<BlockPresetBar> (processor.getState(), BlockPresetSpec::forModule (m), colour);
+    // Every chain preset that uses this block is also a preset of the block, under its own name: a block loaded with
+    // "Pop lead" shows "Pop lead".
+    auto spec = BlockPresetSpec::forModule (m);
+    const juce::String enableId (m.getInfo().enableId);
+    for (const auto& preset : processor.getSpec().presets)
+    {
+        DerivedBlockPreset d { preset.name, processor.getSpec().name + " presets", {}, preset.file };
+        bool on = false;
+        for (const auto& [id, v] : preset.values)
+        {
+            d.values[id] = v;
+            on = on || (enableId == id && v > 0.5f);
+        }
+        if (on)
+            spec.derived.push_back (std::move (d));
+    }
+    blockPresets = std::make_unique<BlockPresetBar> (processor.getState(), std::move (spec), colour);
     addAndMakeVisible (*blockPresets);
     page = m.createPage (processor.getState());
     addAndMakeVisible (*page);

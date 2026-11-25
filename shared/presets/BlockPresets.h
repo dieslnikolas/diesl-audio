@@ -32,6 +32,16 @@ inline const juce::StringArray& blockPresetSources()
     return sources;
 }
 
+// A block preset that is part of a whole-chain preset (VoxStack's "Pop lead", AmpStack's genre presets): what that
+// preset sets in this block, under the chain preset's name. Not written as a file; the stacks pass them in, so a
+// block loaded with a chain preset shows its name and the block can be set to any chain preset's version of it.
+struct DerivedBlockPreset
+{
+    juce::String name, source; // "Pop lead", "VoxStack presets"
+    std::map<juce::String, float> values; // may hold other blocks' values too: only this block's are used
+    juce::String file;
+};
+
 // What a block's presets cover: the folder under Presets, the parameters (every id with the prefix except the
 // on/off switch) and the shipped presets.
 struct BlockPresetSpec
@@ -41,6 +51,7 @@ struct BlockPresetSpec
     juce::String enableId; // "eq_on": not stored; loading a preset switches the block on
     std::vector<FactoryBlockPreset> factory;
     juce::StringArray paramIds; // when set, these instead of every id with idPrefix
+    std::vector<DerivedBlockPreset> derived; // the chain presets' versions of this block (last in the menu)
 
     // Blocks that play a file (the Reverb's space): what the block plays now (stored with a saved preset,
     // compared when matching) and how to load a preset's file. Unset: presets carry values only.
@@ -78,7 +89,10 @@ public:
     juce::StringArray getSources() const;
     juce::String sourceOf (const juce::String& name) const; // empty for user presets
     juce::String hintOf (const juce::String& name) const;
-    bool isFactory (const juce::String& name) const { return factoryNames.contains (name) && ! userNames.contains (name); }
+    bool isFactory (const juce::String& name) const
+    {
+        return (factoryNames.contains (name) || derivedNames.contains (name)) && ! userNames.contains (name);
+    }
     juce::File getUserDirectory() const { return userDir; }
     juce::File getFactoryDirectory() const { return factoryDir; }
     juce::StringArray getParameterIds() const { return paramIds; }
@@ -112,7 +126,7 @@ private:
     juce::AudioProcessorValueTreeState& state;
     BlockPresetSpec spec;
     juce::File factoryDir, userDir;
-    juce::StringArray paramIds, factoryNames, userNames;
+    juce::StringArray paramIds, factoryNames, userNames, derivedNames;
     std::map<juce::String, Values> cache; // user entries replace factory ones of the same name
     std::map<juce::String, juce::String> files; // the preset's file, where it has one
 };
