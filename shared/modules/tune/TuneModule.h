@@ -61,6 +61,8 @@ public:
     // fast vibrato is followed less closely).
     int getLatencySamples() const override { return lowLatency.load() ? shifterLatency : latency; }
     void setLowLatency (bool on) override { lowLatency = on; }
+    bool supportsLowLatency() const override { return true; }
+    juce::String lowLatencyHelp() const override { return "Tune: about 3 ms instead of 18 (no wait for the analysis); the correction follows a fast vibrato a little later."; }
     size_t getMemoryEstimate (double r) const override { return (size_t) (r * 0.25 * 4 * 2 * maxChannels); }
 
     // For the page: the last pitches, sung and corrected (MIDI with fraction, negative without a pitch).

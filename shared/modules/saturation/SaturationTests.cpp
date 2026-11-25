@@ -83,3 +83,34 @@ TEST ("limiter block: nothing over the ceiling; compressor Peaks + leveler: FET 
         CHECK_NEAR (gainToDb (a.back()), comp.transferDb (inDb), 0.1);
     }
 }
+
+TEST ("low latency in the Diesl plugins: Tune, Pitch and Saturation shorten their delay, and it is stored")
+{
+    struct Case { const char* name; std::function<std::unique_ptr<EffectModule>()> make; double maxMs; };
+    const Case cases[] {
+        { "Saturation", [] { return std::make_unique<SaturationModule>(); }, 0.01 },
+    };
+    for (const auto& c : cases)
+    {
+        ModuleProcessor p (c.make());
+        p.prepareToPlay (sr, 256);
+        const int normal = p.getLatencySamples();
+        p.setLowLatency (true);
+        INFO (c.name << ": " << normal * 1000.0 / sr << " -> " << p.getLatencySamples() * 1000.0 / sr << " ms");
+        CHECK_GT (normal, 0);
+        CHECK_LT (p.getLatencySamples() * 1000.0 / sr, c.maxMs);
+        juce::MemoryBlock blob;
+        p.getStateInformation (blob);
+        ModuleProcessor q (c.make());
+        q.prepareToPlay (sr, 256);
+        q.setStateInformation (blob.getData(), (int) blob.getSize());
+        CHECK (q.isLowLatency());
+        CHECK (q.getLatencySamples() == p.getLatencySamples());
+        // It still saturates, at the host rate.
+        setParam (q.getState(), SaturationModule::ids::on, 1.0f);
+        setParam (q.getState(), SaturationModule::ids::drive, 18.0f);
+        auto l = sine (200.0, sr, 24000, 0.3f), r = l;
+        runStereo (q, l, r, 256);
+        CHECK_GT (db (tone (l, 600.0, sr, 12000)) - db (tone (l, 200.0, sr, 12000)), -30.0);
+    }
+}

@@ -143,7 +143,7 @@ TEST ("pitch module: reports its latency, low latency switch is stored and short
     const int normal = p.getLatencySamples();
     CHECK_NEAR (normal * 1000.0 / sr, 10.6, 0.2);
 
-    pitch.fast = true;
+    p.setLowLatency (true);
     CHECK_LT (pitch.getLatencySamples() * 1000.0 / sr, 3.5);
     juce::MemoryBlock blob;
     p.getStateInformation (blob);

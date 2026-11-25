@@ -39,6 +39,9 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     EffectModule& getModule() { return *module; }
+    // Low latency (the bolt in the header, for modules that support it); saved with the plugin's state.
+    void setLowLatency (bool on);
+    bool isLowLatency() const { return lowLatency; }
     juce::AudioProcessorValueTreeState& getState() { return state; }
 
     // Peaks since the editor last took them with exchange().
@@ -51,7 +54,7 @@ private:
     std::unique_ptr<EffectModule> module;
     juce::AudioProcessorValueTreeState state;
     int maxBlock = 0;
-    bool wasOn = false;
+    bool wasOn = false, lowLatency = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ModuleProcessor)
 };
@@ -74,6 +77,7 @@ private:
     DieslLookAndFeel lookAndFeel;
     DelayedTooltipWindow tooltips { this };
     PowerButton power;
+    IconButton lowLatencyButton { "Low latency mode", icons::bolt() };
     LevelMeter inMeter, outMeter;
     std::unique_ptr<juce::Component> page;
     BlockPresetBar presetBar;

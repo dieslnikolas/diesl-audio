@@ -108,13 +108,6 @@ namespace
     public:
         PitchPage (juce::AudioProcessorValueTreeState& s, PitchModule& m) : ModulePage (s, m)
         {
-            if (m.ownLowLatencySwitch)
-            {
-                auto* b = addSwitch ("Low latency", "About 3 ms instead of 10.6 on pick attacks and about half the delay on held "
-                                                    "notes, for a little more wobble. Fast licks stay playable.");
-                b->setToggleState (m.fast.load(), juce::dontSendNotification);
-                b->onClick = [&m, b] { m.fast = b->getToggleState(); };
-            }
             addKnob (PitchModule::ids::semitones, "Interval");
             addKnob (PitchModule::ids::mix, "Dry / Wet");
             addKnob (PitchModule::ids::tone, "Tone");

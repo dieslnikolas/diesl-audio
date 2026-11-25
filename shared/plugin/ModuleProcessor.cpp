@@ -128,11 +128,20 @@ void ModuleProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start,
     storeMax (outputPeak, peakOf (buffer, channels, start, n));
 }
 
+void ModuleProcessor::setLowLatency (bool on)
+{
+    lowLatency = on;
+    module->setLowLatency (on);
+    setLatencySamples (module->getLatencySamples());
+}
+
 void ModuleProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     if (auto xml = state.copyState().createXml())
     {
         module->saveExtraState (*xml);
+        if (module->supportsLowLatency())
+            xml->setAttribute ("lowLatency", lowLatency);
         copyXmlToBinary (*xml, destData);
     }
 }
@@ -159,6 +168,8 @@ void ModuleProcessor::setStateInformation (const void* data, int sizeInBytes)
                 }
         state.replaceState (tree);
         module->loadExtraState (*xml);
+        if (module->supportsLowLatency())
+            setLowLatency (xml->getBoolAttribute ("lowLatency", false));
         setLatencySamples (module->getLatencySamples());
     }
 }
@@ -175,6 +186,17 @@ ModuleEditor::ModuleEditor (ModuleProcessor& p)
 {
     setLookAndFeel (&lookAndFeel);
     addAndMakeVisible (power);
+    if (p.getModule().supportsLowLatency())
+    {
+        lowLatencyButton.onColour = palette::on;
+        lowLatencyButton.setTooltip ("Low latency mode, for singing and playing live through it. " + p.getModule().lowLatencyHelp());
+        lowLatencyButton.setToggleState (p.isLowLatency(), juce::dontSendNotification);
+        lowLatencyButton.onClick = [this] {
+            processor.setLowLatency (! processor.isLowLatency());
+            lowLatencyButton.setToggleState (processor.isLowLatency(), juce::dontSendNotification);
+        };
+        addAndMakeVisible (lowLatencyButton);
+    }
     addAndMakeVisible (inMeter);
     addAndMakeVisible (outMeter);
     addAndMakeVisible (presetBar);
@@ -239,6 +261,7 @@ void ModuleEditor::resized()
     auto bar = r.removeFromTop (52).reduced (20, 0);
     auto meters = bar.removeFromRight (2 * 150 + 20).withSizeKeepingCentre (2 * 150 + 20, 10);
     meterLabels = meters.withY (meters.getY() - 16).withHeight (14);
+    lowLatencyButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (38, 36));
     inMeter.setBounds (meters.removeFromLeft (150));
     meters.removeFromLeft (20);
     outMeter.setBounds (meters.removeFromLeft (150));

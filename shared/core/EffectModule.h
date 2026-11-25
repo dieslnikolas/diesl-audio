@@ -71,6 +71,10 @@ public:
     // Low latency mode of a host (AmpStack's and VoxStack's bolt): trade a little quality for less delay. Called from
     // the message thread; a module applies it at its next block.
     virtual void setLowLatency (bool) {}
+    // Whether Low latency changes anything here (the Diesl plugin shows its bolt only then).
+    virtual bool supportsLowLatency() const { return false; }
+    // What Low latency does, one line for the bolt's hover help.
+    virtual juce::String lowLatencyHelp() const { return {}; }
     // Rough memory the module holds at a sample rate (delay lines, IRs), for the header's RAM readout.
     virtual size_t getMemoryEstimate (double) const { return 0; }
 

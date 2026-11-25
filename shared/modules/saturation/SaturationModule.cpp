@@ -112,18 +112,35 @@ void SaturationModule::process (float* const* channels, int numChannels, int n)
 
     // The dry sound for Mix, delayed by the oversampling's latency so the two line up: kept in a line of
     // `latency` samples at the front of `dry`.
-    for (int c = 0; c < numChannels; ++c)
-        std::copy (channels[c], channels[c] + n, dry.getWritePointer (c) + latency);
-
-    juce::dsp::AudioBlock<float> block (const_cast<float**> (channels), (size_t) numChannels, (size_t) n);
-    auto up = oversampling->processSamplesUp (block);
-    for (size_t c = 0; c < up.getNumChannels(); ++c)
+    // Low latency: the curve at the host rate, no oversampling, so the dry line has no delay either.
+    const bool fast = lowLatency.load();
+    if (fast != wasLowLatency)
     {
-        float* x = up.getChannelPointer (c);
-        for (size_t i = 0; i < up.getNumSamples(); ++i)
-            x[i] = shape (t, x[i], g);
+        wasLowLatency = fast;
+        reset();
     }
-    oversampling->processSamplesDown (block);
+    const int lag = fast ? 0 : latency;
+    for (int c = 0; c < numChannels; ++c)
+        std::copy (channels[c], channels[c] + n, dry.getWritePointer (c) + lag);
+
+    if (fast)
+    {
+        for (int c = 0; c < numChannels; ++c)
+            for (int i = 0; i < n; ++i)
+                channels[c][i] = shape (t, channels[c][i], g);
+    }
+    else
+    {
+        juce::dsp::AudioBlock<float> block (const_cast<float**> (channels), (size_t) numChannels, (size_t) n);
+        auto up = oversampling->processSamplesUp (block);
+        for (size_t c = 0; c < up.getNumChannels(); ++c)
+        {
+            float* x = up.getChannelPointer (c);
+            for (size_t i = 0; i < up.getNumSamples(); ++i)
+                x[i] = shape (t, x[i], g);
+        }
+        oversampling->processSamplesDown (block);
+    }
 
     for (int c = 0; c < numChannels; ++c)
     {
@@ -135,7 +152,7 @@ void SaturationModule::process (float* const* channels, int numChannels, int n)
         if (wet < 1.0f)
             for (int i = 0; i < n; ++i)
                 x[i] = d[i] + wet * (x[i] - d[i]);
-        std::copy (d + n, d + n + latency, d); // the newest `latency` samples wait for the next block
+        std::copy (d + n, d + n + lag, d); // the newest `lag` samples wait for the next block
         juce::FloatVectorOperations::multiply (x, out, n);
     }
 }

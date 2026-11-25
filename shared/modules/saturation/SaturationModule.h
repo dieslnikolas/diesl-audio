@@ -48,7 +48,10 @@ public:
     void process (float* const* channels, int numChannels, int numSamples) override;
     std::unique_ptr<juce::Component> createPage (juce::AudioProcessorValueTreeState&) override;
     std::vector<FactoryBlockPreset> getFactoryPresets() const override;
-    int getLatencySamples() const override { return latency; }
+    int getLatencySamples() const override { return lowLatency.load() ? 0 : latency; }
+    void setLowLatency (bool on) override { lowLatency = on; }
+    bool supportsLowLatency() const override { return true; }
+    juce::String lowLatencyHelp() const override { return "Saturation: no oversampling, no latency (a hard drive may alias a little)."; }
 
     Type getType() const { return (Type) juce::jlimit (0, 2, (int) val (type)); }
     float getDriveDb() const { return val (drive); }
@@ -60,6 +63,8 @@ private:
     float lastTone = -1.0f;
     double rate = 48000.0;
     int latency = 0;
+    std::atomic<bool> lowLatency { false };
+    bool wasLowLatency = false;
     std::atomic<float>* type = nullptr, *drive = nullptr, *tone = nullptr, *mix = nullptr, *output = nullptr;
 };
 

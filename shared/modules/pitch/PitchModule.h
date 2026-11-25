@@ -41,14 +41,12 @@ public:
     std::vector<FactoryBlockPreset> getFactoryPresets() const override;
     int getLatencySamples() const override { return fast.load() ? fastLatency : normalLatency; }
     void setLowLatency (bool on) override { fast = on; }
+    bool supportsLowLatency() const override { return true; }
+    juce::String lowLatencyHelp() const override { return "Pitch: about 3 ms instead of 10.6 on pick attacks, for a little more wobble."; }
     size_t getMemoryEstimate (double rate) const override { return (size_t) (rate * 0.25 * 4 * 2 * maxChannels); }
-    void saveExtraState (juce::XmlElement& xml) const override { xml.setAttribute ("lowLatency", fast.load()); }
-    void loadExtraState (const juce::XmlElement& xml) override { fast = xml.getBoolAttribute ("lowLatency", false); }
 
     // The fast shifter; applied at the next block (the shifter starts over).
     std::atomic<bool> fast { false };
-    // Whether the page shows its own Low latency switch (AmpStack has the header button instead).
-    bool ownLowLatencySwitch = true;
     // Where the shift currently is (follows the glide), for the page.
     float currentSemitones() const { return shifters[0].currentSemitones(); }
 

@@ -2,6 +2,11 @@
 
 ## 2026-11-25
 
+- **Low latency in every Diesl plugin that has latency**: Diesl Tune, Diesl Pitch and Diesl Saturation have the bolt
+  in their header (saved with the project, the host is told at once): Tune about 3 ms instead of 18, Pitch 3.3 instead
+  of 10.6, Saturation without oversampling and so without latency. Pitch's own switch on its page is gone. In
+  VoxStack the header's bolt switches them all: Hard tune goes from 19 ms to about 3.3 ms. Playback in Reaper is
+  compensated either way; the bolt matters when you sing or play live through the plugin.
 - **Dynamic EQ**: the Low, Low mid, High mid and High bands can each be Static or **Dyn** (dynamic) with a Threshold.
   A dynamic band applies its gain only while that part of the sound is over the threshold (full gain 12 dB above), so
   it takes boom, mud, harshness or fizz out only when it is there. The curve moves live, the thin line shows the most
