@@ -385,7 +385,7 @@ public:
                     "(more and later in a bigger room) and the tail fading out over the Decay time. "
                     "With Duck up, the tail stays down while you sing (the bright bar at the bottom) and blooms after it; "
                     "the dashed line is the tail without ducking. "
-                    "The curve below is the reverb's EQ: which frequencies ring (Low cut, High cut and Tone), over 20 Hz - 20 kHz.");
+                    "The yellow curve on top is the reverb's EQ: which frequencies ring (Low cut, High cut and Tone), 20 Hz - 20 kHz along the top.");
         startTimerHz (15);
     }
 
@@ -403,9 +403,6 @@ public:
         g.setColour (palette::background);
         g.fillRoundedRectangle (r, 8.0f);
         auto area = r.reduced (12.0f, 10.0f);
-        // The reverb's EQ: about a third of the picture (it used to be a thin bar).
-        auto bandArea = area.removeFromBottom (std::max (46.0f, area.getHeight() * 0.36f));
-        area.removeFromBottom (8.0f);
 
         const float span = real ? std::max (0.6f, pre + (hasSpace ? space.seconds : 2.0f)) : std::max (0.6f, pre + decay * 1.15f);
         auto xFor = [&] (float t) { return area.getX() + area.getWidth() * t / span; };
@@ -469,59 +466,59 @@ public:
             header << "   DUCK -" << juce::String (module.getDuckDb(), 1) << " dB";
         g.drawText (header, area.withHeight (14.0f), juce::Justification::topRight);
 
-        paintResponse (g, bandArea, lowCut, highCut, tone, tail, isOn);
+        // The reverb's EQ over the same picture: which frequencies ring (frequency axis along the top).
+        paintResponse (g, area, lowCut, highCut, tone, tail, isOn);
     }
 
 private:
     // The reverb's EQ over 20 Hz - 20 kHz: its low and high cut (12 dB/oct each) and Tone, which darkens the tail
     // gently above it. Filled under the curve, the band that rings most is the brightest.
-    static void paintResponse (juce::Graphics& g, juce::Rectangle<float> r, float lowCut, float highCut, float tone, juce::Colour tail, bool isOn)
+    static void paintResponse (juce::Graphics& g, juce::Rectangle<float> area, float lowCut, float highCut, float tone, juce::Colour tail, bool isOn)
     {
-        g.setColour (palette::panelRaised);
-        g.fillRoundedRectangle (r, 4.0f);
+        // Drawn over the tail: its own frequency axis (20 Hz - 20 kHz, ticks along the top), 0 dB a third down.
+        auto r = area.withTrimmedTop (20.0f);
         constexpr double rate = 48000.0;
         Biquad hp, lp, damp;
         hp.set (Biquad::Type::highPass, rate, lowCut, 0.707);
         lp.set (Biquad::Type::lowPass, rate, std::min (highCut, 20000.0f), 0.707);
         damp.set (Biquad::Type::lowPass, rate, std::min (tone * 1.5f, 20000.0f), 0.5);
         auto fx = [&] (float f) { return r.getX() + r.getWidth() * std::log (f / 20.0f) / std::log (1000.0f); };
-        auto yFor = [&] (double db) { return juce::jmap ((float) juce::jlimit (-30.0, 3.0, db), -30.0f, 3.0f, r.getBottom() - 2.0f, r.getY() + 4.0f); };
+        auto yFor = [&] (double db) { return juce::jmap ((float) juce::jlimit (-36.0, 3.0, db), -36.0f, 3.0f, r.getBottom(), r.getY() + r.getHeight() * 0.25f); };
 
+        const auto eqColour = juce::Colour (0xfffeca57);
         g.setFont (DieslLookAndFeel::font (10.0f));
         for (float f : { 100.0f, 1000.0f, 10000.0f })
         {
-            g.setColour (palette::outline.withAlpha (0.6f));
-            g.drawVerticalLine ((int) fx (f), r.getY() + 2.0f, r.getBottom() - 2.0f);
-            g.setColour (palette::textDim.withAlpha (0.6f));
-            g.drawText (f < 1000.0f ? "100 Hz" : (f < 5000.0f ? "1 kHz" : "10 kHz"), juce::Rectangle<float> (fx (f) + 3.0f, r.getBottom() - 13.0f, 50.0f, 11.0f),
+            g.setColour (eqColour.withAlpha (0.5f));
+            g.drawVerticalLine ((int) fx (f), area.getY() + 16.0f, area.getY() + 22.0f);
+            g.setColour (eqColour.withAlpha (0.7f));
+            g.drawText (f < 1000.0f ? "100 Hz" : (f < 5000.0f ? "1 kHz" : "10 kHz"), juce::Rectangle<float> (fx (f) + 3.0f, area.getY() + 14.0f, 50.0f, 11.0f),
                         juce::Justification::left);
         }
 
         juce::Path curve, fill;
         fill.startNewSubPath (r.getX(), r.getBottom());
-        for (int i = 0; i <= 120; ++i)
+        for (int i = 0; i <= 160; ++i)
         {
-            const float f = 20.0f * std::pow (1000.0f, (float) i / 120.0f);
+            const float f = 20.0f * std::pow (1000.0f, (float) i / 160.0f);
             const double db = hp.magnitudeDb (f, rate) + lp.magnitudeDb (f, rate) + damp.magnitudeDb (f, rate);
             const float x = fx (f), y = yFor (db);
-            if (i == 0)
-                curve.startNewSubPath (x, y);
-            else
-                curve.lineTo (x, y);
+            i == 0 ? curve.startNewSubPath (x, y) : curve.lineTo (x, y);
             fill.lineTo (x, y);
         }
         fill.lineTo (r.getRight(), r.getBottom());
         fill.closeSubPath();
-        g.setGradientFill (juce::ColourGradient (tail.withAlpha (isOn ? 0.45f : 0.12f), r.getX(), r.getY(), tail.withAlpha (0.05f), r.getX(), r.getBottom(), false));
+        g.setColour (eqColour.withAlpha (isOn ? 0.08f : 0.03f));
         g.fillPath (fill);
-        g.setColour (tail.withAlpha (isOn ? 1.0f : 0.4f));
-        g.strokePath (curve, juce::PathStrokeType (1.6f));
+        g.setColour (eqColour.withAlpha (isOn ? 0.9f : 0.35f));
+        g.strokePath (curve, juce::PathStrokeType (1.8f));
+        juce::ignoreUnused (tail);
 
-        g.setColour (palette::text);
+        g.setColour (eqColour);
         g.setFont (DieslLookAndFeel::font (10.5f, true));
-        g.drawText ("REVERB EQ  " + juce::String (juce::roundToInt (lowCut)) + " Hz - " + juce::String (highCut / 1000.0f, 1) + " kHz,  TONE "
+        g.drawText ("EQ  " + juce::String (juce::roundToInt (lowCut)) + " Hz - " + juce::String (highCut / 1000.0f, 1) + " kHz,  TONE "
                         + juce::String (tone / 1000.0f, 1) + " kHz",
-                    r.reduced (8.0f, 3.0f), juce::Justification::topRight);
+                    area.withHeight (14.0f), juce::Justification::topLeft);
     }
 
     template <typename XFor, typename YFor, typename DuckAt>

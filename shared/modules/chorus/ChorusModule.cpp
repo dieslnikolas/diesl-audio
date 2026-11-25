@@ -105,11 +105,112 @@ void ChorusModule::process (float* const* channels, int numChannels, int n)
         write = (write + 1) % size;
     }
     lfoShown.store ((float) (4.0 * std::abs (phase - 0.5) - 1.0), std::memory_order_relaxed);
+    phaseShown.store ((float) phase, std::memory_order_relaxed);
 }
+
+namespace
+{
+    // Left: the stage - the original in the middle, the two moving copies left and right (as far out as Width puts
+    // them), breathing with the LFO. Right: how late each copy plays over two LFO cycles, a dot where it is now.
+    class ChorusPicture : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+    {
+    public:
+        ChorusPicture (ChorusModule& m, juce::AudioProcessorValueTreeState& s, juce::Colour c) : module (m), state (s), colour (c)
+        {
+            setTooltip ("Left: where the sound sits - the original in the middle, the moving copies left and right. Right: how late "
+                        "each copy plays (2 to 12 ms) as the LFO sweeps; Depth makes the swing bigger, Rate faster, Width "
+                        "moves the two sides against each other.");
+            startTimerHz (30);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            auto v = [this] (const char* id) { return state.getRawParameterValue (id)->load(); };
+            const float depth = v (ChorusModule::ids::depth), mix = v (ChorusModule::ids::mix), width = v (ChorusModule::ids::width);
+            const bool isOn = v (ChorusModule::ids::on) > 0.5f;
+            const float phase = module.phaseShown.load();
+            auto tri = [] (float p) { p -= std::floor (p); return 4.0f * std::abs (p - 0.5f) - 1.0f; };
+            const float lfo[2] { tri (phase), tri (phase) * (1.0f - 2.0f * width) };
+            const juce::Colour sides[2] { colour, colour.withRotatedHue (0.1f) };
+
+            auto r = getLocalBounds().toFloat();
+            auto stage = r.removeFromLeft (r.getWidth() * 0.38f);
+            r.removeFromLeft (12.0f);
+            for (auto box : { stage, r })
+            {
+                g.setColour (palette::background);
+                g.fillRoundedRectangle (box, 8.0f);
+            }
+
+            auto s = stage.reduced (16.0f, 14.0f);
+            const juce::Point<float> centre (s.getCentreX(), s.getCentreY() + 6.0f);
+            g.setColour (palette::outline);
+            g.drawHorizontalLine ((int) centre.y, s.getX(), s.getRight());
+            auto voice = [&] (float x, float size, juce::Colour c, const char* label) {
+                juce::Path dot;
+                dot.addEllipse (juce::Rectangle<float> (size, size).withCentre ({ x, centre.y }));
+                if (isOn)
+                    juce::DropShadow (c.withAlpha (0.6f), 12, {}).drawForPath (g, dot);
+                g.setColour (c.withAlpha (isOn ? 1.0f : 0.35f));
+                g.fillPath (dot);
+                g.setColour (palette::textDim);
+                g.setFont (DieslLookAndFeel::font (11.0f, true));
+                g.drawText (label, juce::Rectangle<float> (60.0f, 14.0f).withCentre ({ x, centre.y - size * 0.5f - 12.0f }), juce::Justification::centred);
+            };
+            voice (centre.x, 30.0f - 8.0f * mix, palette::text, "DRY");
+            const float spread = s.getWidth() * 0.4f * std::max (0.15f, width);
+            for (int k = 0; k < 2; ++k)
+                voice (centre.x + (k == 0 ? -spread : spread), 10.0f + 16.0f * mix * (0.75f + 0.25f * lfo[k] * depth), sides[k], k == 0 ? "L" : "R");
+
+            auto t = r.reduced (14.0f, 12.0f);
+            g.setColour (palette::textDim);
+            g.setFont (DieslLookAndFeel::font (11.5f, true));
+            g.drawText ("HOW LATE THE COPIES PLAY", t.removeFromTop (16.0f), juce::Justification::left);
+            auto yFor = [&] (float ms) { return t.getBottom() - t.getHeight() * (ms - 2.0f) / 10.0f; };
+            g.setFont (DieslLookAndFeel::font (10.5f));
+            for (float ms : { 2.0f, 7.0f, 12.0f })
+            {
+                g.setColour (palette::outline.withAlpha (0.5f));
+                g.drawHorizontalLine ((int) yFor (ms), t.getX(), t.getRight());
+                g.setColour (palette::textDim.withAlpha (0.7f));
+                g.drawText (juce::String ((int) ms) + " ms", juce::Rectangle<float> (t.getX(), yFor (ms) + 2.0f, 40.0f, 12.0f), juce::Justification::left);
+            }
+            // Two cycles across the width; the cursor is where the LFO is now.
+            for (int k = 0; k < 2; ++k)
+            {
+                juce::Path wave;
+                for (int i = 0; i <= 160; ++i)
+                {
+                    const float p = (float) i / 160.0f * 2.0f;
+                    const float l = k == 0 ? tri (p) : tri (p) * (1.0f - 2.0f * width);
+                    const juce::Point<float> pt (t.getX() + t.getWidth() * (float) i / 160.0f,
+                                                 yFor (ChorusModule::baseMs + ChorusModule::depthMs * depth * l));
+                    i == 0 ? wave.startNewSubPath (pt) : wave.lineTo (pt);
+                }
+                g.setColour (sides[k].withAlpha (isOn ? 0.9f : 0.3f));
+                g.strokePath (wave, juce::PathStrokeType (1.8f));
+                const juce::Point<float> now (t.getX() + t.getWidth() * phase * 0.5f, yFor (ChorusModule::baseMs + ChorusModule::depthMs * depth * lfo[k]));
+                juce::Path dot;
+                dot.addEllipse (juce::Rectangle<float> (9.0f, 9.0f).withCentre (now));
+                if (isOn)
+                    juce::DropShadow (sides[k], 10, {}).drawForPath (g, dot);
+                g.setColour (sides[k]);
+                g.fillPath (dot);
+            }
+        }
+
+    private:
+        void timerCallback() override { repaint(); }
+        ChorusModule& module;
+        juce::AudioProcessorValueTreeState& state;
+        juce::Colour colour;
+    };
+} // namespace
 
 std::unique_ptr<juce::Component> ChorusModule::createPage (juce::AudioProcessorValueTreeState& state)
 {
     auto page = std::make_unique<ModulePage> (state, *this);
+    page->addPicture (std::make_unique<ChorusPicture> (*this, state, juce::Colour (info.colour)), 200);
     page->addKnob (ids::rate, "Rate");
     page->addKnob (ids::depth, "Depth");
     page->addKnob (ids::width, "Width");

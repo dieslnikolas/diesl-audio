@@ -41,7 +41,7 @@ public:
     double getTailSeconds() const override { return 0.02; }
 
     // The LFO right now (-1..1), for the page.
-    std::atomic<float> lfoShown { 0.0f };
+    std::atomic<float> lfoShown { 0.0f }, phaseShown { 0.0f };
 
 private:
     double rate = 48000.0;

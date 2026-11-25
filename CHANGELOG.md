@@ -2,6 +2,13 @@
 
 ## 2026-11-25
 
+- **Diesl Tape, take two**: new **Warmth** (the glow of a record or a reel: head bump around 100 Hz, body in the low
+  mids, softer highs, a gentle squeeze and mono lows; measured: +4.6 dB at 100 Hz against 1 kHz at full warmth) and
+  **Crackle** (vinyl clicks and surface noise, about -35..-15 dB). New presets Vinyl warmth and Old record. Its page
+  shows the reels turning with the wobble, the tape's tone curve and the pitch wobble over time.
+- **Pictures for Chorus, Bitcrush and Pitch**: Chorus shows the stage and both sides' LFO live, Bitcrush what it
+  makes of a sine wave, Pitch the interval on a ladder of semitones with the glide and the dry / shifted balance.
+- **Reverb**: one picture - the tail, the ducking and the EQ curve on top of each other.
 - **Acoustic sim, take two**: the synthetic body IRs did not sound acoustic, so Sim Dreadnought and Sim Parlor are
   gone (Sim 12-string stays). The new presets Acoustic - Sim AC-3, Sim AC-3 Strummed and Sim AC-3 12-string play a
   NAM capture of a real acoustic simulator (Zoom AC-3 into a Boss Acoustic Singer, miked), a new optional item of

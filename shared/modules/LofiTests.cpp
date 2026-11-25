@@ -87,11 +87,12 @@ TEST ("bitcrush: Bits gives that many steps, Rate holds the samples")
     CHECK_GT (changes, 780);
 }
 
-TEST ("tape: at rest a delayed copy, Hiss plays in silence, Wow moves the pitch")
+TEST ("tape: at rest a delayed copy, Hiss plays in silence, Wow moves the pitch, Warmth lifts the lows, Crackle clicks")
 {
     ModuleProcessor p (std::make_unique<TapeModule>());
     auto& s = p.getState();
-    for (auto id : { TapeModule::ids::drive, TapeModule::ids::wow, TapeModule::ids::flutter, TapeModule::ids::hiss, TapeModule::ids::age })
+    for (auto id : { TapeModule::ids::drive, TapeModule::ids::wow, TapeModule::ids::flutter, TapeModule::ids::hiss, TapeModule::ids::age,
+                     TapeModule::ids::warmth, TapeModule::ids::crackle })
         setParam (s, id, 0.0f);
     p.prepareToPlay (sr, 256);
     const int latency = p.getModule().getLatencySamples();
@@ -140,4 +141,32 @@ TEST ("tape: at rest a delayed copy, Hiss plays in silence, Wow moves the pitch"
     INFO ("period spread without wow " << still << " samples, with wow " << moving);
     CHECK_LT (still, 0.05f);
     CHECK_GT (moving, 0.5f);
+    setParam (s, TapeModule::ids::wow, 0.0f);
+
+    // Warmth: 100 Hz comes up against 1 kHz by about the head bump (a quiet tone, so the squeeze stays out).
+    auto levelAt = [&] (double hz, float warm) {
+        setParam (s, TapeModule::ids::warmth, warm);
+        p.getModule().reset();
+        auto a = tone (hz, 48000, 0.05f), b = a;
+        runStereo (p, a, b, 256);
+        return rmsDb (a, 24000);
+    };
+    const float lift = (levelAt (100.0, 1.0f) - levelAt (1000.0, 1.0f)) - (levelAt (100.0, 0.0f) - levelAt (1000.0, 0.0f));
+    INFO ("warmth lifts 100 Hz against 1 kHz by " << lift << " dB");
+    CHECK_GT (lift, 3.0f);
+    CHECK_LT (lift, 7.0f);
+
+    // Crackle in silence: clicks well above the surface noise.
+    setParam (s, TapeModule::ids::warmth, 0.0f);
+    setParam (s, TapeModule::ids::crackle, 0.8f);
+    p.getModule().reset();
+    std::vector<float> c (96000, 0.0f), c2 = c;
+    runStereo (p, c, c2, 256);
+    float peak = 0.0f;
+    for (float v : c)
+        peak = std::max (peak, std::abs (v));
+    const float floorDb = rmsDb (c, 4800);
+    INFO ("crackle peak " << 20.0f * std::log10 (peak) << " dB, overall " << floorDb << " dB RMS");
+    CHECK_GT (20.0f * std::log10 (peak), floorDb + 15.0f);
+    CHECK_GT (peak, 0.005f);
 }

@@ -71,9 +71,89 @@ void BitcrushModule::process (float* const* channels, int numChannels, int n)
     }
 }
 
+namespace
+{
+    // A wave before and after: a smooth sine (the original, dim) and what the crusher makes of it - the steps of
+    // Bits, the held samples of Rate, smoothed by Tone and blended by Mix. It moves slowly so you see it work.
+    class BitcrushPicture : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+    {
+    public:
+        BitcrushPicture (juce::AudioProcessorValueTreeState& s, juce::Colour c) : state (s), colour (c)
+        {
+            setTooltip ("A sine wave through the crusher: the thin line is the original, the bright one what comes out. "
+                        "Fewer Bits = bigger steps up and down, lower Rate = longer flat stretches.");
+            startTimerHz (30);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            auto v = [this] (const char* id) { return state.getRawParameterValue (id)->load(); };
+            const float bits = v (BitcrushModule::ids::bits), rate = v (BitcrushModule::ids::rate), tone = v (BitcrushModule::ids::tone),
+                        mix = v (BitcrushModule::ids::mix);
+            const bool isOn = v (BitcrushModule::ids::on) > 0.5f;
+            auto r = getLocalBounds().toFloat();
+            g.setColour (palette::background);
+            g.fillRoundedRectangle (r, 8.0f);
+            auto plot = r.reduced (16.0f, 14.0f);
+            auto head = plot.removeFromTop (18.0f);
+            g.setColour (palette::textDim);
+            g.setFont (DieslLookAndFeel::font (11.5f, true));
+            const int steps = (int) std::round (std::pow (2.0f, bits));
+            g.drawText (juce::String (bits, 1) + " BIT = " + juce::String (steps) + " STEPS     HELD AT " + juce::String (rate / 1000.0f, 1)
+                            + " kHz     MIX " + juce::String (juce::roundToInt (mix * 100.0f)) + " %",
+                        head, juce::Justification::left);
+
+            // A 600 Hz sine at 48 kHz, two and a half cycles, crushed like the plugin does it.
+            constexpr int n = 200;
+            const double hold = 48000.0 / std::max (100.0f, rate);
+            const float coeff = tone >= 19900.0f ? 1.0f : 1.0f - std::exp (-2.0f * juce::MathConstants<float>::pi * tone / 48000.0f);
+            double counter = hold;
+            float held = 0.0f, smooth = 0.0f;
+            juce::Path original, crushed;
+            for (int i = 0; i < n; ++i)
+            {
+                const float x = 0.85f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 600.0 * (i + offset) / 48000.0);
+                counter += 1.0;
+                if (counter >= hold)
+                {
+                    counter -= hold;
+                    held = BitcrushModule::quantise (x, bits);
+                }
+                smooth += coeff * (held - smooth);
+                const float y = (1.0f - mix) * x + mix * smooth;
+                const float px = plot.getX() + plot.getWidth() * (float) i / (float) (n - 1);
+                const juce::Point<float> a (px, plot.getCentreY() - x * plot.getHeight() * 0.5f), b (px, plot.getCentreY() - y * plot.getHeight() * 0.5f);
+                i == 0 ? original.startNewSubPath (a) : original.lineTo (a);
+                i == 0 ? crushed.startNewSubPath (b) : crushed.lineTo (b);
+            }
+            g.setColour (palette::outline);
+            g.drawHorizontalLine ((int) plot.getCentreY(), plot.getX(), plot.getRight());
+            g.setColour (palette::textDim.withAlpha (0.6f));
+            g.strokePath (original, juce::PathStrokeType (1.2f));
+            juce::Path stroke;
+            juce::PathStrokeType (2.2f).createStrokedPath (stroke, crushed);
+            if (isOn)
+                juce::DropShadow (colour.withAlpha (0.6f), 8, {}).drawForPath (g, stroke);
+            g.setColour (isOn ? colour : palette::textDim);
+            g.fillPath (stroke);
+        }
+
+    private:
+        void timerCallback() override
+        {
+            offset = (offset + 1) % 80; // one cycle of 600 Hz at 48 kHz
+            repaint();
+        }
+        juce::AudioProcessorValueTreeState& state;
+        juce::Colour colour;
+        int offset = 0;
+    };
+} // namespace
+
 std::unique_ptr<juce::Component> BitcrushModule::createPage (juce::AudioProcessorValueTreeState& state)
 {
     auto page = std::make_unique<ModulePage> (state, *this);
+    page->addPicture (std::make_unique<BitcrushPicture> (state, juce::Colour (info.colour)), 200);
     page->addKnob (ids::bits, "Bits");
     page->addKnob (ids::rate, "Rate");
     page->addKnob (ids::tone, "Tone");

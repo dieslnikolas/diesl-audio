@@ -103,11 +103,107 @@ void PitchModule::process (float* const* channels, int numChannels, int n)
 
 namespace
 {
+    // The interval on a ladder of semitones: your note in the middle, the shifted voice above or below it (as big
+    // as Dry / Wet makes it), the glide from one to the other, the name of the interval and how dark Tone makes it.
+    class PitchPicture : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+    {
+    public:
+        PitchPicture (juce::AudioProcessorValueTreeState& s, juce::Colour c) : state (s), colour (c)
+        {
+            setTooltip ("Your note (white) and the shifted voice (colour), on a ladder of semitones: an octave is 12 steps. The curve "
+                        "shows the Glide from your note to the new one; the bar under the name is how much of each you hear.");
+            startTimerHz (10);
+        }
+
+        static juce::String intervalName (int st)
+        {
+            static const char* names[13] { "Unison", "Minor second", "Major second", "Minor third", "Major third", "Fourth", "Tritone",
+                                           "Fifth", "Minor sixth", "Major sixth", "Minor seventh", "Major seventh", "Octave" };
+            const auto name = juce::String (names[std::min (12, std::abs (st))]);
+            return st == 0 ? name : name + (st > 0 ? " up" : " down");
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            auto v = [this] (const char* id) { return state.getRawParameterValue (id)->load(); };
+            const int st = juce::roundToInt (v (PitchModule::ids::semitones));
+            const float mix = v (PitchModule::ids::mix), glide = v (PitchModule::ids::glide), tone = v (PitchModule::ids::tone);
+            const bool isOn = v (PitchModule::ids::on) > 0.5f;
+            auto r = getLocalBounds().toFloat();
+            g.setColour (palette::background);
+            g.fillRoundedRectangle (r, 8.0f);
+            auto area = r.reduced (16.0f, 12.0f);
+            auto side = area.removeFromRight (area.getWidth() * 0.34f);
+
+            // Ladder: -12..+12 semitones, octaves and fifths marked.
+            auto yFor = [&] (float s) { return area.getCentreY() - s / 12.5f * area.getHeight() * 0.5f; };
+            g.setFont (DieslLookAndFeel::font (10.5f));
+            for (int s = -12; s <= 12; ++s)
+            {
+                const bool strong = s % 12 == 0, fifth = std::abs (s) == 7 || std::abs (s) == 5;
+                g.setColour (palette::outline.withAlpha (strong ? 0.9f : (fifth ? 0.6f : 0.25f)));
+                g.drawHorizontalLine ((int) yFor ((float) s), area.getX() + 40.0f, area.getRight() - 10.0f);
+                if (strong || fifth)
+                {
+                    g.setColour (palette::textDim.withAlpha (0.7f));
+                    g.drawText ((s > 0 ? "+" : "") + juce::String (s), juce::Rectangle<float> (area.getX(), yFor ((float) s) - 6.0f, 34.0f, 12.0f),
+                                juce::Justification::right);
+                }
+            }
+            const float x0 = area.getX() + 60.0f, x1 = area.getX() + area.getWidth() * 0.45f, x2 = area.getRight() - 14.0f;
+            // Your note, then the glide to the shifted one (longer glide = slower curve).
+            g.setColour (palette::text.withAlpha (isOn ? 1.0f : 0.4f));
+            g.fillRoundedRectangle (juce::Rectangle<float> (x0, yFor (0.0f) - 4.0f, x2 - x0, 8.0f).withWidth ((x2 - x0) * (1.0f - 0.5f * mix)), 4.0f);
+            juce::Path path;
+            const float glideW = (x2 - x1) * juce::jlimit (0.03f, 1.0f, glide / 1000.0f);
+            path.startNewSubPath (x0, yFor (0.0f));
+            path.lineTo (x1, yFor (0.0f));
+            path.cubicTo (x1 + glideW * 0.5f, yFor (0.0f), x1 + glideW * 0.5f, yFor ((float) st), x1 + glideW, yFor ((float) st));
+            path.lineTo (x2, yFor ((float) st));
+            juce::Path stroke;
+            juce::PathStrokeType (4.0f + 8.0f * mix, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (stroke, path);
+            const auto c = colour.interpolatedWith (palette::background, juce::jlimit (0.0f, 0.6f, (20000.0f - tone) / 30000.0f));
+            if (isOn)
+                juce::DropShadow (c.withAlpha (0.6f), 12, {}).drawForPath (g, stroke);
+            g.setColour (c.withAlpha (isOn ? 0.95f : 0.3f));
+            g.fillPath (stroke);
+
+            // The name, the balance and the tone.
+            side.removeFromLeft (12.0f);
+            g.setColour (palette::text);
+            g.setFont (DieslLookAndFeel::font (22.0f, true));
+            g.drawFittedText (intervalName (st), side.removeFromTop (60.0f).toNearestInt(), juce::Justification::bottomLeft, 2);
+            g.setColour (palette::textDim);
+            g.setFont (DieslLookAndFeel::font (12.0f));
+            g.drawText ((st > 0 ? "+" : "") + juce::String (st) + " semitones", side.removeFromTop (20.0f), juce::Justification::left);
+            side.removeFromTop (14.0f);
+            auto bar = side.removeFromTop (10.0f);
+            g.setColour (palette::text.withAlpha (0.8f));
+            g.fillRoundedRectangle (bar, 4.0f);
+            g.setColour (colour);
+            g.fillRoundedRectangle (bar.withTrimmedLeft (bar.getWidth() * (1.0f - mix)), 4.0f);
+            g.setColour (palette::textDim);
+            g.setFont (DieslLookAndFeel::font (11.0f, true));
+            g.drawText ("DRY", side.removeFromTop (16.0f), juce::Justification::left);
+            g.drawText ("SHIFTED", side.withHeight (0.0f).withY (bar.getBottom()).withHeight (16.0f), juce::Justification::right);
+            side.removeFromTop (8.0f);
+            g.drawText (tone >= 19900.0f ? juce::String ("TONE OPEN") : "TONE " + juce::String (tone / 1000.0f, 1) + " kHz",
+                        side.removeFromTop (16.0f), juce::Justification::left);
+            g.drawText ("GLIDE " + juce::String (juce::roundToInt (glide)) + " ms", side.removeFromTop (16.0f), juce::Justification::left);
+        }
+
+    private:
+        void timerCallback() override { repaint(); }
+        juce::AudioProcessorValueTreeState& state;
+        juce::Colour colour;
+    };
+
     class PitchPage : public ModulePage
     {
     public:
         PitchPage (juce::AudioProcessorValueTreeState& s, PitchModule& m) : ModulePage (s, m)
         {
+            addPicture (std::make_unique<PitchPicture> (s, juce::Colour (PitchModule::info.colour)), 200);
             addKnob (PitchModule::ids::semitones, "Interval");
             addKnob (PitchModule::ids::mix, "Dry / Wet");
             addKnob (PitchModule::ids::tone, "Tone");
