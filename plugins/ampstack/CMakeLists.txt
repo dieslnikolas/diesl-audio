@@ -50,7 +50,7 @@ target_compile_definitions(AmpStack PUBLIC ${AMPSTACK_DEFINITIONS} JUCE_MODAL_LO
 target_compile_options(AmpStack PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS} ${DIESL_MSVC_FLAGS})
 target_link_libraries(AmpStack
   PRIVATE ${AMPSTACK_JUCE_MODULES} nam_headers
-  PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
+  PUBLIC juce::juce_recommended_config_flags ${DIESL_LTO_FLAGS})
 
 # NAM's model architectures register themselves from static initialisers. JUCE puts the plugin code into
 # a static library, from which the linker would drop those objects, so the NAM objects go straight into

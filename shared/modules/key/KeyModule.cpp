@@ -30,6 +30,8 @@ void KeyModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLayo
     // Written by the plugin, read by host scripts.
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::detected, 1 }, "Detected Key", keyNames(), 0));
     addFloat (layout, ids::confidence, "Confidence", Range (0.0f, 100.0f, 0.1f), 0.0f, [] (float v, int) { return juce::String ((int) v) + " %"; });
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::song, 1 }, "Song Key", keyNames(), 0));
+    addBool (layout, ids::follow, "Follow Detection", true);
 }
 
 juce::String KeyModule::help (const juce::String& id)
@@ -38,6 +40,10 @@ juce::String KeyModule::help (const juce::String& id)
         return "How many seconds of the song the guess is based on. Longer is steadier; shorter follows a key change faster.";
     if (id == ids::detected)
         return "The key it hears (written by the plugin, for host scripts).";
+    if (id == ids::song)
+        return "The key of the song: what the Key button sends to ChordGun and the autotunes. Pick it by hand, or leave Follow on.";
+    if (id == ids::follow)
+        return "On: Song key takes the detected key whenever it is sure enough (over 45 %). Picking a key by hand turns it off.";
     if (id == ids::confidence)
         return "How sure it is: over 70 % is solid, under 45 % means the song is ambiguous or too little was heard.";
     return {};
@@ -49,6 +55,8 @@ void KeyModule::attach (juce::AudioProcessorValueTreeState& s)
     memory = param (s, ids::memory);
     detectedParam = dynamic_cast<juce::RangedAudioParameter*> (s.getParameter (ids::detected));
     confidenceParam = dynamic_cast<juce::RangedAudioParameter*> (s.getParameter (ids::confidence));
+    songParam = dynamic_cast<juce::RangedAudioParameter*> (s.getParameter (ids::song));
+    followParam = dynamic_cast<juce::RangedAudioParameter*> (s.getParameter (ids::follow));
 }
 
 void KeyModule::prepare (double sampleRate, int, int)
@@ -136,6 +144,27 @@ void KeyModule::timerCallback()
     if (confidenceParam != nullptr)
         if (const float v = confidenceParam->convertTo0to1 (confidence.load() * 100.0f); std::abs (confidenceParam->getValue() - v) > 0.002f)
             confidenceParam->setValueNotifyingHost (v);
+
+    // Song key: a value Follow did not write was picked by hand (page, host, script), so Follow goes off.
+    if (songParam == nullptr || followParam == nullptr)
+        return;
+    const int song = juce::roundToInt (songParam->convertFrom0to1 (songParam->getValue()));
+    const bool following = followParam->getValue() > 0.5f;
+    if (following && lastSongWritten >= 0 && song != lastSongWritten)
+    {
+        followParam->setValueNotifyingHost (0.0f);
+        lastSongWritten = -1;
+        return;
+    }
+    if (following)
+    {
+        const int k = key.load();
+        if (k >= 0 && confidence.load() >= followConfidence && heardSeconds.load() >= 2.0f && k != song)
+            songParam->setValueNotifyingHost (songParam->convertTo0to1 ((float) k));
+        lastSongWritten = k >= 0 && confidence.load() >= followConfidence ? k : song;
+    }
+    else
+        lastSongWritten = -1;
 }
 
 namespace
@@ -144,11 +173,12 @@ namespace
     class KeyPicture : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
     {
     public:
-        KeyPicture (KeyModule& m, juce::Colour c) : module (m), colour (c)
+        KeyPicture (KeyModule& m, juce::AudioProcessorValueTreeState& s, juce::Colour c) : module (m), state (s), colour (c)
         {
             setMouseCursor (juce::MouseCursor::PointingHandCursor);
-            setTooltip ("Green: the key's root. Blue: the other notes of its scale. Grey: notes outside it. Click to forget what "
-                        "was heard and listen again (after a key change).");
+            setTooltip ("Big: the song key (sent to ChordGun and the autotunes). Under it: what it hears and how sure it is. Bars: "
+                        "green = the key's root, blue = the rest of its scale, grey = outside it. Click to forget what was heard "
+                        "and listen again (after a key change).");
             startTimerHz (8);
         }
 
@@ -163,7 +193,12 @@ namespace
             auto top = area.removeFromTop (70.0f);
             const int k = module.key.load();
             const float conf = module.confidence.load() * 100.0f;
-            if (k < 0 || module.heardSeconds.load() < 2.0f)
+            const bool heard = k >= 0 && module.heardSeconds.load() >= 2.0f;
+            const int song = (int) state.getRawParameterValue (KeyModule::ids::song)->load();
+            const bool following = state.getRawParameterValue (KeyModule::ids::follow)->load() > 0.5f;
+            static const char* notes[12] { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+            auto keyName = [] (int key) { return juce::String (notes[key % 12]) + (key >= 12 ? " minor" : " major"); };
+            if (following && ! heard)
             {
                 g.setColour (palette::textDim);
                 g.setFont (DieslLookAndFeel::font (22.0f));
@@ -171,20 +206,20 @@ namespace
             }
             else
             {
-                static const char* notes[12] { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
-                const auto name = juce::String (notes[k % 12]) + (k >= 12 ? " minor" : " major");
-                g.setColour (conf > 70.0f ? palette::on : (conf > 45.0f ? juce::Colour (0xffffc04d) : palette::off));
+                g.setColour (following ? (conf > 70.0f ? palette::on : juce::Colour (0xffffc04d)) : palette::text);
                 g.setFont (DieslLookAndFeel::font (44.0f, true));
-                g.drawText (name, top.removeFromLeft (320.0f), juce::Justification::centredLeft);
+                g.drawText (keyName (song), top.removeFromLeft (320.0f), juce::Justification::centredLeft);
                 g.setColour (palette::textDim);
                 g.setFont (DieslLookAndFeel::font (15.0f));
-                g.drawText ("confidence " + juce::String ((int) conf) + " %   or: " + KeyFinder::name (module.second.load())
-                                + "   heard " + juce::String ((int) module.heardSeconds.load()) + " s",
-                            top, juce::Justification::centredLeft);
+                juce::String line = following ? juce::String ("following the detection") : juce::String ("picked by hand");
+                if (heard)
+                    line << "   hears " << keyName (k) << " (" << (int) conf << " %, or " << KeyFinder::name (module.second.load()) << ")";
+                g.drawText (line, top, juce::Justification::centredLeft);
             }
 
-            const int root = std::max (0, k) % 12;
-            const bool minor = k >= 12;
+            const int shownKey = following ? k : song;
+            const int root = std::max (0, shownKey) % 12;
+            const bool minor = shownKey >= 12;
             static const int majorSteps[] { 0, 2, 4, 5, 7, 9, 11 }, minorSteps[] { 0, 2, 3, 5, 7, 8, 10 };
             float mx = 1.0e-6f;
             for (auto& c : module.chromaShown)
@@ -202,7 +237,7 @@ namespace
                 for (int s : (minor ? minorSteps : majorSteps))
                     inScale = inScale || s == d;
                 const float h = bars.getHeight() * module.chromaShown[(size_t) i].load() / mx;
-                g.setColour (k < 0 ? palette::outline : (d == 0 ? palette::on : (inScale ? juce::Colour (0xff6fa8ff) : palette::outline)));
+                g.setColour (shownKey < 0 ? palette::outline : (d == 0 ? palette::on : (inScale ? juce::Colour (0xff6fa8ff) : palette::outline)));
                 g.fillRoundedRectangle (juce::Rectangle<float> (bars.getX() + w * (float) i + 3.0f, bars.getBottom() - h, w - 6.0f, h), 3.0f);
                 g.setColour (palette::textDim);
                 g.setFont (DieslLookAndFeel::font (12.0f));
@@ -213,6 +248,7 @@ namespace
     private:
         void timerCallback() override { repaint(); }
         KeyModule& module;
+        juce::AudioProcessorValueTreeState& state;
         juce::Colour colour;
     };
 } // namespace
@@ -220,7 +256,9 @@ namespace
 std::unique_ptr<juce::Component> KeyModule::createPage (juce::AudioProcessorValueTreeState& state)
 {
     auto page = std::make_unique<ModulePage> (state, *this);
-    page->addPicture (std::make_unique<KeyPicture> (*this, juce::Colour (info.colour)), 240);
+    page->addPicture (std::make_unique<KeyPicture> (*this, state, juce::Colour (info.colour)), 240);
+    page->addChoice (ids::song, keyNames(), "The song's key: pick it by hand (Follow turns off), or leave Follow on");
+    page->addSwitch (ids::follow, "Follow", "Song key follows the detected key when it is sure enough");
     page->addKnob (ids::memory, "Memory");
     return page;
 }

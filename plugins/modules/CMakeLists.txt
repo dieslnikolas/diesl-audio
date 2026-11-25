@@ -27,3 +27,10 @@ diesl_add_module_plugin(DieslKey NAME "Diesl Key" MODULE diesl::KeyModule HEADER
                         CODE Dkey CATEGORIES Fx Analyzer)
 diesl_add_module_plugin(DieslLimiter NAME "Diesl Limiter" MODULE diesl::LimiterModule HEADER modules/limiter/LimiterModule.h
                         CODE Dlim CATEGORIES Fx Dynamics)
+# Effects of their own, not in the stacks (#38).
+diesl_add_module_plugin(DieslChorus NAME "Diesl Chorus" MODULE diesl::ChorusModule HEADER modules/chorus/ChorusModule.h
+                        CODE Dchr CATEGORIES Fx Modulation)
+diesl_add_module_plugin(DieslBitcrush NAME "Diesl Bitcrush" MODULE diesl::BitcrushModule HEADER modules/bitcrush/BitcrushModule.h
+                        CODE Dbit CATEGORIES Fx Distortion)
+diesl_add_module_plugin(DieslTape NAME "Diesl Tape" MODULE diesl::TapeModule HEADER modules/tape/TapeModule.h
+                        CODE Dtap CATEGORIES Fx Distortion)

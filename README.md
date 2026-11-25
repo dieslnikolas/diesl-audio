@@ -89,7 +89,8 @@ pill, the main menu with What's new), Tab through the blocks.
 
 **Tune** has a one-octave keyboard: click keys to allow or forbid notes (the Scale becomes Custom), the note you sing
 glows; **Auto key** listens to the voice and sets Key and Scale by itself. **Diesl Key** names the key of whatever plays
-through it (put it on the master); the result is also a parameter for host scripts. **Diesl Tuner** is AmpStack's tuner
+through it (put it on the master). Its **Song key** follows the detection (Follow) or is picked by hand; it is a
+parameter, so host scripts can hand it on (the Nikous Key button sends it to ChordGun and every autotune). **Diesl Tuner** is AmpStack's tuner
 as a plugin of its own (A4 430-450 Hz, Mute).
 
 **Diesl Reverb, Delay and Doubler** have a **Return** switch: only the effect, no dry sound, for an FX return track
@@ -100,6 +101,15 @@ ducked tail (and dashed, the tail without ducking) and the reverb's EQ as a curv
 (Dreadnought or Parlor, impulse responses AmpStack writes into `Cabs/Diesl Acoustic Body`), the EQ takes the pickup's
 mid honk out and adds the string sparkle. Presets Acoustic - Sim Dreadnought, Sim Parlor and Sim 12-string (an octave
 up mixed in).
+
+The **EQ** works like a FabFilter: drag the points on the curve (the cuts sideways, the shelves up and down, the
+two mids anywhere; Shift = fine, double-click = reset, the wheel = gain). Right-click makes a band **Dynamic**: its
+point then pulses while it acts, a dot shows the gain right now, the wheel sets its threshold. Diesl EQ opens big
+(1100 x 760); in the stacks the curve takes all the room the page has.
+
+**Diesl Chorus, Diesl Bitcrush and Diesl Tape** (#38) are effects of their own, not blocks of the stacks: a Juno-style
+chorus (presets Juno I, II, I+II), fewer bits and a lower sample rate (12-bit sampler, 8-bit console, robot), and
+lo-fi tape (drive, wow and flutter, hiss, age; Studio reel to Worn cassette).
 
 The **De-esser** is a new module (and the Diesl De-esser plugin): split-band, it turns only the hiss above Frequency
 down while an S is over the threshold, by at most Range; Listen plays what it takes away.

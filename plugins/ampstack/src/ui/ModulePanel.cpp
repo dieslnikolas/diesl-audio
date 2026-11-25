@@ -683,15 +683,10 @@ void ModulePanel::resized()
     if (stepLabel != nullptr)
         r.removeFromBottom (24);
 
-    // Knobs: one row, centred, as large as the space allows.
+    // Knobs: one compact row, centred.
     if (! knobs.isEmpty())
     {
-        const int count = knobs.size();
-        const int knobW = juce::jlimit (78, 132, r.getWidth() / count);
-        const int knobH = juce::jlimit (110, 168, r.getHeight());
-        auto row = r.withSizeKeepingCentre (knobW * count, knobH);
-        for (auto* k : knobs)
-            k->setBounds (row.removeFromLeft (knobW));
+        Knob::layoutRow (knobs, r);
         // The step name sits under the Gain knob (the first one), a little wider than it.
         if (stepLabel != nullptr)
             stepLabel->setBounds (knobs[0]->getBounds().withY (knobs[0]->getBottom()).withHeight (18).expanded (14, 0));

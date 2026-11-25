@@ -75,6 +75,8 @@ public:
     virtual bool supportsLowLatency() const { return false; }
     // What Low latency does, one line for the bolt's hover help.
     virtual juce::String lowLatencyHelp() const { return {}; }
+    // The window size of the module's Diesl plugin (the EQ wants a big curve).
+    virtual juce::Point<int> getEditorSize() const { return { 920, 600 }; }
     // A short live line for the block's tile in the chain strip ("FET 4.0:1  -24.0 dB"); empty for none.
     virtual juce::String getSummary (juce::AudioProcessorValueTreeState&) const { return {}; }
     // A parameter's value as the plugin shows it, for getSummary.

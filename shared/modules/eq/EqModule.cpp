@@ -18,7 +18,7 @@ namespace
     class EqCurve : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
     {
     public:
-        EqCurve (EqModule& m, juce::Colour c) : module (m), colour (c)
+        EqCurve (EqModule& m, juce::AudioProcessorValueTreeState& st, juce::Colour c) : module (m), state (st), colour (c)
         {
             // What the spectrum shows: both, only before the EQ (blue) or only after it (block colour).
             const std::pair<juce::TextButton*, View> buttons[] { { &showBoth, View::both }, { &showBefore, View::before }, { &showAfter, View::after } };
@@ -38,8 +38,9 @@ namespace
             outDb.fill (floorDb);
             module.tapIn.active = true;
             module.tapOut.active = true;
-            setTooltip ("The bright line is your EQ (0 dB in the middle). Behind it: blue = the guitar before the EQ, green = after it, "
-                        "red = what the EQ takes away. With Delta on, orange shows exactly what you hear.");
+            setTooltip ("Drag the points: Low cut and High cut sideways, Low and High up and down, the two mids anywhere. "
+                        "Double-click resets a point, right-click makes a band Dynamic (it then pulses while it acts; the wheel "
+                        "sets its threshold). Behind the curve: blue = before the EQ, green = after it, red = what it takes away.");
             startTimerHz (30);
         }
 
@@ -55,9 +56,9 @@ namespace
             g.setColour (palette::background);
             g.fillRoundedRectangle (r, 8.0f);
 
-            auto plot = r.reduced (12.0f, 10.0f);
-            auto xFor = [&] (double f) { return plot.getX() + plot.getWidth() * (float) (std::log (f / 20.0) / std::log (1000.0)); };
-            auto yFor = [&] (float db) { return plot.getCentreY() - db / 15.0f * plot.getHeight() * 0.5f; };
+            const auto plot = plotArea();
+            auto xFor = [&] (double f) { return xForFreq (f); };
+            auto yFor = [&] (float db) { return yForDb (db); };
             const float specFloor = specTop - specRange;
             auto ySpec = [&] (float db) { return juce::jmap (juce::jlimit (specFloor, specTop, db), specFloor, specTop, plot.getBottom(), plot.getY()); };
             const bool isDelta = module.delta.load();
@@ -176,6 +177,8 @@ namespace
             g.setColour (active ? colour : palette::textDim);
             g.fillPath (stroke);
 
+            paintNodes (g, active);
+
             // Legend, top left: which colour is what.
             auto legend = juce::Rectangle<float> (plot.getX() + 4.0f, plot.getY() + 2.0f, 360.0f, 16.0f);
             auto item = [&] (juce::Colour c, const juce::String& text) {
@@ -211,6 +214,268 @@ namespace
         }
 
     private:
+        // --- The points on the curve (FabFilter-like) -------------------------------------------------
+        // 0 Low cut, 1 Low (shelf at 100 Hz), 2 Low mid, 3 High mid, 4 High (shelf at 5 kHz), 5 High cut.
+        struct Node
+        {
+            const char* name;
+            const char* freqId; // nullptr: fixed frequency
+            const char* gainId; // nullptr: sits on 0 dB (the cuts)
+            double fixedFreq;
+            int band;           // dynamic band index, -1 for the cuts
+            juce::uint32 colour;
+        };
+        static const std::array<Node, 6>& nodes()
+        {
+            static const std::array<Node, 6> n { {
+                { "LOW CUT", EqModule::ids::lowCut, nullptr, 0.0, -1, 0xff8fa3bf },
+                { "LOW", nullptr, EqModule::ids::low, 100.0, EqModule::lowBand, 0xffff9f43 },
+                { "LOW MID", EqModule::ids::mid1Freq, EqModule::ids::mid1, 0.0, EqModule::mid1Band, 0xfffeca57 },
+                { "HIGH MID", EqModule::ids::mid2Freq, EqModule::ids::mid2, 0.0, EqModule::mid2Band, 0xff48dbfb },
+                { "HIGH", nullptr, EqModule::ids::high, 5000.0, EqModule::highBand, 0xffff6fae },
+                { "HIGH CUT", EqModule::ids::highCut, nullptr, 0.0, -1, 0xff8fa3bf },
+            } };
+            return n;
+        }
+
+        juce::Rectangle<float> plotArea() const { return getLocalBounds().toFloat().reduced (12.0f, 10.0f).withTrimmedTop (22.0f); }
+        float xForFreq (double f) const
+        {
+            const auto plot = plotArea();
+            return plot.getX() + plot.getWidth() * (float) (std::log (f / 20.0) / std::log (1000.0));
+        }
+        float yForDb (float db) const
+        {
+            const auto plot = plotArea();
+            return plot.getCentreY() - db / 15.0f * plot.getHeight() * 0.5f;
+        }
+        double freqForX (float x) const
+        {
+            const auto plot = plotArea();
+            return 20.0 * std::pow (1000.0, juce::jlimit (0.0f, 1.0f, (x - plot.getX()) / plot.getWidth()));
+        }
+        float dbForY (float y) const
+        {
+            const auto plot = plotArea();
+            return (plot.getCentreY() - y) / (plot.getHeight() * 0.5f) * 15.0f;
+        }
+        float value (const char* id) const { return state.getRawParameterValue (id)->load(); }
+        bool isDynamic (const Node& n) const { return n.band >= 0 && value (EqModule::ids::dyn[n.band]) > 0.5f; }
+
+        juce::Point<float> nodePos (int i) const
+        {
+            const auto& n = nodes()[(size_t) i];
+            const double f = n.freqId != nullptr ? value (n.freqId) : n.fixedFreq;
+            return { xForFreq (f), yForDb (n.gainId != nullptr ? juce::jlimit (-15.0f, 15.0f, value (n.gainId)) : 0.0f) };
+        }
+
+        int nodeAt (juce::Point<float> p) const
+        {
+            int best = -1;
+            float bestDist = 16.0f;
+            for (int i = 0; i < (int) nodes().size(); ++i)
+                if (const float d = nodePos (i).getDistanceFrom (p); d < bestDist)
+                {
+                    best = i;
+                    bestDist = d;
+                }
+            return best;
+        }
+
+        void setParam (const char* id, float v)
+        {
+            if (auto* p = state.getParameter (id))
+                p->setValueNotifyingHost (p->convertTo0to1 (v));
+        }
+
+        void paintNodes (juce::Graphics& g, bool active)
+        {
+            const double t = juce::Time::getMillisecondCounterHiRes() * 0.001;
+            for (int i = 0; i < (int) nodes().size(); ++i)
+            {
+                const auto& n = nodes()[(size_t) i];
+                const auto c = juce::Colour (n.colour).withMultipliedAlpha (active ? 1.0f : 0.4f);
+                const auto pos = nodePos (i);
+                const bool flat = n.gainId != nullptr && std::abs (value (n.gainId)) < 0.05f && ! isDynamic (n);
+                // Dynamic: rings that pulse with how hard the band works, a slow breath while it waits, and a dot
+                // where the gain is right now.
+                if (isDynamic (n))
+                {
+                    const float amount = module.dynamicAmount[(size_t) n.band].load();
+                    const float breath = 0.5f + 0.5f * (float) std::sin (t * 3.0 + i);
+                    for (int ring = 0; ring < 2; ++ring)
+                    {
+                        const float radius = 10.0f + 6.0f * (float) ring + 14.0f * amount + 2.0f * breath;
+                        g.setColour (c.withAlpha ((0.25f + 0.55f * amount) * (ring == 0 ? 1.0f : 0.5f)));
+                        g.drawEllipse (juce::Rectangle<float> (radius * 2.0f, radius * 2.0f).withCentre (pos), 1.6f);
+                    }
+                    const float live = value (n.gainId) * amount;
+                    const juce::Point<float> livePos (pos.x, yForDb (live));
+                    g.setColour (c.withAlpha (0.5f));
+                    g.drawLine (pos.x, pos.y, livePos.x, livePos.y, 1.0f);
+                    g.setColour (c);
+                    g.fillEllipse (juce::Rectangle<float> (6.0f, 6.0f).withCentre (livePos));
+                    g.setColour (palette::textDim);
+                    g.setFont (DieslLookAndFeel::font (10.5f, true));
+                    g.drawText ("DYN " + juce::String (juce::roundToInt (value (EqModule::ids::threshold[n.band]))) + " dB",
+                                juce::Rectangle<float> (80.0f, 12.0f).withPosition (pos.translated (14.0f, value (n.gainId) >= 0 ? 6.0f : -18.0f)),
+                                juce::Justification::centredLeft);
+                }
+                const float size = i == dragging || i == hovered ? 16.0f : 13.0f;
+                g.setColour (palette::background);
+                g.fillEllipse (juce::Rectangle<float> (size + 4.0f, size + 4.0f).withCentre (pos));
+                g.setColour (flat ? c.withAlpha (0.45f) : c);
+                g.fillEllipse (juce::Rectangle<float> (size, size).withCentre (pos));
+                g.setColour (palette::background);
+                g.setFont (DieslLookAndFeel::font (9.5f, true));
+                g.drawText (juce::String (i + 1), juce::Rectangle<float> (size, size).withCentre (pos), juce::Justification::centred);
+            }
+
+            // What the hovered or dragged point is set to.
+            const int shown = dragging >= 0 ? dragging : hovered;
+            if (shown >= 0)
+            {
+                const auto& n = nodes()[(size_t) shown];
+                juce::String text = n.name;
+                const double f = n.freqId != nullptr ? value (n.freqId) : n.fixedFreq;
+                text << "  " << (f >= 1000.0 ? juce::String (f / 1000.0, 2) + " kHz" : juce::String (juce::roundToInt (f)) + " Hz");
+                if (n.gainId != nullptr)
+                    text << "  " << (value (n.gainId) > 0 ? "+" : "") << juce::String (value (n.gainId), 1) << " dB";
+                if (isDynamic (n))
+                    text << "  dynamic over " << juce::roundToInt (value (EqModule::ids::threshold[n.band])) << " dB";
+                const auto pos = nodePos (shown);
+                g.setFont (DieslLookAndFeel::font (12.0f, true));
+                const float w = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), text) + 16.0f;
+                auto box = juce::Rectangle<float> (w, 22.0f).withCentre (pos.translated (0.0f, pos.y > plotArea().getCentreY() ? -30.0f : 30.0f));
+                box = box.constrainedWithin (getLocalBounds().toFloat().reduced (4.0f));
+                g.setColour (palette::panelRaised.withAlpha (0.95f));
+                g.fillRoundedRectangle (box, 5.0f);
+                g.setColour (juce::Colour (n.colour));
+                g.drawRoundedRectangle (box, 5.0f, 1.0f);
+                g.setColour (palette::text);
+                g.drawText (text, box, juce::Justification::centred);
+            }
+        }
+
+        void mouseMove (const juce::MouseEvent& e) override
+        {
+            const int i = nodeAt (e.position);
+            if (i != hovered)
+            {
+                hovered = i;
+                setMouseCursor (i >= 0 ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
+                repaint();
+            }
+        }
+
+        void mouseExit (const juce::MouseEvent&) override
+        {
+            hovered = -1;
+            repaint();
+        }
+
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            dragging = nodeAt (e.position);
+            lastDrag = e.position;
+            if (dragging < 0)
+                return;
+            const auto& n = nodes()[(size_t) dragging];
+            if (e.mods.isPopupMenu())
+            {
+                const int i = dragging;
+                dragging = -1;
+                showMenu (i);
+                return;
+            }
+            for (auto* id : { n.freqId, n.gainId })
+                if (id != nullptr)
+                    if (auto* p = state.getParameter (id))
+                        p->beginChangeGesture();
+        }
+
+        void mouseDrag (const juce::MouseEvent& e) override
+        {
+            if (dragging < 0)
+                return;
+            const auto& n = nodes()[(size_t) dragging];
+            // Shift: fine, a quarter of the movement.
+            const auto target = e.mods.isShiftDown() ? nodePos (dragging) + (e.position - lastDrag) * 0.25f : e.position;
+            lastDrag = e.position;
+            if (n.freqId != nullptr)
+                setParam (n.freqId, (float) freqForX (target.x));
+            if (n.gainId != nullptr)
+                setParam (n.gainId, juce::jlimit (-12.0f, 12.0f, dbForY (target.y)));
+            repaint();
+        }
+
+        void mouseUp (const juce::MouseEvent&) override
+        {
+            if (dragging < 0)
+                return;
+            const auto& n = nodes()[(size_t) dragging];
+            for (auto* id : { n.freqId, n.gainId })
+                if (id != nullptr)
+                    if (auto* p = state.getParameter (id))
+                        p->endChangeGesture();
+            dragging = -1;
+        }
+
+        void mouseDoubleClick (const juce::MouseEvent& e) override
+        {
+            const int i = nodeAt (e.position);
+            if (i < 0)
+                return;
+            const auto& n = nodes()[(size_t) i];
+            if (n.gainId != nullptr)
+                setParam (n.gainId, 0.0f);
+            else if (n.freqId != nullptr)
+                setParam (n.freqId, i == 0 ? 20.0f : 20000.0f); // a cut double-clicked goes out of the way
+        }
+
+        void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+        {
+            const int i = nodeAt (e.position);
+            if (i < 0)
+                return;
+            const auto& n = nodes()[(size_t) i];
+            if (isDynamic (n))
+                setParam (EqModule::ids::threshold[n.band], juce::jlimit (-60.0f, 0.0f, value (EqModule::ids::threshold[n.band]) + (w.deltaY > 0 ? 1.0f : -1.0f)));
+            else if (n.gainId != nullptr)
+                setParam (n.gainId, juce::jlimit (-12.0f, 12.0f, value (n.gainId) + (w.deltaY > 0 ? 0.5f : -0.5f)));
+        }
+
+        void showMenu (int i)
+        {
+            const auto& n = nodes()[(size_t) i];
+            juce::PopupMenu menu;
+            menu.addSectionHeader (n.name);
+            if (n.band >= 0)
+            {
+                const bool dyn = isDynamic (n);
+                menu.addItem (1, "Static: always", true, ! dyn);
+                menu.addItem (2, "Dynamic: only while it is too much", true, dyn);
+                juce::PopupMenu thr;
+                for (int db = -12; db >= -48; db -= 6)
+                    thr.addItem (100 - db, juce::String (db) + " dB", true, dyn && juce::roundToInt (value (EqModule::ids::threshold[n.band])) == db);
+                menu.addSubMenu ("Threshold (or the wheel)", thr, dyn);
+            }
+            menu.addItem (3, n.gainId != nullptr ? "Reset to 0 dB" : "Out of the way");
+            menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(),
+                                [this, i] (int r) {
+                                    const auto& node = nodes()[(size_t) i];
+                                    if (r == 1 || r == 2)
+                                        setParam (EqModule::ids::dyn[node.band], r == 2 ? 1.0f : 0.0f);
+                                    else if (r == 3)
+                                        node.gainId != nullptr ? setParam (node.gainId, 0.0f) : setParam (node.freqId, i == 0 ? 20.0f : 20000.0f);
+                                    else if (r > 100)
+                                        setParam (EqModule::ids::threshold[node.band], (float) (100 - r));
+                                });
+        }
+
+        int dragging = -1, hovered = -1;
+        juce::Point<float> lastDrag;
+
         enum class View { both, before, after };
         void setView (View v)
         {
@@ -258,6 +523,7 @@ namespace
         }
 
         EqModule& module;
+        juce::AudioProcessorValueTreeState& state;
         juce::Colour colour;
         SpectrumAnalyser<points> analyser;
         std::vector<float> samples = std::vector<float> ((size_t) SpectrumAnalyser<points>::size);
@@ -517,110 +783,12 @@ namespace
     };
 } // namespace
 
-namespace
-{
-    // Under the curve: per gain band, Static or Dynamic and the threshold of a dynamic band. A dynamic band's
-    // row fills with colour as far as it is acting.
-    class DynamicStrip : public juce::Component, private juce::Timer
-    {
-    public:
-        DynamicStrip (EqModule& m, juce::AudioProcessorValueTreeState& s, juce::Colour c) : module (m), state (s), colour (c)
-        {
-            static const char* names[4] { "LOW", "LOW MID", "HIGH MID", "HIGH" };
-            for (int b = 0; b < 4; ++b)
-            {
-                auto& band = bands[(size_t) b];
-                band.name = names[b];
-                band.toggle.setButtonText ("Dyn");
-                band.toggle.setClickingTogglesState (true);
-                band.toggle.setTooltip (EqModule::help (EqModule::ids::dyn[b]));
-                band.toggle.setColour (juce::TextButton::buttonOnColourId, colour.withAlpha (0.8f));
-                band.toggle.setColour (juce::TextButton::textColourOnId, palette::background);
-                band.toggleAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, EqModule::ids::dyn[b], band.toggle);
-                band.threshold.setSliderStyle (juce::Slider::LinearHorizontal);
-                band.threshold.setTextBoxStyle (juce::Slider::TextBoxRight, false, 50, 20);
-                band.threshold.setColour (juce::Slider::trackColourId, colour.withAlpha (0.6f));
-                band.threshold.setColour (juce::Slider::textBoxTextColourId, palette::text);
-                band.threshold.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-                band.threshold.setTooltip (EqModule::help (EqModule::ids::threshold[b]));
-                band.threshold.setTextValueSuffix ("");
-                band.threshold.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v)) + " dB"; };
-                band.thresholdAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (s, EqModule::ids::threshold[b], band.threshold);
-                addAndMakeVisible (band.toggle);
-                addAndMakeVisible (band.threshold);
-            }
-            startTimerHz (15);
-        }
-
-        void paint (juce::Graphics& g) override
-        {
-            for (int b = 0; b < 4; ++b)
-            {
-                const auto r = area (b).toFloat();
-                const bool on = state.getRawParameterValue (EqModule::ids::dyn[b])->load() > 0.5f;
-                g.setColour (palette::background);
-                g.fillRoundedRectangle (r, 6.0f);
-                if (on)
-                {
-                    const float amount = module.dynamicAmount[(size_t) b].load();
-                    g.setColour (colour.withAlpha (0.12f + 0.35f * amount));
-                    g.fillRoundedRectangle (r.withWidth (r.getWidth() * std::max (0.04f, amount)), 6.0f);
-                }
-                g.setColour (palette::textDim);
-                g.setFont (DieslLookAndFeel::font (11.0f, true));
-                g.drawText (bands[(size_t) b].name, r.reduced (8.0f, 0.0f).withHeight (16.0f), juce::Justification::centredLeft);
-            }
-        }
-
-        void resized() override
-        {
-            for (int b = 0; b < 4; ++b)
-            {
-                auto r = area (b).reduced (6, 3);
-                r.removeFromTop (14);
-                auto& band = bands[(size_t) b];
-                band.toggle.setBounds (r.removeFromLeft (68).withSizeKeepingCentre (68, 24));
-                r.removeFromLeft (6);
-                band.threshold.setBounds (r);
-            }
-        }
-
-    private:
-        juce::Rectangle<int> area (int b) const
-        {
-            const int w = getWidth() / 4;
-            return getLocalBounds().withX (b * w).withWidth (w - 8);
-        }
-
-        void timerCallback() override
-        {
-            for (int b = 0; b < 4; ++b)
-                bands[(size_t) b].threshold.setEnabled (state.getRawParameterValue (EqModule::ids::dyn[b])->load() > 0.5f);
-            repaint();
-        }
-
-        struct BandControls
-        {
-            juce::String name;
-            juce::TextButton toggle;
-            juce::Slider threshold;
-            std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> toggleAttachment;
-            std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> thresholdAttachment;
-        };
-        EqModule& module;
-        juce::AudioProcessorValueTreeState& state;
-        juce::Colour colour;
-        std::array<BandControls, 4> bands;
-    };
-} // namespace
-
 std::unique_ptr<juce::Component> EqModule::createPage (juce::AudioProcessorValueTreeState& state)
 {
     delta = false;
     compare = false;
     auto page = std::make_unique<EqPage> (state, *this);
-    page->addPicture (std::make_unique<EqCurve> (*this, juce::Colour (info.colour)), 150);
-    page->addPicture (std::make_unique<DynamicStrip> (*this, state, juce::Colour (info.colour)), 46);
+    page->addPicture (std::make_unique<EqCurve> (*this, state, juce::Colour (info.colour)), -1); // as big as the page allows
     auto* deltaButton = page->addSwitch ("Delta", "Plays only what the EQ adds or removes. Turn a knob and you hear exactly that part of the sound.");
     deltaButton->setToggleState (false, juce::dontSendNotification);
     deltaButton->onClick = [this, deltaButton] { delta = deltaButton->getToggleState(); };

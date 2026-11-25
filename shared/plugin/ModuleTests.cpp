@@ -13,6 +13,9 @@
 #include "shared/modules/doubler/DoublerModule.h"
 #include "shared/modules/pitch/PitchModule.h"
 #include "shared/modules/reverb/ReverbModule.h"
+#include "shared/modules/chorus/ChorusModule.h"
+#include "shared/modules/bitcrush/BitcrushModule.h"
+#include "shared/modules/tape/TapeModule.h"
 #include "shared/tests/ModuleTestHelpers.h"
 
 using namespace diesl;
@@ -37,7 +40,10 @@ std::vector<std::function<std::unique_ptr<EffectModule>()>> allModules()
              [] { return std::make_unique<SaturationModule>(); },
              [] { return std::make_unique<LimiterModule>(); },
              [] { return std::make_unique<TunerModule>(); },
-             [] { return std::make_unique<KeyModule>(); } };
+             [] { return std::make_unique<KeyModule>(); },
+             [] { return std::make_unique<ChorusModule>(); },
+             [] { return std::make_unique<BitcrushModule>(); },
+             [] { return std::make_unique<TapeModule>(); } };
 }
 } // namespace
 
@@ -118,9 +124,18 @@ TEST ("module plugins: editor opens and renders")
         setParam (p.getState(), p.getModule().getInfo().enableId, 1.0f);
         if (juce::String (p.getModule().getInfo().enableId) == "rev_on")
             setParam (p.getState(), "rev_duck", 8.0f); // the picture shows the ducked tail
+        if (juce::String (p.getModule().getInfo().enableId) == "eq_on")
+        {
+            // the points: a cut, a boost and a dynamic band
+            setParam (p.getState(), "eq_mid1", -5.0f);
+            setParam (p.getState(), "eq_mid1_dyn", 1.0f);
+            setParam (p.getState(), "eq_mid1_thr", -40.0f);
+            setParam (p.getState(), "eq_mid2", 3.0f);
+            setParam (p.getState(), "eq_high", 2.0f);
+        }
         std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
         CHECK (editor != nullptr);
-        CHECK (editor->getWidth() == ModuleEditor::baseWidth);
+        CHECK (editor->getWidth() == p.getModule().getEditorSize().x);
 
         // Something to look at in graphs and meters: a decaying pluck every half second.
         for (int k = 0; k < 120; ++k)

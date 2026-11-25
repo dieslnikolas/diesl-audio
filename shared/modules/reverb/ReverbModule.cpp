@@ -403,7 +403,8 @@ public:
         g.setColour (palette::background);
         g.fillRoundedRectangle (r, 8.0f);
         auto area = r.reduced (12.0f, 10.0f);
-        auto bandArea = area.removeFromBottom (46.0f);
+        // The reverb's EQ: about a third of the picture (it used to be a thin bar).
+        auto bandArea = area.removeFromBottom (std::max (46.0f, area.getHeight() * 0.36f));
         area.removeFromBottom (8.0f);
 
         const float span = real ? std::max (0.6f, pre + (hasSpace ? space.seconds : 2.0f)) : std::max (0.6f, pre + decay * 1.15f);
@@ -815,14 +816,10 @@ private:
                 picker.setBounds (r.removeFromTop (66));
                 r.removeFromTop (12);
             }
-            picture.setBounds (r.removeFromTop (picker.isVisible() ? 170 : 196));
-            r.removeFromTop (14);
-            const int count = knobs.size();
-            const int knobW = juce::jlimit (78, 132, r.getWidth() / count);
-            const int knobH = juce::jlimit (110, 168, r.getHeight());
-            auto knobRow = r.withSizeKeepingCentre (knobW * count, knobH);
-            for (auto* k : knobs)
-                k->setBounds (knobRow.removeFromLeft (knobW));
+            // The picture takes everything above a compact row of knobs.
+            Knob::layoutRow (knobs, r.removeFromBottom (Knob::rowHeight));
+            r.removeFromBottom (12);
+            picture.setBounds (r);
         }
 
     private:

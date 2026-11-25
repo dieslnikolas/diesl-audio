@@ -60,22 +60,38 @@ public:
 
     void setHelp (const juce::String& text) { slider.setTooltip (text.isEmpty() ? title : title + ": " + text); }
 
+    // Compact knobs everywhere (2026-11-25): the graphs get the room. A row of knobs is this tall, each knob at
+    // most this wide (the dial about 60 px, label and value under it).
+    static constexpr int rowHeight = 96, maxWidth = 92, minWidth = 64;
+    // Lays knobs out in one row centred in r, compact.
+    template <typename Array>
+    static void layoutRow (Array& knobs, juce::Rectangle<int> r)
+    {
+        const int count = knobs.size();
+        if (count == 0)
+            return;
+        const int w = juce::jlimit (minWidth, maxWidth, r.getWidth() / count);
+        auto row = r.withSizeKeepingCentre (w * count, std::min (rowHeight, r.getHeight()));
+        for (auto* k : knobs)
+            k->setBounds (row.removeFromLeft (w));
+    }
+
     void resized() override
     {
         auto r = getLocalBounds();
-        r.removeFromBottom (34);
+        r.removeFromBottom (30);
         const int s = std::min (r.getWidth(), r.getHeight());
         slider.setBounds (r.withSizeKeepingCentre (s, s));
     }
 
     void paint (juce::Graphics& g) override
     {
-        auto r = getLocalBounds().removeFromBottom (34);
+        auto r = getLocalBounds().removeFromBottom (30);
         g.setColour (palette::text);
-        g.setFont (DieslLookAndFeel::font (13.5f, true));
-        g.drawText (title.toUpperCase(), r.removeFromTop (17), juce::Justification::centred);
+        g.setFont (DieslLookAndFeel::font (11.5f, true));
+        g.drawText (title.toUpperCase(), r.removeFromTop (15), juce::Justification::centred);
         g.setColour (palette::textDim);
-        g.setFont (DieslLookAndFeel::font (13.0f));
+        g.setFont (DieslLookAndFeel::font (11.5f));
         g.drawText (slider.getTextFromValue (slider.getValue()), r, juce::Justification::centred);
     }
 

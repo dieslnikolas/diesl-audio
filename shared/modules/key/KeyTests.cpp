@@ -62,6 +62,19 @@ TEST ("key: a progression in A minor and one in E major are named, and the resul
         juce::MessageManager::getInstance()->runDispatchLoopUntil (600);
         auto* param = p.getState().getParameter (KeyModule::ids::detected);
         CHECK (juce::roundToInt (param->convertFrom0to1 (param->getValue())) == c.expected);
+
+        // Follow (on by default) has put the detected key into Song Key.
+        auto* song = p.getState().getParameter (KeyModule::ids::song);
+        auto* follow = p.getState().getParameter (KeyModule::ids::follow);
+        CHECK (juce::roundToInt (song->convertFrom0to1 (song->getValue())) == c.expected);
+        CHECK (follow->getValue() > 0.5f);
+
+        // A key picked by hand stays, and Follow goes off.
+        const int picked = (c.expected + 5) % 24;
+        song->setValueNotifyingHost (song->convertTo0to1 ((float) picked));
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (600);
+        CHECK (follow->getValue() < 0.5f);
+        CHECK (juce::roundToInt (song->convertFrom0to1 (song->getValue())) == picked);
     }
 }
 

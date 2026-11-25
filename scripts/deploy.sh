@@ -6,8 +6,22 @@
 # Re-running replaces the previous build. Reaper picks new plugins up on its next start
 # (or Options > Preferences > Plug-ins > VST > Re-scan).
 #
-# Usage: scripts/deploy.sh [--skip-tests] [--check]
+# Usage: scripts/deploy.sh [--skip-tests] [--check] [--release] [plugin ...]
+#   plugin ...   only these (target or name, any case: voxstack, DieslEQ, "diesl eq"); default all. The tests
+#                always build and run unless --skip-tests.
+#   --release    with link-time optimisation (slow: about 2 min per plugin and format, #36); day-to-day without.
 set -euo pipefail
+
+skip_tests=0 check=0 lto=OFF
+only=()
+for arg in "$@"; do
+    case "$arg" in
+        --skip-tests) skip_tests=1 ;;
+        --check) check=1 ;;
+        --release) lto=ON ;;
+        *) only+=("$(echo "$arg" | tr '[:upper:]' '[:lower:]' | tr -d ' ')") ;;
+    esac
+done
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 build="$root/build"
@@ -30,9 +44,24 @@ plugins=(
     "DieslTuner|Diesl Tuner|plugins/modules/DieslTuner_artefacts/Release|diesl-tuner"
     "DieslKey|Diesl Key|plugins/modules/DieslKey_artefacts/Release|diesl-key"
     "DieslLimiter|Diesl Limiter|plugins/modules/DieslLimiter_artefacts/Release|diesl-limiter"
+    "DieslChorus|Diesl Chorus|plugins/modules/DieslChorus_artefacts/Release|diesl-chorus"
+    "DieslBitcrush|Diesl Bitcrush|plugins/modules/DieslBitcrush_artefacts/Release|diesl-bitcrush"
+    "DieslTape|Diesl Tape|plugins/modules/DieslTape_artefacts/Release|diesl-tape"
 )
 
-if [[ "${1:-}" == "--check" ]]; then
+# Keep only the plugins named on the command line.
+if (( ${#only[@]} )); then
+    picked=()
+    for entry in "${plugins[@]}"; do
+        IFS='|' read -r target name dir cmd <<< "$entry"
+        t="$(echo "$target" | tr '[:upper:]' '[:lower:]')"; n="$(echo "$name" | tr '[:upper:]' '[:lower:]' | tr -d ' ')"
+        for o in "${only[@]}"; do [[ "$o" == "$t" || "$o" == "$n" ]] && picked+=("$entry"); done
+    done
+    (( ${#picked[@]} )) || { echo "no such plugin: ${only[*]}" >&2; exit 1; }
+    plugins=("${picked[@]}")
+fi
+
+if (( check )); then
     for entry in "${plugins[@]}"; do
         IFS='|' read -r target name dir cmd <<< "$entry"
         for p in "$HOME/.vst3/$name.vst3" "$HOME/.lv2/$name.lv2" "$HOME/.local/bin/$cmd"; do
@@ -42,16 +71,17 @@ if [[ "${1:-}" == "--check" ]]; then
     exit 0
 fi
 
-targets=(AmpStackTests)
+targets=()
+(( skip_tests )) || targets+=(AmpStackTests)
 for entry in "${plugins[@]}"; do
     IFS='|' read -r target name dir cmd <<< "$entry"
     targets+=("${target}_VST3" "${target}_LV2" "${target}_Standalone")
 done
 
-cmake -S "$root" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release > /dev/null
+cmake -S "$root" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DDIESL_LTO=$lto > /dev/null
 cmake --build "$build" --target "${targets[@]}"
 
-if [[ "${1:-}" != "--skip-tests" ]]; then
+if (( ! skip_tests )); then
     "$build/plugins/ampstack/AmpStackTests_artefacts/Release/AmpStackTests" | tail -1
 fi
 

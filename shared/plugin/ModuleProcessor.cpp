@@ -204,8 +204,9 @@ ModuleEditor::ModuleEditor (ModuleProcessor& p)
     addAndMakeVisible (*page);
 
     setResizable (true, true);
-    setResizeLimits (720, 480, baseWidth * 2, baseHeight * 2);
-    setSize (baseWidth, baseHeight);
+    const auto size = p.getModule().getEditorSize();
+    setResizeLimits (720, 480, size.x * 2, size.y * 2);
+    setSize (size.x, size.y);
     startTimerHz (30);
 }
 

@@ -55,6 +55,7 @@ public:
     void reset() override;
     void process (float* const* channels, int numChannels, int numSamples) override;
     std::unique_ptr<juce::Component> createPage (juce::AudioProcessorValueTreeState&) override;
+    juce::Point<int> getEditorSize() const override { return { 1100, 760 }; }
     std::vector<FactoryBlockPreset> getFactoryPresets() const override;
     std::vector<std::pair<const char*, float>> getLegacyValues() const override { return { { ids::steep, 0.0f } }; }
 

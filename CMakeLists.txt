@@ -33,6 +33,13 @@ if(APPLE)
 endif()
 
 option(DIESL_BUILD_TESTS "Build the test runners" ON)
+# Link-time optimisation: a little faster DSP, but every plugin x format link then takes about 2 minutes (the
+# full build was ~70 min, #36). Off for day-to-day builds, on for releases (-DDIESL_LTO=ON).
+option(DIESL_LTO "Link-time optimisation (release builds)" OFF)
+set(DIESL_LTO_FLAGS "")
+if(DIESL_LTO)
+  set(DIESL_LTO_FLAGS juce::juce_recommended_lto_flags)
+endif()
 
 set(DIESL_EXTERNAL "${CMAKE_CURRENT_SOURCE_DIR}/external")
 

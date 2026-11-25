@@ -2,6 +2,20 @@
 
 ## 2026-11-25
 
+- **Build in 8 minutes instead of 70** (#36, first step): link-time optimisation only for releases
+  (`scripts/deploy.sh --release`, CMake `DIESL_LTO`); every plugin x format used to spend about 2 minutes in its LTO
+  link. `scripts/deploy.sh voxstack diesleq ...` builds and installs only the plugins you name.
+- **Compact knobs, big graphs** in every plugin: knobs about half the size, and the pictures share all the room
+  between the header (or the block strip) and the knob row - the Compressor's graphs, the Reverb with its EQ curve
+  a third of the picture, the EQ.
+- **EQ like a FabFilter**: points on the curve to drag (Shift fine, double-click reset, wheel gain), right-click
+  makes a band Dynamic - the point then pulses while it acts and the wheel sets its threshold (the row of Dyn
+  buttons and sliders is gone). Diesl EQ opens at 1100 x 760.
+- **Diesl Key** has a Song key: it follows the detection (Follow) or you pick it; the Nikous Key button hands it to
+  ChordGun and the autotunes, so the Reaper panel is gone.
+- **Diesl Chorus, Diesl Bitcrush, Diesl Tape** (#38): new plugins, not in the stacks. Juno-style chorus (Juno I, II,
+  I+II...), bits and sample rate (12-bit sampler, 8-bit console, robot...), lo-fi tape with drive, wow, flutter,
+  hiss and age (Studio reel, Worn cassette, VHS warble...). With tests.
 - **One look for the block strips**: AmpStack and VoxStack draw their blocks with the same component (`BlockStrip`):
   tall tiles with the name, a live summary under it (Opto 3.0:1 -24 dB, 1/8 dotted, Ceiling -1.0 dB...) and the
   power button in the corner, in labelled groups (VoxStack: VOICE, EFFECTS, SPACE, OUT). Every Diesl plugin wears the

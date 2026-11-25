@@ -21,7 +21,8 @@ public:
         return k;
     }
 
-    // A picture above the knobs, at a fixed height.
+    // A picture above the knobs. The height is its share: whatever the switches and the compact knob row leave is
+    // shared out in proportion (so the graphs use the whole page); flexible (height < 0) takes the rest first.
     template <typename T>
     T* addPicture (std::unique_ptr<T> picture, int height)
     {
@@ -66,14 +67,24 @@ public:
     void resized() override
     {
         auto r = getLocalBounds();
+        const int switchRow = (! switches.isEmpty() || ! choices.isEmpty()) ? 48 : 0;
+        const int knobRow = knobs.isEmpty() ? 0 : Knob::rowHeight + 4;
+        const int gaps = 12 * (int) pictures.size();
+        const int room = std::max (0, r.getHeight() - switchRow - knobRow - gaps);
+        int asked = 0, flexible = 0;
+        for (auto& [picture, height] : pictures)
+            height < 0 ? ++flexible : asked += height;
+        // Flexible pictures take what is left after the others' asked heights; with none, everyone grows in proportion.
+        const float scale = flexible > 0 || asked == 0 ? 1.0f : std::max (1.0f, (float) room / (float) asked);
+        const int flexHeight = flexible > 0 ? std::max (120, (room - asked) / flexible) : 0;
         for (auto& [picture, height] : pictures)
         {
-            picture->setBounds (r.removeFromTop (height));
-            r.removeFromTop (14);
+            picture->setBounds (r.removeFromTop (height < 0 ? flexHeight : (int) ((float) height * scale)));
+            r.removeFromTop (12);
         }
         if (! switches.isEmpty() || ! choices.isEmpty())
         {
-            auto row = r.removeFromTop (36);
+            auto row = r.removeFromTop (34);
             for (auto* b : switches)
             {
                 b->setBounds (row.removeFromLeft (180));
@@ -84,17 +95,9 @@ public:
                 c->setBounds (row.removeFromLeft (150));
                 row.removeFromLeft (8);
             }
-            r.removeFromTop (16);
+            r.removeFromTop (14);
         }
-        if (! knobs.isEmpty())
-        {
-            const int count = knobs.size();
-            const int knobW = juce::jlimit (78, 132, r.getWidth() / count);
-            const int knobH = juce::jlimit (110, 168, r.getHeight());
-            auto row = r.withSizeKeepingCentre (knobW * count, knobH);
-            for (auto* k : knobs)
-                k->setBounds (row.removeFromLeft (knobW));
-        }
+        Knob::layoutRow (knobs, r);
     }
 
 protected:

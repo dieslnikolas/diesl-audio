@@ -31,4 +31,4 @@ target_compile_definitions(VoxStack PUBLIC ${DIESL_COMMON_DEFINITIONS} JUCE_MODA
 target_compile_options(VoxStack PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS} ${DIESL_MSVC_FLAGS})
 target_link_libraries(VoxStack
   PRIVATE ${DIESL_JUCE_MODULES}
-  PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
+  PUBLIC juce::juce_recommended_config_flags ${DIESL_LTO_FLAGS})

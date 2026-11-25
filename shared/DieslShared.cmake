@@ -22,7 +22,10 @@ set(DIESL_SHARED_SOURCES
   "${DIESL_SHARED_DIR}/modules/saturation/SaturationModule.cpp"
   "${DIESL_SHARED_DIR}/modules/limiter/LimiterModule.cpp"
   "${DIESL_SHARED_DIR}/modules/tuner/TunerModule.cpp"
-  "${DIESL_SHARED_DIR}/modules/key/KeyModule.cpp")
+  "${DIESL_SHARED_DIR}/modules/key/KeyModule.cpp"
+  "${DIESL_SHARED_DIR}/modules/chorus/ChorusModule.cpp"
+  "${DIESL_SHARED_DIR}/modules/bitcrush/BitcrushModule.cpp"
+  "${DIESL_SHARED_DIR}/modules/tape/TapeModule.cpp")
 
 # A chain of modules as one plugin (VoxStack).
 set(DIESL_CHAIN_SOURCES
@@ -40,6 +43,7 @@ set(DIESL_SHARED_TEST_SOURCES
   "${DIESL_SHARED_DIR}/modules/tune/VoiceModuleTests.cpp"
   "${DIESL_SHARED_DIR}/modules/saturation/SaturationTests.cpp"
   "${DIESL_SHARED_DIR}/modules/key/KeyTests.cpp"
+  "${DIESL_SHARED_DIR}/modules/LofiTests.cpp"
   "${DIESL_SHARED_DIR}/plugin/ModuleTests.cpp"
   "${DIESL_SHARED_DIR}/presets/BlockPresetTests.cpp")
 
@@ -93,5 +97,5 @@ function(diesl_add_module_plugin target)
   target_compile_options(${target} PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS} ${DIESL_MSVC_FLAGS})
   target_link_libraries(${target}
     PRIVATE ${DIESL_JUCE_MODULES}
-    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
+    PUBLIC juce::juce_recommended_config_flags ${DIESL_LTO_FLAGS})
 endfunction()

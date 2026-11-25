@@ -13,7 +13,9 @@ namespace diesl
 // Diesl Key: listens to whatever plays through it (the master, a bus) and names the key. A chromagram from a 16k
 // FFT (65 Hz - 2 kHz) is averaged over Memory seconds and matched against the major and minor key profiles. The
 // sound passes through untouched. The result is also two read-only parameters, Detected Key (0-11 major, 12-23
-// minor) and Confidence (%), so a host script can read it (the Nikous Key panel does).
+// minor) and Confidence (%). The song's key is Song Key: it follows the detection while Follow is on, and picking a
+// key by hand switches Follow off. Host scripts read Song Key (the Nikous Key button sends it to ChordGun and the
+// autotunes).
 class KeyModule : public EffectModule, private juce::Timer
 {
 public:
@@ -23,6 +25,9 @@ public:
         static constexpr auto memory = "key_memory";
         static constexpr auto detected = "key_detected";
         static constexpr auto confidence = "key_confidence";
+        // Added later (at the end): the key of the song, by hand or following the detection.
+        static constexpr auto song = "key_song";
+        static constexpr auto follow = "key_follow";
     };
     static const ModuleInfo info;
     static constexpr int fftOrder = 14, fftSize = 1 << fftOrder, hop = fftSize / 2;
@@ -34,6 +39,8 @@ public:
     void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout&) const override;
     juce::String getHelp (const juce::String& paramId) const override { return help (paramId); }
     static juce::String help (const juce::String& paramId);
+    // Minimum confidence (0..1) before Follow takes the detected key over.
+    static constexpr float followConfidence = 0.45f;
 
     void attach (juce::AudioProcessorValueTreeState&) override;
     void prepare (double sampleRate, int maxBlock, int numChannels) override;
@@ -60,7 +67,8 @@ private:
     double rate = 48000.0;
     std::atomic<bool> forgetRequested { false };
     std::atomic<float>* memory = nullptr;
-    juce::RangedAudioParameter* detectedParam = nullptr, *confidenceParam = nullptr;
+    juce::RangedAudioParameter* detectedParam = nullptr, *confidenceParam = nullptr, *songParam = nullptr, *followParam = nullptr;
+    int lastSongWritten = -1; // what Follow last wrote into Song Key; anything else there was picked by hand
 };
 
 } // namespace diesl
