@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-26
+
+- **VST3 only** (and AU on macOS): LV2 is gone, every host in use takes VST3. Standalone apps stay only for AmpStack
+  and VoxStack (`ampstack`, `voxstack`); the small Diesl plugins are plugins only. Fewer targets to build and install.
+
 ## 2026-11-25
 
 - **Diesl Tape, take two**: new **Warmth** (the glow of a record or a reel: head bump around 100 Hz, body in the low

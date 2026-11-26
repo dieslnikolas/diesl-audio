@@ -27,9 +27,13 @@ set(DIESL_OPT_FLAGS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O3>")
 set(DIESL_MSVC_FLAGS "$<$<CXX_COMPILER_ID:MSVC>:/utf-8;/bigobj>")
 
 # Plugin formats; Audio Unit only exists on macOS.
-set(DIESL_PLUGIN_FORMATS VST3 LV2 Standalone)
+# Plugin formats (2026-11-26: LV2 dropped, Reaper and most hosts take VST3). The stacks (AmpStack, VoxStack) also
+# come as standalone apps; the small Diesl plugins are VST3 only. Audio Unit only exists on macOS.
+set(DIESL_PLUGIN_FORMATS VST3 Standalone)
+set(DIESL_MODULE_FORMATS VST3)
 if(APPLE)
   list(APPEND DIESL_PLUGIN_FORMATS AU)
+  list(APPEND DIESL_MODULE_FORMATS AU)
 endif()
 
 option(DIESL_BUILD_TESTS "Build the test runners" ON)

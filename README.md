@@ -19,7 +19,7 @@ Everything here builds and runs natively on Linux, no Wine or yabridge.
 
 ![AmpStack](docs/screenshots/ampstack-AMP.png)
 
-A full guitar chain in one native plugin (VST3, LV2, standalone):
+A full guitar chain in one native plugin (VST3, standalone):
 
 **Gate -> Compressor -> Pitch -> Pedal -> Amp -> Cabinet IR -> EQ -> Doubler -> Delay -> Reverb**.
 
@@ -66,7 +66,7 @@ A full guitar chain in one native plugin (VST3, LV2, standalone):
 
 ![VoxStack](docs/screenshots/voxstack-DE-ESS.png)
 
-AmpStack's idea for vocals (VST3, LV2, standalone `voxstack`): **Gate -> Tune -> Compressor -> EQ -> Saturation -> De-esser ->
+AmpStack's idea for vocals (VST3, standalone `voxstack`): **Gate -> Tune -> Compressor -> EQ -> Saturation -> De-esser ->
 Pitch -> Vocoder -> Doubler -> Delay -> Reverb -> Output -> Limiter**, all the shared modules, so every page is the one
 of the matching Diesl plugin. Presets first: the bar at the top loads a whole vocal chain - Pop lead, Rock lead,
 Punk shout, Ballad (a real hall), Rap and spoken, Backing vocals wide, Octave double, Telephone, Ambient wash (York
@@ -120,7 +120,7 @@ Every effect block (gate, compressor, pitch, EQ, doubler, delay, reverb) is a **
 parameters, DSP and page in one place.
 The same module is a block in AmpStack's chain and, wrapped by `ModuleProcessor`, a plugin of its own:
 **Diesl Gate**, **Diesl Comp**, **Diesl EQ**, **Diesl Pitch**, **Diesl Doubler**, **Diesl Delay** and **Diesl Reverb**
-(VST3, LV2, standalone; stereo, mono works too), each with the block's presets (Guitar and Vox). Diesl Delay syncs to
+(VST3; stereo, mono works too), each with the block's presets (Guitar and Vox). Diesl Delay syncs to
 the host tempo, Diesl Pitch reports its latency and has its own Low latency switch, Diesl Reverb plays the same real
 spaces from `Music/AmpStack/Spaces` (its "Get spaces" button links the four OpenAIR downloads).
 Parameter ids are the same in both, so an AmpStack preset's EQ settings mean the same in Diesl EQ.
@@ -194,7 +194,7 @@ All four plugins pass [pluginval](https://github.com/Tracktion/pluginval) at str
 ## Builds
 
 `.github/workflows/build.yml` builds every plugin on Linux, Windows (MSVC) and macOS (universal arm64 + x86_64):
-VST3, LV2 and standalone everywhere, AU on macOS. Each run also runs the test suite and pluginval (VST3,
+VST3 everywhere, standalone apps for AmpStack and VoxStack, AU on macOS (LV2 dropped 2026-11-26). Each run also runs the test suite and pluginval (VST3,
 strictness 8). It does not run on every push (private repo, macOS minutes count ten times):
 
 - **By hand**: Actions > Build > Run workflow, or `gh workflow run build.yml --ref <branch>`.

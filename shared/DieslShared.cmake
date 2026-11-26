@@ -61,7 +61,7 @@ set(DIESL_JUCE_MODULES
   juce::juce_dsp
   juce::juce_gui_extra)
 
-# Wraps one shared module into a plugin of its own (VST3, LV2, standalone, AU on macOS):
+# Wraps one shared module into a plugin of its own (VST3, AU on macOS):
 #   diesl_add_module_plugin(DieslEQ NAME "Diesl EQ" MODULE diesl::EqModule HEADER modules/eq/EqModule.h
 #                           CODE Deqz CATEGORIES Fx EQ)
 function(diesl_add_module_plugin target)
@@ -76,7 +76,7 @@ function(diesl_add_module_plugin target)
     BUNDLE_ID "cz.dieslnikolas.${_lower}"
     PLUGIN_MANUFACTURER_CODE Dsla
     PLUGIN_CODE ${ARG_CODE}
-    FORMATS ${DIESL_PLUGIN_FORMATS}
+    FORMATS ${DIESL_MODULE_FORMATS}
     LV2URI "https://music.dieslnikolas.cz/plugins/${_lower}"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE

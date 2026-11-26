@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the plugins in Release, run the tests and install them for the current user:
-#   VST3 -> ~/.vst3, LV2 -> ~/.lv2, standalone apps -> ~/.local/bin
+#   VST3 -> ~/.vst3; AmpStack and VoxStack also as standalone apps -> ~/.local/bin (the Diesl plugins are VST3 only)
 # Plugins: AmpStack, VoxStack and the shared modules as plugins of their own (Diesl Gate, Comp, EQ, Limiter, Doubler,
 # Delay, Reverb, Pitch, De-esser, Tune, Vocoder, Saturation, Tuner, Key).
 # Re-running replaces the previous build. Reaper picks new plugins up on its next start
@@ -30,23 +30,23 @@ build="$root/build"
 plugins=(
     "AmpStack|AmpStack|plugins/ampstack/AmpStack_artefacts/Release|ampstack"
     "VoxStack|VoxStack|plugins/voxstack/VoxStack_artefacts/Release|voxstack"
-    "DieslGate|Diesl Gate|plugins/modules/DieslGate_artefacts/Release|diesl-gate"
-    "DieslComp|Diesl Comp|plugins/modules/DieslComp_artefacts/Release|diesl-comp"
-    "DieslEQ|Diesl EQ|plugins/modules/DieslEQ_artefacts/Release|diesl-eq"
-    "DieslDoubler|Diesl Doubler|plugins/modules/DieslDoubler_artefacts/Release|diesl-doubler"
-    "DieslDelay|Diesl Delay|plugins/modules/DieslDelay_artefacts/Release|diesl-delay"
-    "DieslReverb|Diesl Reverb|plugins/modules/DieslReverb_artefacts/Release|diesl-reverb"
-    "DieslPitch|Diesl Pitch|plugins/modules/DieslPitch_artefacts/Release|diesl-pitch"
-    "DieslDeesser|Diesl De-esser|plugins/modules/DieslDeesser_artefacts/Release|diesl-deesser"
-    "DieslTune|Diesl Tune|plugins/modules/DieslTune_artefacts/Release|diesl-tune"
-    "DieslVocoder|Diesl Vocoder|plugins/modules/DieslVocoder_artefacts/Release|diesl-vocoder"
-    "DieslSaturation|Diesl Saturation|plugins/modules/DieslSaturation_artefacts/Release|diesl-saturation"
-    "DieslTuner|Diesl Tuner|plugins/modules/DieslTuner_artefacts/Release|diesl-tuner"
-    "DieslKey|Diesl Key|plugins/modules/DieslKey_artefacts/Release|diesl-key"
-    "DieslLimiter|Diesl Limiter|plugins/modules/DieslLimiter_artefacts/Release|diesl-limiter"
-    "DieslChorus|Diesl Chorus|plugins/modules/DieslChorus_artefacts/Release|diesl-chorus"
-    "DieslBitcrush|Diesl Bitcrush|plugins/modules/DieslBitcrush_artefacts/Release|diesl-bitcrush"
-    "DieslTape|Diesl Tape|plugins/modules/DieslTape_artefacts/Release|diesl-tape"
+    "DieslGate|Diesl Gate|plugins/modules/DieslGate_artefacts/Release|"
+    "DieslComp|Diesl Comp|plugins/modules/DieslComp_artefacts/Release|"
+    "DieslEQ|Diesl EQ|plugins/modules/DieslEQ_artefacts/Release|"
+    "DieslDoubler|Diesl Doubler|plugins/modules/DieslDoubler_artefacts/Release|"
+    "DieslDelay|Diesl Delay|plugins/modules/DieslDelay_artefacts/Release|"
+    "DieslReverb|Diesl Reverb|plugins/modules/DieslReverb_artefacts/Release|"
+    "DieslPitch|Diesl Pitch|plugins/modules/DieslPitch_artefacts/Release|"
+    "DieslDeesser|Diesl De-esser|plugins/modules/DieslDeesser_artefacts/Release|"
+    "DieslTune|Diesl Tune|plugins/modules/DieslTune_artefacts/Release|"
+    "DieslVocoder|Diesl Vocoder|plugins/modules/DieslVocoder_artefacts/Release|"
+    "DieslSaturation|Diesl Saturation|plugins/modules/DieslSaturation_artefacts/Release|"
+    "DieslTuner|Diesl Tuner|plugins/modules/DieslTuner_artefacts/Release|"
+    "DieslKey|Diesl Key|plugins/modules/DieslKey_artefacts/Release|"
+    "DieslLimiter|Diesl Limiter|plugins/modules/DieslLimiter_artefacts/Release|"
+    "DieslChorus|Diesl Chorus|plugins/modules/DieslChorus_artefacts/Release|"
+    "DieslBitcrush|Diesl Bitcrush|plugins/modules/DieslBitcrush_artefacts/Release|"
+    "DieslTape|Diesl Tape|plugins/modules/DieslTape_artefacts/Release|"
 )
 
 # Keep only the plugins named on the command line.
@@ -64,7 +64,7 @@ fi
 if (( check )); then
     for entry in "${plugins[@]}"; do
         IFS='|' read -r target name dir cmd <<< "$entry"
-        for p in "$HOME/.vst3/$name.vst3" "$HOME/.lv2/$name.lv2" "$HOME/.local/bin/$cmd"; do
+        for p in "$HOME/.vst3/$name.vst3" ${cmd:+"$HOME/.local/bin/$cmd"}; do
             if [[ -e "$p" ]]; then echo "installed  $p ($(date -r "$p" '+%F %T'))"; else echo "missing    $p"; fi
         done
     done
@@ -75,7 +75,8 @@ targets=()
 (( skip_tests )) || targets+=(AmpStackTests)
 for entry in "${plugins[@]}"; do
     IFS='|' read -r target name dir cmd <<< "$entry"
-    targets+=("${target}_VST3" "${target}_LV2" "${target}_Standalone")
+    targets+=("${target}_VST3")
+    [[ -n "$cmd" ]] && targets+=("${target}_Standalone")
 done
 
 cmake -S "$root" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DDIESL_LTO=$lto > /dev/null
@@ -85,12 +86,15 @@ if (( ! skip_tests )); then
     "$build/plugins/ampstack/AmpStackTests_artefacts/Release/AmpStackTests" | tail -1
 fi
 
-mkdir -p "$HOME/.vst3" "$HOME/.lv2" "$HOME/.local/bin"
+mkdir -p "$HOME/.vst3" "$HOME/.local/bin"
 for entry in "${plugins[@]}"; do
     IFS='|' read -r target name dir cmd <<< "$entry"
     artefacts="$build/$dir"
     rsync -a --delete "$artefacts/VST3/$name.vst3/" "$HOME/.vst3/$name.vst3/"
-    rsync -a --delete "$artefacts/LV2/$name.lv2/" "$HOME/.lv2/$name.lv2/"
-    install -m 755 "$artefacts/Standalone/$name" "$HOME/.local/bin/$cmd"
-    echo "Installed $name: ~/.vst3/$name.vst3, ~/.lv2/$name.lv2, ~/.local/bin/$cmd"
+    if [[ -n "$cmd" ]]; then
+        install -m 755 "$artefacts/Standalone/$name" "$HOME/.local/bin/$cmd"
+        echo "Installed $name: ~/.vst3/$name.vst3, ~/.local/bin/$cmd"
+    else
+        echo "Installed $name: ~/.vst3/$name.vst3"
+    fi
 done
