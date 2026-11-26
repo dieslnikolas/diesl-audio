@@ -201,7 +201,7 @@ strictness 8). It does not run on every push (private repo, macOS minutes count 
 - **On a tag**: `git tag v0.3.0 && git push origin v0.3.0` also creates a draft GitHub release with the zips.
 
 Each run uploads one zip per OS (`DieslAudio-<ref>-Linux.zip`, `-Windows.zip`, `-macOS.zip`) with `VST3/`,
-`LV2/`, `AU/` (macOS) and `Standalone/` inside: the run's page under Artifacts, or `gh run download <run-id>`.
+`AU/` (macOS) and `Standalone/` inside: the run's page under Artifacts, or `gh run download <run-id>`.
 The macOS builds are not signed or notarised yet, so macOS asks before opening them
 (`xattr -dr com.apple.quarantine <bundle>` clears that).
 
