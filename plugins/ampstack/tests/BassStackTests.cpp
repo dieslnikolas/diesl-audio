@@ -1,12 +1,9 @@
-// BassStack: the bass rig built from the shared modules (DI, NAM bass amp, cab, comp, drive, octave).
+// BassStack: the bass rig built from the shared modules (gate, octave, comp, crossover drive, EQ).
 #include "BassStackSpec.h"
 #include "TestFramework.h"
 #include "shared/chain/ChainEditor.h"
-#include "shared/core/LibraryFolder.h"
 #include "shared/presets/BlockPresets.h"
 #include "shared/tests/ModuleTestHelpers.h"
-
-#include <juce_audio_formats/juce_audio_formats.h>
 
 #include <cstdlib>
 #include <new>
@@ -83,51 +80,24 @@ void only (ChainProcessor& p, std::initializer_list<const char*> on)
     }
 }
 
-BassAmpModule& ampOf (ChainProcessor& p) { return dynamic_cast<BassAmpModule&> (p.getModule (4)); }
-
-const juce::File exampleCapture() { return juce::File (NAM_EXAMPLE_MODELS).getChildFile ("wavenet.nam"); }
-
-// A short bass cab stand-in in the library (a dark decaying burst).
-juce::File writeTestCab()
-{
-    const auto file = libraryFolder().getChildFile ("Cabs/Bass/Test 1x15/test_1x15.wav");
-    file.getParentDirectory().createDirectory();
-    juce::AudioBuffer<float> ir (1, 2048);
-    juce::Random rng (5);
-    float lp = 0.0f;
-    for (int i = 0; i < ir.getNumSamples(); ++i)
-    {
-        lp += 0.2f * ((rng.nextFloat() * 2.0f - 1.0f) - lp);
-        ir.setSample (0, i, lp * std::exp (-i / 300.0f));
-    }
-    file.deleteFile();
-    juce::WavAudioFormat wav;
-    std::unique_ptr<juce::OutputStream> out = std::make_unique<juce::FileOutputStream> (file);
-    auto writer = wav.createWriterFor (out, juce::AudioFormatWriterOptions {}.withSampleRate (sr).withNumChannels (1).withBitsPerSample (24));
-    writer->writeFromAudioSampleBuffer (ir, 0, ir.getNumSamples());
-    return file;
-}
 } // namespace
 
 TEST ("bassstack: the chain is the modules in order, every genre preset loads and they sit at a similar level")
 {
     ChainProcessor p (bassStackSpec());
-    const char* order[] { "GATE", "PITCH", "COMP", "DRIVE", "AMP", "EQ", "LIMITER" };
-    CHECK (p.getNumModules() == 7);
-    for (int i = 0; i < 7; ++i)
+    const char* order[] { "GATE", "PITCH", "COMP", "DRIVE", "EQ", "LIMITER" };
+    CHECK (p.getNumModules() == 6);
+    for (int i = 0; i < 6; ++i)
         CHECK (juce::String (p.getModule (i).getInfo().shortName) == order[i]);
     p.prepareToPlay (sr, 256);
 
-    // Without the downloads the Amp plays the DI and keeps the presets' references for later.
     BlockPresets presets (p.getState(), p.chainPresetSpec());
     const auto bass = syntheticBass ((int) sr * 4);
     float lo = 100.0f, hi = -100.0f;
-    for (const char* name : { "Punk rock", "Indie", "Ambient", "Synthwave", "Fingers DI", "Slap" })
+    for (const char* name : { "Punk rock", "Indie", "Ambient", "Synthwave" })
     {
         CHECK (presets.load (name));
         CHECK (presets.findMatch (name) == juce::String (name));
-        CHECK (ampOf (p).getFileReference().startsWith ("@Amps/Bass/"));
-        CHECK (ampOf (p).getAmpStatus().contains ("Sound kit"));
         juce::AudioBuffer<float> out;
         const float level = runChain (p, bass, out);
         INFO (name << ": " << level << " dB RMS, peak " << db (out.getMagnitude (0, out.getNumSamples())) << " dB");
@@ -139,7 +109,7 @@ TEST ("bassstack: the chain is the modules in order, every genre preset loads an
     CHECK_LT (hi - lo, 1.5); // levelled with Output in each preset
 }
 
-TEST ("bassstack: the Drive keeps the lows clean and distorts only above the crossover, the DI stays clean")
+TEST ("bassstack: the Drive keeps the lows clean and distorts only above the crossover")
 {
     ChainProcessor p (bassStackSpec());
     p.prepareToPlay (sr, 256);
@@ -162,75 +132,6 @@ TEST ("bassstack: the Drive keeps the lows clean and distorts only above the cro
     std::vector<float> h (out.getReadPointer (0) + (int) sr / 2, out.getReadPointer (0) + (int) sr);
     const float harmonics = std::max (tone (h, 2000.0, sr), tone (h, 3000.0, sr));
     CHECK_GT (db (harmonics) - db (tone (h, 1000.0, sr)), -20.0);
-
-    // With the Amp on at 100 % DI (no capture), the DI comes from before the Drive: the clean 1 kHz.
-    only (p, { BassDriveModule::ids::on, BassAmpModule::ids::on });
-    setParam (p.getState(), BassAmpModule::ids::blend, 1.0f);
-    runChain (p, high, out);
-    std::vector<float> d (out.getReadPointer (0) + (int) sr / 2, out.getReadPointer (0) + (int) sr);
-    CHECK_LT (db (tone (d, 3000.0, sr)) - db (tone (d, 1000.0, sr)), -60.0);
-    CHECK_NEAR (db (tone (d, 1000.0, sr)), db (0.3f), 0.3);
-}
-
-TEST ("bassstack: the DI blend lines up with the capture's latency, which is reported; state keeps the files")
-{
-    // At 44.1 kHz the 48 kHz capture runs through the resampler: the amp side is late, the DI waits for it.
-    constexpr double rate = 44100.0;
-    const auto cabFile = writeTestCab();
-    ChainProcessor p (bassStackSpec());
-    p.setLowLatency (false);
-    p.prepareToPlay (rate, 256);
-    only (p, { BassAmpModule::ids::on });
-    auto& amp = ampOf (p);
-    amp.loadAmp (exampleCapture());
-    amp.loadCab (cabFile);
-    CHECK (amp.waitForAmp (20000));
-    INFO (amp.getAmpStatus());
-    const int lag = amp.getLatencySamples();
-    CHECK_GT (lag, 0);
-    juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
-    CHECK (p.getLatencySamples() == lag);
-    CHECK (p.describeLatency()[0].startsWith ("Bass Amp"));
-
-    // 100 % DI: the input, exactly `lag` samples later.
-    setParam (p.getState(), BassAmpModule::ids::blend, 1.0f);
-    const auto bass = syntheticBass ((int) rate * 2, rate);
-    juce::AudioBuffer<float> out;
-    runChain (p, bass, out);
-    float worst = 0.0f;
-    for (int i = (int) rate; i < (int) rate * 2; ++i)
-        worst = std::max (worst, std::abs (out.getSample (0, i) - bass[(size_t) (i - lag)]));
-    CHECK_LT (worst, 1.0e-4f);
-
-    // 0 %: the amp and cab only, something else entirely but still playing; the cab is in by then.
-    setParam (p.getState(), BassAmpModule::ids::blend, 0.0f);
-    runChain (p, bass, out);
-    CHECK (amp.isCabLoaded());
-    const float ampLevel = runChain (p, bass, out);
-    CHECK (finite (out.getReadPointer (0), out.getNumSamples()));
-    CHECK_GT (ampLevel, -60.0f); // the example capture is quiet
-    double diff = 0.0;
-    for (int i = (int) rate; i < (int) rate * 2; ++i)
-        diff += std::abs (out.getSample (0, i) - bass[(size_t) (i - lag)]);
-    CHECK_GT (diff / rate, 1.0e-3);
-    CHECK (out.getMagnitude (1, 0, out.getNumSamples()) == out.getMagnitude (0, 0, out.getNumSamples())); // mono to both sides
-
-    // The project keeps both files.
-    juce::MemoryBlock blob;
-    p.getStateInformation (blob);
-    ChainProcessor q (bassStackSpec());
-    q.prepareToPlay (rate, 256);
-    q.setStateInformation (blob.getData(), (int) blob.getSize());
-    CHECK (ampOf (q).waitForAmp (20000));
-    CHECK (ampOf (q).getAmpFile() == exampleCapture());
-    CHECK (ampOf (q).getCabFile() == cabFile);
-    CHECK (ampOf (q).getFileReference() == amp.getFileReference());
-
-    // Low latency: the capture runs at the host rate, no resampler, no latency.
-    p.setLowLatency (true);
-    CHECK (amp.waitForAmp (20000));
-    CHECK (amp.getLatencySamples() == 0);
-    cabFile.getParentDirectory().deleteRecursively();
 }
 
 TEST ("bassstack: the octave adds a sub an octave under a bass note")
@@ -249,23 +150,14 @@ TEST ("bassstack: the octave adds a sub an octave under a bass note")
     CHECK_LT (db (tone (l, 82.4, sr)), db (0.3f) - 20.0f);
 }
 
-TEST ("bassstack: processBlock does not allocate, with every block on, a capture and a cab")
+TEST ("bassstack: processBlock does not allocate, with every block on")
 {
-    const auto cabFile = writeTestCab();
     ChainProcessor p (bassStackSpec());
     p.prepareToPlay (sr, 256);
-    BlockPresets (p.getState(), p.chainPresetSpec()).load ("Synthwave"); // octave, comp, drive, amp, EQ on
-    setParam (p.getState(), GateModule::ids::on, 1.0f);
-    auto& amp = ampOf (p);
-    amp.loadAmp (exampleCapture());
-    amp.loadCab (cabFile);
-    CHECK (amp.waitForAmp (20000));
+    BlockPresets (p.getState(), p.chainPresetSpec()).load ("Synthwave"); // gate, octave, comp, drive, EQ on
     const auto bass = syntheticBass ((int) sr);
     juce::AudioBuffer<float> out;
-    runChain (p, bass, out); // warm up: blocks switching on, the cab swapped in
-    juce::Thread::sleep (200);
-    runChain (p, bass, out);
-    CHECK (amp.isCabLoaded());
+    runChain (p, bass, out); // warm up: blocks switching on
 
     // The counter counts (a vector on this thread), then nothing in 100 blocks.
     countAllocations = true;
@@ -288,7 +180,6 @@ TEST ("bassstack: processBlock does not allocate, with every block on, a capture
     }
     CHECK (allocations.load() == 0);
     CHECK (finite (b.getReadPointer (0), 256));
-    cabFile.getParentDirectory().deleteRecursively();
 }
 
 TEST ("bassstack: the editor opens on every block and renders")
@@ -315,7 +206,7 @@ TEST ("bassstack: the editor opens on every block and renders")
             CHECK (! e->getBlockPresetText().startsWith ("- "));
         }
         const auto name = juce::String (p.getModule (block).getInfo().shortName);
-        if (shotDir.isNotEmpty() && (name == "DRIVE" || name == "AMP" || name == "COMP"))
+        if (shotDir.isNotEmpty() && (name == "DRIVE" || name == "COMP"))
         {
             const auto f = juce::File::getCurrentWorkingDirectory().getChildFile (shotDir).getChildFile ("bassstack-" + name + ".png");
             f.deleteFile();
@@ -325,23 +216,8 @@ TEST ("bassstack: the editor opens on every block and renders")
     }
 }
 
-TEST ("bassstack: the built VST3 loads in a host and plays, next to AmpStack (both carry NAM)")
+TEST ("bassstack: the built VST3 loads in a host and plays")
 {
-    // Two plugins with NAM in one host: each keeps its own NAM registry (it used to be shared, and the second one
-    // threw while loading).
-    juce::OwnedArray<juce::PluginDescription> ampFound;
-    juce::VST3PluginFormat().findAllTypesForFile (ampFound, juce::File (AMPSTACK_BUILT_VST3).getFullPathName());
-    CHECK (ampFound.size() == 1);
-    std::unique_ptr<juce::AudioPluginInstance> ampStack;
-    if (! ampFound.isEmpty())
-    {
-        juce::AudioPluginFormatManager f;
-        f.addFormat (new juce::VST3PluginFormat());
-        juce::String e;
-        ampStack = f.createPluginInstance (*ampFound[0], sr, 512, e);
-        CHECK (ampStack != nullptr);
-    }
-
     const juce::File bundle (BASSSTACK_BUILT_VST3);
     INFO (bundle.getFullPathName());
     CHECK (bundle.exists());

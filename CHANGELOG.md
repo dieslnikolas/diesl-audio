@@ -4,13 +4,9 @@
 
 - **BassStack** (new plugin, VST3 and standalone `bassstack`): a real bass rig instead of a guitar pitched down. Gate,
   Octave (the Pitch shifter an octave down), Compressor, **Bass Drive** (grit only above a crossover, the lows stay
-  clean), **Bass Amp** (a NAM bass amp capture and a bass cab IR, with the clean DI from before the Drive blended in
-  parallel and its own low and high cut on the amp side; the DI waits for the capture's latency, which is reported),
-  EQ and the safety Limiter. Presets Punk rock, Indie, Ambient, Synthwave, Fingers DI and Slap, levelled to the same
-  loudness. The tuner is on T like in AmpStack.
+  clean), EQ and the safety Limiter. Presets Punk rock, Indie, Ambient and Synthwave, levelled to the same loudness.
+  The tuner is on T like in AmpStack.
 - **Bass presets**: Compressor Bass fingers, Bass pick, Bass slap; EQ Punk pick bite, Indie round, Synthwave sub.
-- **Sound kit**: optional bass rows - Ampeg SVT-CL and SansAmp Bass Driver captures (under `Amps/Bass`) and Ampeg
-  8x10 cab IRs (`Cabs/Bass`), free on TONE3000 (T3K licence, downloaded, never shipped).
 
 ## 2026-11-27
 

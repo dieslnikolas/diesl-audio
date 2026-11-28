@@ -68,10 +68,6 @@ target_include_directories(nam_headers SYSTEM INTERFACE
   "${DIESL_EXTERNAL}/nam-core/Dependencies/AudioDSPTools/dsp/ResamplingContainer")
 target_compile_definitions(nam_headers INTERFACE NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST)
 target_link_libraries(nam_core PUBLIC nam_headers)
-# Hidden like the plugins' own code: NAM's parser registry is a static inside an inline function, which GCC would
-# otherwise export as a GNU unique symbol that the loader shares between every plugin with NAM in one host process
-# (AmpStack and BassStack), so the second one's registration threw while it loaded.
-set_target_properties(nam_core PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
 # Signalsmith Stretch (MIT, header only) with its FFT library: the spectral candidate in the pitch A/B
 # renders (tests/PitchRender.cpp), not in the plugin

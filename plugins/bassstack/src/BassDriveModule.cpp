@@ -61,8 +61,6 @@ void BassDriveModule::prepare (double sampleRate, int maxBlock, int)
 {
     rate = sampleRate;
     split.prepare ({ sampleRate, (juce::uint32) maxBlock, (juce::uint32) maxChannels });
-    if (diTap != nullptr)
-        diTap->mono.assign ((size_t) maxBlock, 0.0f);
     lastCrossover = lastTone = -1.0f;
     reset();
 }
@@ -77,19 +75,6 @@ void BassDriveModule::reset()
 void BassDriveModule::process (float* const* channels, int numChannels, int n)
 {
     numChannels = std::min (numChannels, maxChannels);
-    if (diTap != nullptr && (int) diTap->mono.size() >= n)
-    {
-        const float share = 1.0f / (float) numChannels;
-        for (int i = 0; i < n; ++i)
-        {
-            float sum = 0.0f;
-            for (int c = 0; c < numChannels; ++c)
-                sum += channels[c][i];
-            diTap->mono[(size_t) i] = sum * share;
-        }
-        diTap->fresh = true;
-    }
-
     if (const float x = val (crossover); x != lastCrossover)
     {
         split.setCutoffFrequency (x);
