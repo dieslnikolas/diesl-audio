@@ -253,6 +253,13 @@ std::vector<FactoryBlockPreset> CompModule::getFactoryPresets() const
                                      { ids::release, 200.0f }, { ids::makeup, 6.0f } }, "Vox", "two-stage trick, any vocal" },
         { "Bass opto", { { ids::type, (float) Type::opto }, { ids::threshold, -24.0f }, { ids::ratio, 4.0f }, { ids::attack, 15.0f },
                          { ids::release, 200.0f }, { ids::makeup, 5.0f } }, "Instruments", "bass guitar, even notes" },
+        // Bass by playing style (BassStack): fingers want even notes, a pick its click, slap the pops held down fast.
+        { "Bass fingers", { { ids::type, (float) Type::opto }, { ids::threshold, -22.0f }, { ids::ratio, 4.0f }, { ids::attack, 15.0f },
+                            { ids::release, 180.0f }, { ids::makeup, 4.0f } }, "Bass", "fingerstyle, even and round" },
+        { "Bass pick", { { ids::type, (float) Type::fet }, { ids::threshold, -20.0f }, { ids::ratio, 4.0f }, { ids::attack, 8.0f },
+                         { ids::release, 100.0f }, { ids::makeup, 4.0f } }, "Bass", "pick, the click comes through" },
+        { "Bass slap", { { ids::type, (float) Type::fet }, { ids::threshold, -26.0f }, { ids::ratio, 8.0f }, { ids::attack, 1.0f },
+                         { ids::release, 60.0f }, { ids::makeup, 6.0f } }, "Bass", "slap and pop, fast and firm" },
         { "Bus glue gentle", { { ids::type, (float) Type::glue }, { ids::threshold, -18.0f }, { ids::ratio, 2.0f }, { ids::attack, 30.0f },
                             { ids::release, 150.0f }, { ids::makeup, 2.0f } }, "Bus", "mix bus, guitar bus, gentle glue" },
         { "Duck under the vocal", { { ids::type, (float) Type::glue }, { ids::sidechain, 1.0f }, { ids::threshold, -30.0f }, { ids::ratio, 3.0f },

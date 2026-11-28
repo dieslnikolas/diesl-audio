@@ -835,6 +835,14 @@ std::vector<FactoryBlockPreset> EqModule::getFactoryPresets() const
         { "Radio voice", { { ids::lowCut, 300.0f }, { ids::highCut, 3500.0f }, { ids::mid2, 4.0f }, { ids::mid2Freq, 1500.0f } }, "Game", "band-pass 300 Hz - 3.5 kHz" },
         { "PA horn", { { ids::lowCut, 400.0f }, { ids::highCut, 3000.0f }, { ids::mid2, 5.0f }, { ids::mid2Freq, 1800.0f } }, "Game", "loudspeaker band, 1.8k bite" },
 
+        // Bass (BassStack's genres).
+        { "Punk pick bite", { { ids::lowCut, 35.0f }, { ids::low, 1.0f }, { ids::mid1, -2.0f }, { ids::mid1Freq, 400.0f }, { ids::mid2, 4.0f },
+                              { ids::mid2Freq, 1500.0f }, { ids::high, 2.0f }, { ids::highCut, 12000.0f } }, "Bass", "pick bass through loud guitars" },
+        { "Indie round", { { ids::lowCut, 30.0f }, { ids::low, 2.0f }, { ids::mid1, -2.0f }, { ids::mid1Freq, 300.0f }, { ids::high, -3.0f },
+                           { ids::highCut, 6000.0f } }, "Bass", "warm, rounded, no clank" },
+        { "Synthwave sub", { { ids::lowCut, 30.0f }, { ids::low, 4.0f }, { ids::mid1, -4.0f }, { ids::mid1Freq, 400.0f }, { ids::mid2, 2.0f },
+                             { ids::mid2Freq, 2500.0f }, { ids::highCut, 12000.0f } }, "Bass", "deep sub, mids out, some click" },
+
         { "Flat", { { ids::lowCut, 20.0f }, { ids::highCut, 20000.0f } }, "Guitar", "start from zero" },
         { "Tighten low end", { { ids::lowCut, 110.0f }, { ids::low, -2.0f } }, "Guitar", "high gain, busy mixes" },
         { "Cut mud 300 Hz", { { ids::mid1, -4.0f }, { ids::mid1Freq, 300.0f } }, "Guitar", "boomy cabs, dark amps" },

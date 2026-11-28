@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the plugins in Release, run the tests and install them for the current user:
-#   VST3 -> ~/.vst3; AmpStack and VoxStack also as standalone apps -> ~/.local/bin (the Diesl plugins are VST3 only)
-# Plugins: AmpStack, VoxStack and the shared modules as plugins of their own (Diesl Gate, Comp, EQ, Limiter, Doubler,
+#   VST3 -> ~/.vst3; AmpStack, VoxStack and BassStack also as standalone apps -> ~/.local/bin (the Diesl plugins are VST3 only)
+# Plugins: AmpStack, VoxStack, BassStack and the shared modules as plugins of their own (Diesl Gate, Comp, EQ, Limiter, Doubler,
 # Delay, Reverb, Pitch, De-esser, Tune, Vocoder, Saturation, Tuner, Key).
 # Re-running replaces the previous build. Reaper picks new plugins up on its next start
 # (or Options > Preferences > Plug-ins > VST > Re-scan).
@@ -30,6 +30,7 @@ build="$root/build"
 plugins=(
     "AmpStack|AmpStack|plugins/ampstack/AmpStack_artefacts/Release|ampstack"
     "VoxStack|VoxStack|plugins/voxstack/VoxStack_artefacts/Release|voxstack"
+    "BassStack|BassStack|plugins/bassstack/BassStack_artefacts/Release|bassstack"
     "DieslGate|Diesl Gate|plugins/modules/DieslGate_artefacts/Release|"
     "DieslComp|Diesl Comp|plugins/modules/DieslComp_artefacts/Release|"
     "DieslEQ|Diesl EQ|plugins/modules/DieslEQ_artefacts/Release|"
