@@ -7,7 +7,7 @@ Everything here builds and runs natively on Linux, no Wine or yabridge.
 |---|---|
 | `plugins/ampstack/` | **AmpStack** - guitar rig plugin (NAM amp, IR cab, gate, comp, EQ, pitch, doubler) |
 | `plugins/voxstack/` | **VoxStack** - the vocal chain, built from the same modules |
-| `plugins/bassstack/` | **BassStack** - the bass rig (gate, octave, comp, crossover drive, EQ) |
+| `plugins/bassstack/` | **BassStack** - the bass rig (DI blend, NAM bass amp, cab, comp, drive, octave) |
 | `plugins/modules/` | **Diesl Gate**, **Comp**, **EQ**, **De-esser**, **Pitch**, **Doubler**, **Delay**, **Reverb** - the blocks as plugins of their own |
 | `shared/` | Code shared by all plugins: effect modules, DSP helpers, look and feel, widgets |
 | `reaper/scripts/` | Reaper scripts (none yet) |
@@ -93,12 +93,17 @@ pill, the main menu with What's new), Tab through the blocks.
 
 ## BassStack
 
-![BassStack](docs/screenshots/bassstack-DRIVE.png)
+![BassStack](docs/screenshots/bassstack-AMP.png)
 
 A bass rig next to AmpStack and VoxStack (VST3, standalone `bassstack`), the same chain window: **Gate -> Octave
-(Pitch) -> Compressor -> Bass Drive -> EQ -> Output -> Limiter**. The **Bass Drive** drives only the sound above its
-Crossover (Linkwitz-Riley split), so the low end stays clean under the grit. Presets for punk rock, indie, ambient and
-synthwave; the Compressor has Bass fingers / pick / slap presets, the EQ Punk pick bite, Indie round and Synthwave sub.
+(Pitch) -> Compressor -> Bass Drive -> Bass Amp -> EQ -> Output -> Limiter**. The **Bass Drive** drives only the
+sound above its Crossover (Linkwitz-Riley split), so the low end stays clean under the grit. The **Bass Amp** plays a
+NAM bass amp capture (`Music/AmpStack/Amps/Bass`) and a bass cab IR (`Cabs/Bass`), and blends the clean DI from
+before the Drive back in parallel (DI Blend), with its own Low cut and High cut on the amp side so the lows can come
+from the DI alone; the DI is delayed by the capture's latency, which is reported. Presets for punk rock, indie,
+ambient and synthwave plus Fingers DI and Slap; the Compressor has Bass fingers / pick / slap presets, the EQ Punk
+pick bite, Indie round and Synthwave sub. The captures and the cab (Ampeg SVT-CL, SansAmp Bass Driver, Ampeg 8x10)
+are optional rows of AmpStack's Sound kit, free on TONE3000 and never shipped; without them the Amp plays the DI.
 
 **Tune** has a one-octave keyboard: click keys to allow or forbid notes (the Scale becomes Custom), the note you sing
 glows; **Auto key** listens to the voice and sets Key and Scale by itself. **Diesl Key** names the key of whatever plays

@@ -6,10 +6,21 @@
 
 #include <juce_dsp/juce_dsp.h>
 
+#include <memory>
+#include <vector>
+
 namespace bassstack
 {
 
 using namespace diesl;
+
+// The clean DI of the Bass Amp's blend: the sound as it reaches the Drive (before any grit), handed from the Drive
+// to the Amp within one block. Both modules run on the audio thread, one after the other.
+struct DiTap
+{
+    std::vector<float> mono;
+    bool fresh = false; // written by the Drive in this block, not yet taken by the Amp
+};
 
 // A bass drive that keeps the lows clean: a Linkwitz-Riley crossover splits the sound, only the part above Crossover
 // is driven (an asymmetric soft clip, toned down by Tone), the lows pass untouched and the two sum back flat. For
@@ -33,6 +44,8 @@ public:
     // as the drive goes up.
     static float shape (float x, float driveGain);
 
+    std::shared_ptr<DiTap> diTap; // set by the chain: the Drive writes its input there for the Amp's DI
+
     const ModuleInfo& getInfo() const override { return info; }
     void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout&) const override;
     juce::String getHelp (const juce::String& paramId) const override;
@@ -45,6 +58,11 @@ public:
     void prepare (double sampleRate, int maxBlock, int numChannels) override;
     void reset() override;
     void process (float* const* channels, int numChannels, int numSamples) override;
+    void processBypassed() override
+    {
+        if (diTap != nullptr)
+            diTap->fresh = false;
+    }
     std::unique_ptr<juce::Component> createPage (juce::AudioProcessorValueTreeState&) override;
     std::vector<FactoryBlockPreset> getFactoryPresets() const override;
 
