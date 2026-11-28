@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-29
+
+- **Drum machine / keys: no build** - a look at what exists on Linux and in Reaper (EZdrummer 3, Geonkick, RS5k,
+  Sitala, DrumGizmo, setBfree, sfizz, Pianoteq, ...) says the tools already cover it; the list and the reasons are in
+  `docs/research/drum-machine-keys.md`.
+
 ## 2026-11-27
 
 - **Warm lead and Warm dry** (VoxStack): a warm vocal without the mud. A little more Low (the chest), the low mid at
