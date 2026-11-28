@@ -215,6 +215,8 @@ juce::StringArray AmpStackProcessor::describeLatency() const
     auto ms = [rate] (double samples) { return juce::String (samples * 1000.0 / rate, 1) + " ms"; };
     for (int slot = 0; slot < (int) slots.size(); ++slot)
     {
+        if (! slotPlays (slot))
+            continue;
         const auto name = slot == ampSlot ? juce::String ("Amp") : "Pedal " + juce::String (slot - pedalSlot + 1);
         auto& s = const_cast<NamSlot&> (slots[(size_t) slot]);
         const juce::SpinLock::ScopedLockType lock (s.lock);
@@ -236,11 +238,20 @@ juce::StringArray AmpStackProcessor::describeLatency() const
     return lines;
 }
 
+bool AmpStackProcessor::slotPlays (int slot) const
+{
+    // A pedal that is switched off, or the whole board off, adds no latency.
+    return slot == ampSlot || (on (p->pedalOn) && on (p->pedalSlotOn[(size_t) (slot - pedalSlot)]));
+}
+
 int AmpStackProcessor::computeLatency() const
 {
     int latency = 0;
-    for (auto& s : const_cast<std::array<NamSlot, numNamSlots>&> (slots))
+    for (int slot = 0; slot < numNamSlots; ++slot)
     {
+        if (! slotPlays (slot))
+            continue;
+        auto& s = const_cast<NamSlot&> (slots[(size_t) slot]);
         const juce::SpinLock::ScopedLockType lock (s.lock);
         if (const auto* model = playingModel (s))
             latency += model->getLatency();
@@ -1191,7 +1202,8 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
             else if (file != getPedalStatus (i).file)
                 loadPedal (i, file);
         }
-        else if ((fromPreset ? namesPedals : xml.hasAttribute (attr)) && getPedalStatus (i).state != LoadState::empty)
+        // Host state from before the board has only "pedal": its slots 2-3 were empty, not kept.
+        else if ((fromPreset ? namesPedals : (i > 0 || xml.hasAttribute (attr))) && getPedalStatus (i).state != LoadState::empty)
             clearNam (pedalSlot + i);
     }
 
@@ -1341,7 +1353,7 @@ void AmpStackProcessor::timerCallback()
 {
     finishCrossfade (slots[ampSlot], false);
 
-    // Latency changes (pitch shift on/off, a resampled model) are reported from the message thread.
+    // Latency changes (pitch shift or a pedal on/off, a resampled model) are reported from the message thread.
     if (sampleRate > 0.0)
         if (const int latency = computeLatency(); latency != getLatencySamples())
             setLatencySamples (latency);

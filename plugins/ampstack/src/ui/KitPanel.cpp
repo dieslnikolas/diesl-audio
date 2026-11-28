@@ -147,7 +147,11 @@ void KitPanel::check (Row& row)
     const auto presetsDir = Library::dataDirectory().getChildFile ("Presets").getChildFile ("Factory");
     for (const auto& pf : presetsDir.findChildFiles (juce::File::findFiles, true, "*.ampstack"))
         if (auto xml = juce::XmlDocument::parse (pf))
-            for (auto attr : { "model", "pedal", "impulse" })
+        {
+            juce::StringArray attrs { "model", "impulse" };
+            for (int i = 0; i < numPedals; ++i)
+                attrs.add (AmpStackProcessor::pedalAttribute (i));
+            for (const auto& attr : attrs)
             {
                 const auto ref = xml->getStringAttribute (attr);
                 if (! Library::isReference (ref) || ref.substring (1).upToFirstOccurrenceOf ("|", false, false) != row.item->folder)
@@ -157,6 +161,7 @@ void KitPanel::check (Row& row)
                     problems.addIfNotAlreadyThere ("no file matches \"" + ref.fromFirstOccurrenceOf ("|", false, false)
                                                    + "\" (preset " + pf.getFileNameWithoutExtension() + ")");
             }
+        }
 
     row.state = problems.isEmpty() ? Row::State::ok : Row::State::problem;
     row.result = problems.isEmpty()

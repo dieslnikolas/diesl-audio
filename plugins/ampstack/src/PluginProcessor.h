@@ -234,6 +234,7 @@ private:
     void syncAmpStep (const juce::File& file);
     void processChunk (juce::AudioBuffer<float>& buffer, int start, int n);
     void prepareDsp();
+    bool slotPlays (int slot) const;
     int computeLatency() const;
     void setNamStatus (int slot, const FileStatus& s);
     std::vector<float> snapshotValues() const;

@@ -421,9 +421,37 @@ TEST ("pedalboard: three pedals in series, each with its own switch, presets and
         set (p, ids::pedalSlotOn[0], 1.0f);
         set (p, ids::pedalSlotOn[2], 1.0f);
 
-        // Each pedal has its own drive.
+        // Each pedal has its own drive and level.
         set (p, ids::pedalSlotInput[2], 12.0f);
-        CHECK_GT (differs (run (p, 256, 9600), both), 1.0e-3f);
+        const auto driven = run (p, 256, 9600);
+        CHECK_GT (differs (driven, both), 1.0e-3f);
+        set (p, ids::pedalSlotOutput[2], -12.0f);
+        const auto quieter = run (p, 256, 9600);
+        CHECK_LT (quieter.getRMSLevel (0, 4800, 4800), driven.getRMSLevel (0, 4800, 4800) * 0.5f);
+        set (p, ids::pedalSlotOutput[1], -12.0f); // slot 2 is empty: its level changes nothing
+        CHECK_LT (differs (run (p, 256, 9600), quieter), 1.0e-4f);
+        set (p, ids::pedalSlotOutput[1], 0.0f);
+
+        // Unsaved changes (the preset snapshot) see every slot: its parameters and its capture file.
+        p.markPresetClean();
+        CHECK (p.describeUnsavedChanges().isEmpty());
+        set (p, ids::pedalSlotOn[1], 0.0f);
+        CHECK (p.describeUnsavedChanges() == "1 change: Pedal");
+        set (p, ids::pedalSlotOn[1], 1.0f);
+        CHECK (p.describeUnsavedChanges().isEmpty());
+        p.loadPedal (1, fuzz);
+        CHECK (p.waitForModel (10000));
+        CHECK (p.describeUnsavedChanges() == "1 change: Pedal");
+        p.loadPedal (2, drive);
+        CHECK (p.waitForModel (10000));
+        CHECK (p.describeUnsavedChanges() == "2 changes: Pedal (2)");
+        set (p, ids::pedalSlotOutput[2], -6.0f);
+        CHECK (p.describeUnsavedChanges() == "3 changes: Pedal (3)");
+        p.loadPedal (2, fuzz);
+        CHECK (p.waitForModel (10000));
+        p.clearPedal (1);
+        set (p, ids::pedalSlotOutput[2], -12.0f);
+        CHECK (p.describeUnsavedChanges().isEmpty());
 
         // The library loads into the selected pedal.
         p.setSelectedPedal (1);
@@ -443,7 +471,25 @@ TEST ("pedalboard: three pedals in series, each with its own switch, presets and
     CHECK (q.getPedalStatus (1).file == drive);
     CHECK (q.getPedalStatus (2).file == fuzz);
     CHECK_NEAR (get (q, ids::pedalSlotInput[2]), 12.0, 0.05);
+    CHECK_NEAR (get (q, ids::pedalSlotOutput[2]), -12.0, 0.05);
     CHECK (q.getSelectedPedal() == 1);
+
+    // A project saved before the board has only "pedal": slots 2-3 empty, slot 1 its pedal.
+    {
+        AmpStackProcessor r;
+        r.prepareToPlay (sr, 256);
+        r.setStateInformation (blob.getData(), (int) blob.getSize());
+        CHECK (r.waitForModel (10000));
+        auto older = r.createStateXml (true);
+        older->removeAttribute ("pedal2");
+        older->removeAttribute ("pedal3");
+        older->setAttribute ("pedal", fuzz.getFullPathName());
+        r.applyStateXml (*older, false);
+        CHECK (r.waitForModel (10000));
+        CHECK (r.getPedalStatus (0).file == fuzz);
+        CHECK (r.getPedalStatus (1).state == AmpStackProcessor::LoadState::empty);
+        CHECK (r.getPedalStatus (2).state == AmpStackProcessor::LoadState::empty);
+    }
 
     // A preset names its whole board: a slot it leaves empty is emptied.
     auto preset = q.createStateXml (true);
@@ -473,6 +519,39 @@ TEST ("pedalboard: three pedals in series, each with its own switch, presets and
     q.clearPedal (0);
     CHECK (q.getPedalStatus (0).state == AmpStackProcessor::LoadState::empty);
     CHECK (q.createStateXml (true)->getStringAttribute ("pedal").isEmpty());
+}
+
+TEST ("pedalboard: the reported latency counts only the pedals that play (#4)")
+{
+    AmpStackProcessor p;
+    p.setLowLatency (false);
+    p.prepareToPlay (44100.0, 256); // the example captures are 48 kHz, so each pedal is resampled
+    set (p, ids::pedalOn, 0.0f);
+    pumpMessages (300);
+    const int base = p.getLatencySamples();
+    p.loadPedal (0, exampleModel ("wavenet_a1_standard.nam"));
+    p.loadPedal (1, exampleModel ("A2.nam"));
+    CHECK (p.waitForModel (10000));
+    pumpMessages (300);
+    CHECK (p.getLatencySamples() == base); // the board is off
+
+    set (p, ids::pedalOn, 1.0f);
+    pumpMessages (300);
+    const int both = p.getLatencySamples();
+    INFO ("base " << base << ", both " << both << ": " << p.describeLatency().joinIntoString (" | "));
+    CHECK_GT (both, base);
+    set (p, ids::pedalSlotOn[1], 0.0f);
+    pumpMessages (300);
+    const int one = p.getLatencySamples();
+    CHECK_GT (one, base);
+    CHECK_LT (one, both);
+    set (p, ids::pedalSlotOn[0], 0.0f);
+    pumpMessages (300);
+    CHECK (p.getLatencySamples() == base);
+    set (p, ids::pedalSlotOn[0], 1.0f);
+    set (p, ids::pedalSlotOn[1], 1.0f);
+    pumpMessages (300);
+    CHECK (p.getLatencySamples() == both);
 }
 
 TEST ("cab: Mic, Distance and Resonance start neutral, so older presets sound as before (#29)")

@@ -6,6 +6,9 @@
   own capture, on/off, Drive and Level, still one tile in the chain strip. The page shows them side by side like
   pedals on a board; click one to select it, and the library's PEDALS tab, Browse and the arrows load into it
   (Remove empties it). Presets and projects store every slot; an older preset's single pedal lands on slot 1.
+  The reported latency counts only the pedals that play (a pedal switched off, or the whole board off, adds
+  nothing), a project saved before the board opens with slots 2-3 empty, and the sound-kit check also reads the
+  presets' second and third pedal.
 
 ## 2026-11-27
 
