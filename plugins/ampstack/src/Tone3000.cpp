@@ -93,10 +93,8 @@ DeviceCode parseDeviceCode (const juce::var& json)
     c.userCode = str (json["user_code"]);
     c.verificationUri = str (json["verification_uri"]);
     c.verificationUriComplete = str (json["verification_uri_complete"]);
-    if (json.hasProperty ("interval"))
-        c.interval = juce::jmax (1, (int) json["interval"]);
-    if (json.hasProperty ("expires_in"))
-        c.expiresIn = (int) json["expires_in"];
+    c.interval = json.hasProperty ("interval") ? juce::jmax (1, (int) json["interval"]) : c.interval;
+    c.expiresIn = json.hasProperty ("expires_in") ? (int) json["expires_in"] : c.expiresIn;
     return c;
 }
 
@@ -123,10 +121,18 @@ Library::Kind kindFor (const Tone& tone)
 
 juce::File folderFor (const Tone& tone)
 {
-    const auto name = safeName (tone.title.isNotEmpty() ? tone.title : "Tone " + juce::String (tone.id));
+    // The id keeps two tones of one title apart (each folder has one manifest).
+    const auto name = safeName (tone.title.isNotEmpty() ? tone.title : "Tone") + " (" + juce::String (tone.id) + ")";
     if (tone.gear == "space")
         return Library::dataDirectory().getChildFile ("Spaces").getChildFile (name);
     return Library::standardFolder (kindFor (tone)).getChildFile (name);
+}
+
+bool isTone3000Url (const juce::String& url)
+{
+    const juce::URL u (url);
+    const auto host = u.getDomain().toLowerCase();
+    return u.getScheme() == "https" && ! host.containsChar ('@') && (host == "tone3000.com" || host.endsWith (".tone3000.com"));
 }
 
 juce::String safeName (const juce::String& name)
@@ -146,28 +152,6 @@ juce::File fileFor (const juce::File& folder, const Tone& tone, const Model& mod
     for (int n = 2; taken.contains (file.getFileName(), true); ++n)
         file = folder.getChildFile (base + " (" + juce::String (n) + ")" + ext);
     return file;
-}
-
-juce::String gearLabel (const juce::String& gear)
-{
-    if (gear == "amp") return "Amp";
-    if (gear == "amp-cab" || gear == "full-rig") return "Full rig";
-    if (gear == "pedal") return "Pedal";
-    if (gear == "cab" || gear == "ir") return "Cab IR";
-    if (gear == "space") return "Space";
-    if (gear == "outboard") return "Outboard";
-    return gear.isEmpty() ? juce::String() : gear.substring (0, 1).toUpperCase() + gear.substring (1);
-}
-
-juce::String licenceLabel (const juce::String& licence)
-{
-    if (licence == "t3k")
-        return "T3K licence: free to play, not to pass on";
-    if (licence == "cc0" || licence == "cco")
-        return "CC0 (public domain)";
-    if (licence.startsWith ("cc-"))
-        return "CC " + licence.substring (3).toUpperCase();
-    return licence;
 }
 
 void writeManifest (const juce::File& folder, const Tone& tone, const juce::Array<juce::File>& files)
@@ -191,10 +175,7 @@ void writeManifest (const juce::File& folder, const Tone& tone, const juce::Arra
 
 Tone readManifest (const juce::File& folder)
 {
-    const auto file = folder.getChildFile (manifestName);
-    if (! file.existsAsFile())
-        return {};
-    const auto json = juce::JSON::parse (file);
+    const auto json = juce::JSON::parse (folder.getChildFile (manifestName)); // void when there is none
     Tone t;
     t.id = (int) json["id"];
     t.title = str (json["title"]);
@@ -382,9 +363,7 @@ juce::Result Client::list (Source source, const juce::String& query, const juce:
     {
         case Source::favourites: path = "/tones/favorited"; break;
         case Source::downloaded: path = "/tones/downloaded"; break;
-        case Source::created: path = "/tones/created"; break;
         case Source::trending: path = "/tones/trending"; break;
-        case Source::latest: path = "/tones/latest"; break;
         case Source::search: path = "/tones/search"; break;
     }
     if (source == Source::search)
@@ -400,7 +379,7 @@ juce::Result Client::list (Source source, const juce::String& query, const juce:
         if (gear.isNotEmpty())
             params.set ("gear", gear);
     }
-    else if (source != Source::latest)
+    else
     {
         params.set ("page", juce::String (page));
         params.set ("page_size", "50");
@@ -455,50 +434,55 @@ juce::Result Client::download (const Tone& tone, const juce::Array<Model>& model
     if (! folder.createDirectory())
         return juce::Result::fail ("cannot create " + folder.getFullPathName());
 
-    juce::StringArray taken;
-    for (int i = 0; i < models.size(); ++i)
+    const auto result = [&]
     {
-        if (progress && ! progress (i, models.size()))
-            return juce::Result::fail ("stopped");
-        const auto& m = models.getReference (i);
-        const auto target = fileFor (folder, tone, m, taken);
-        taken.add (target.getFileName());
-
-        // A model URL needs the sign-in too; on expiry refresh once and try again.
-        for (int attempt = 0; attempt < 2; ++attempt)
+        juce::StringArray taken;
+        for (int i = 0; i < models.size(); ++i)
         {
-            int status = 0;
-            auto stream = juce::URL (m.url).createInputStream (
-                juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
-                    .withExtraHeaders ("Authorization: Bearer " + library.getText ("t3k_access"))
-                    .withConnectionTimeoutMs (timeoutMs)
-                    .withStatusCode (&status));
-            if (status == 401 && attempt == 0 && refreshSession())
-                continue;
-            if (stream == nullptr || status != 200)
-                return juce::Result::fail (m.name + ": " + errorText ({}, status));
-            juce::TemporaryFile temp (target);
+            if (progress && ! progress (i, models.size()))
+                return juce::Result::fail ("stopped");
+            const auto& m = models.getReference (i);
+            const auto target = fileFor (folder, tone, m, taken);
+            taken.add (target.getFileName());
+            // The sign-in goes only to tone3000.com; with it, on expiry refresh once and try again.
+            const auto token = isTone3000Url (m.url);
+            for (int attempt = 0; attempt < 2; ++attempt)
             {
-                juce::FileOutputStream out (temp.getFile());
-                if (! out.openedOk() || out.writeFromInputStream (*stream, -1) <= 0)
+                int status = 0;
+                auto stream = juce::URL (m.url).createInputStream (
+                    juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
+                        .withExtraHeaders (token ? "Authorization: Bearer " + library.getText ("t3k_access") : juce::String())
+                        .withConnectionTimeoutMs (timeoutMs)
+                        .withStatusCode (&status));
+                if (status == 401 && token && attempt == 0 && refreshSession())
+                    continue;
+                if (stream == nullptr || status != 200)
+                    return juce::Result::fail (m.name + ": " + errorText ({}, status));
+                juce::TemporaryFile temp (target);
+                {
+                    juce::FileOutputStream out (temp.getFile());
+                    if (! out.openedOk() || out.writeFromInputStream (*stream, -1) <= 0)
+                        return juce::Result::fail ("cannot write " + target.getFileName());
+                }
+                if (! temp.overwriteTargetFileWithTemporary())
                     return juce::Result::fail ("cannot write " + target.getFileName());
+                written.add (target);
+                break;
             }
-            if (! temp.overwriteTargetFileWithTemporary())
-                return juce::Result::fail ("cannot write " + target.getFileName());
-            written.add (target);
-            break;
         }
-    }
-    if (progress)
-        progress (models.size(), models.size());
+        if (progress)
+            progress (models.size(), models.size());
+        return juce::Result::ok();
+    }();
 
-    // Keep the files of earlier downloads of this tone in the manifest too.
+    // Stopped, failed or done: the manifest lists every file in the folder (earlier downloads of this tone too).
     juce::Array<juce::File> all;
     for (const auto& entry : juce::RangedDirectoryIterator (folder, false, "*", juce::File::findFiles))
         if (entry.getFile().getFileName() != manifestName)
             all.add (entry.getFile());
-    writeManifest (folder, tone, all);
-    return juce::Result::ok();
+    if (! all.isEmpty())
+        writeManifest (folder, tone, all);
+    return result;
 }
 
 } // namespace ampstack::t3k

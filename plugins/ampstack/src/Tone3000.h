@@ -2,14 +2,11 @@
 
 #include "Library.h"
 
-#include <juce_graphics/juce_graphics.h>
-
 namespace ampstack::t3k
 {
 
 // TONE3000 (tone3000.com) through its public API, v1 (beta): sign in, list and search tones, read a tone's models
-// and download them into the library. Every call here blocks on the network, so it runs off the message thread
-// (a browser window calls it from a worker thread).
+// and download them into the library. Every call here blocks on the network, so it runs off the message thread.
 //
 // Terms the plugin keeps to (https://www.tone3000.com/api/terms): downloads only when the user asks for one, nothing
 // cached or passed on (the files land in the user's own library, never in presets or the repository), the
@@ -30,17 +27,8 @@ struct Tone
     bool favourite = false;
 };
 
-struct Model
-{
-    int id = 0;
-    juce::String name, url, size;
-};
-
-struct Page
-{
-    juce::Array<Tone> tones;
-    int page = 1, totalPages = 1, total = 0;
-};
+struct Model { int id = 0; juce::String name, url, size; };
+struct Page { juce::Array<Tone> tones; int page = 1, totalPages = 1, total = 0; };
 
 // The device sign-in (OAuth 2.0 device authorization): the user opens verificationUri and types userCode.
 struct DeviceCode
@@ -49,7 +37,7 @@ struct DeviceCode
     int interval = 5, expiresIn = 600;
 };
 
-enum class Source { favourites, downloaded, created, trending, latest, search };
+enum class Source { favourites, downloaded, trending, search };
 
 Tone parseTone (const juce::var& json);
 Page parsePage (const juce::var& json);
@@ -64,12 +52,12 @@ bool isPlayable (const Tone& tone);
 // Where a tone goes in the library: pedals to Pedals, IRs to Cabs (rooms to Spaces), the rest to Amps.
 Library::Kind kindFor (const Tone& tone);
 juce::File folderFor (const Tone& tone);
+// Only an https address on tone3000.com (or a subdomain) gets the sign-in token.
+bool isTone3000Url (const juce::String& url);
 // A name that is safe as a file or folder name on every system.
 juce::String safeName (const juce::String& name);
 // The file a model is saved as inside folder, kept apart from the other models' files there.
 juce::File fileFor (const juce::File& folder, const Tone& tone, const Model& model, const juce::StringArray& taken = {});
-juce::String gearLabel (const juce::String& gear);
-juce::String licenceLabel (const juce::String& licence);
 
 void writeManifest (const juce::File& folder, const Tone& tone, const juce::Array<juce::File>& files);
 // The tone a folder was downloaded from (id 0 when it has no manifest).
@@ -98,8 +86,8 @@ public:
     juce::Result tone (int id, Tone& out);
     juce::Result models (int toneId, juce::Array<Model>& out);
     juce::Result setFavourite (int toneId, bool favourite);
-    // Downloads the models into folder (created when missing) and writes the manifest. progress (done, total)
-    // returns false to stop.
+    // Downloads the models into folder (created when missing) and writes the manifest, also when it stops or fails
+    // partway. progress (done, total) returns false to stop.
     juce::Result download (const Tone& tone, const juce::Array<Model>& models, const juce::File& folder,
                            std::function<bool (int, int)> progress, juce::Array<juce::File>& written);
 

@@ -34,7 +34,7 @@ TEST ("tone3000: API answers are read into tones, pages, models and a sign-in co
                                                          + ", {\"id\": 0}], \"page\": 2, \"page_size\": 25, \"total\": 51, \"total_pages\": 3}"));
     CHECK (page.tones.size() == 1); // an entry without an id is dropped
     CHECK (page.page == 2 && page.totalPages == 3 && page.total == 51);
-    // trending / latest answer { data } without paging
+    // trending answers { data } without paging
     const auto trending = t3k::parsePage (juce::JSON::parse (juce::String ("{\"data\": [") + toneJson + "]}"));
     CHECK (trending.page == 1 && trending.totalPages == 1 && trending.total == 1);
 
@@ -72,7 +72,10 @@ TEST ("tone3000: every Sound kit capture has a tone id, downloads land in the ri
 
     auto tone = t3k::parseTone (juce::JSON::parse (toneJson));
     CHECK (t3k::kindFor (tone) == Library::Kind::amp);
-    CHECK (t3k::folderFor (tone) == Library::standardFolder (Library::Kind::amp).getChildFile ("Marshall 2203 (no cab)"));
+    CHECK (t3k::folderFor (tone) == Library::standardFolder (Library::Kind::amp).getChildFile ("Marshall 2203 (no cab) (34593)"));
+    auto twin = tone; // another tone of the same title gets its own folder (and manifest)
+    twin.id = 40000;
+    CHECK (t3k::folderFor (twin) != t3k::folderFor (tone));
     tone.gear = "pedal";
     CHECK (t3k::kindFor (tone) == Library::Kind::pedal);
     tone.gear = "cab";
@@ -102,9 +105,11 @@ TEST ("tone3000: every Sound kit capture has a tone id, downloads land in the ri
     tone.format = "ir";
     CHECK (t3k::fileFor (dir, tone, m).getFileName() == "Crunch 5.wav");
 
-    CHECK (t3k::licenceLabel ("t3k").contains ("not to pass on"));
-    CHECK (t3k::licenceLabel ("cc-by-nc-sa") == "CC BY-NC-SA");
-    CHECK (t3k::gearLabel ("amp-cab") == "Full rig");
+    CHECK (t3k::isTone3000Url ("https://www.tone3000.com/api/v1/models/1/download") && t3k::isTone3000Url ("https://tone3000.com/x"));
+    CHECK (t3k::isTone3000Url ("https://cdn.tone3000.com:443/x") && ! t3k::isTone3000Url ("http://www.tone3000.com/x"));
+    CHECK (! t3k::isTone3000Url ("https://cdn.example.invalid/x/abc.wav"));
+    CHECK (! t3k::isTone3000Url ("https://evil-tone3000.com/x") && ! t3k::isTone3000Url ("https://tone3000.com.evil.net/x"));
+    CHECK (! t3k::isTone3000Url ("https://www.tone3000.com@evil.net/x"));
 }
 
 TEST ("tone3000: the manifest keeps creator and licence next to the files")
@@ -144,4 +149,23 @@ TEST ("tone3000: no key or sign-in means no network call")
     lib.setText ("t3k_access", "a");
     client.signOut();
     CHECK (! client.isSignedIn());
+}
+
+TEST ("tone3000: a stopped or failed download still writes the manifest for the files in the folder")
+{
+    Library lib (juce::File::createTempFile ("t3k-settings"));
+    t3k::Client client (lib);
+    const auto folder = juce::File::createTempFile ("t3k-partial");
+    folder.createDirectory();
+    folder.getChildFile ("Old.nam").replaceWithText ("{}");
+    const auto tone = t3k::parseTone (juce::JSON::parse (toneJson));
+    const t3k::Model m { 1, "Crunch 5", "http://127.0.0.1:1/crunch.nam", {} }; // nothing listens there
+    juce::Array<juce::File> written;
+    CHECK (client.download (tone, { m }, folder, [] (int, int) { return false; }, written).getErrorMessage() == "stopped");
+    CHECK (t3k::readManifest (folder).licence == "t3k");
+    folder.getChildFile (t3k::manifestName).deleteFile();
+    CHECK (client.download (tone, { m }, folder, nullptr, written).failed());
+    CHECK (t3k::readManifest (folder).creator == "The Capturer");
+    CHECK (juce::JSON::parse (folder.getChildFile (t3k::manifestName))["files"].size() == 1);
+    folder.deleteRecursively();
 }
