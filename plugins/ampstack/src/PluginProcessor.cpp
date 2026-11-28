@@ -19,7 +19,13 @@ struct AmpStackProcessor::Params
         inGain = get (ids::inGain); outGain = get (ids::outGain); limOn = get (ids::limOn); limCeiling = get (ids::limCeiling);
         pitchOn = get (ids::pitchOn); shiftSemitones = get (ids::shiftSemitones); shiftMix = get (ids::shiftMix);
         shiftGlide = get (ids::shiftGlide); pitchTone = get (ids::pitchTone);
-        pedalOn = get (ids::pedalOn); pedalInput = get (ids::pedalInput); pedalOutput = get (ids::pedalOutput);
+        pedalOn = get (ids::pedalOn);
+        for (int i = 0; i < numPedals; ++i)
+        {
+            pedalSlotOn[i] = get (ids::pedalSlotOn[i]);
+            pedalInput[i] = get (ids::pedalSlotInput[i]);
+            pedalOutput[i] = get (ids::pedalSlotOutput[i]);
+        }
         dlyOn = get (ids::dlyOn); dlyTime = get (ids::dlyTime); dlySync = get (ids::dlySync); dlyDivision = get (ids::dlyDivision);
         dlyFeedback = get (ids::dlyFeedback); dlyMix = get (ids::dlyMix); dlyTone = get (ids::dlyTone); dlyPingPong = get (ids::dlyPingPong);
         revOn = get (ids::revOn); revSize = get (ids::revSize); revDecay = get (ids::revDecay); revPredelay = get (ids::revPredelay); revTone = get (ids::revTone);
@@ -33,7 +39,8 @@ struct AmpStackProcessor::Params
 
     std::atomic<float>* inGain, *outGain, *limOn, *limCeiling;
     std::atomic<float>* pitchOn, *shiftSemitones, *shiftMix, *shiftGlide, *pitchTone;
-    std::atomic<float>* pedalOn, *pedalInput, *pedalOutput;
+    std::atomic<float>* pedalOn;
+    std::array<std::atomic<float>*, numPedals> pedalSlotOn, pedalInput, pedalOutput;
     std::atomic<float>* dlyOn, *dlyTime, *dlySync, *dlyDivision, *dlyFeedback, *dlyMix, *dlyTone, *dlyPingPong;
     std::atomic<float>* revOn, *revSize, *revDecay, *revPredelay, *revTone, *revMix, *revLowCut, *revHighCut, *revMode;
     std::atomic<float>* ampOn, *ampInput, *ampOutput, *ampNormalise;
@@ -171,13 +178,18 @@ void AmpStackProcessor::prepareDsp()
         buf->assign ((size_t) maxBlock, 0.0f);
     fadeSamples = std::max (1, juce::roundToInt (sampleRate * ampFadeSeconds));
 
-    for (auto* g : { &inGain, &outGain, &pedalIn, &pedalOut, &ampIn, &ampOut, &ampNorm, &cabGain })
+    for (auto* g : { &inGain, &outGain, &ampIn, &ampOut, &ampNorm, &cabGain })
         g->reset (sampleRate, 0.03);
     ampNorm.setCurrentAndTargetValue (1.0f);
     inGain.setCurrentAndTargetValue (dbToGain (val (p->inGain)));
     outGain.setCurrentAndTargetValue (dbToGain (val (p->outGain)));
-    pedalIn.setCurrentAndTargetValue (dbToGain (val (p->pedalInput)));
-    pedalOut.setCurrentAndTargetValue (dbToGain (val (p->pedalOutput)));
+    for (int i = 0; i < numPedals; ++i)
+    {
+        pedalIn[(size_t) i].reset (sampleRate, 0.03);
+        pedalOut[(size_t) i].reset (sampleRate, 0.03);
+        pedalIn[(size_t) i].setCurrentAndTargetValue (dbToGain (val (p->pedalInput[(size_t) i])));
+        pedalOut[(size_t) i].setCurrentAndTargetValue (dbToGain (val (p->pedalOutput[(size_t) i])));
+    }
     ampIn.setCurrentAndTargetValue (dbToGain (val (p->ampInput)));
     ampOut.setCurrentAndTargetValue (dbToGain (val (p->ampOutput)));
     cabGain.setCurrentAndTargetValue (dbToGain (val (p->cabLevel)));
@@ -201,9 +213,9 @@ juce::StringArray AmpStackProcessor::describeLatency() const
     juce::StringArray lines;
     const double rate = sampleRate > 0.0 ? sampleRate : 48000.0;
     auto ms = [rate] (double samples) { return juce::String (samples * 1000.0 / rate, 1) + " ms"; };
-    const char* names[] { "Amp", "Pedal" };
     for (int slot = 0; slot < (int) slots.size(); ++slot)
     {
+        const auto name = slot == ampSlot ? juce::String ("Amp") : "Pedal " + juce::String (slot - pedalSlot + 1);
         auto& s = const_cast<NamSlot&> (slots[(size_t) slot]);
         const juce::SpinLock::ScopedLockType lock (s.lock);
         const auto* model = playingModel (s);
@@ -211,9 +223,9 @@ juce::StringArray AmpStackProcessor::describeLatency() const
             continue;
         const auto trained = juce::String (model->getTrainedSampleRate() / 1000.0, 1) + " kHz";
         if (model->getLatency() > 0)
-            lines.add (juce::String (names[slot]) + ": resampled from " + trained + ", " + ms (model->getLatency()));
+            lines.add (name + ": resampled from " + trained + ", " + ms (model->getLatency()));
         else if (std::abs (model->getModelSampleRate() - model->getTrainedSampleRate()) > 0.5)
-            lines.add (juce::String (names[slot]) + ": trained at " + trained + ", runs at the host rate (tone shifts a little)");
+            lines.add (name + ": trained at " + trained + ", runs at the host rate (tone shifts a little)");
     }
     if (on (p->pitchOn))
         lines.add ("Pitch: " + ms (pitch.getLatencySamples())
@@ -227,7 +239,7 @@ juce::StringArray AmpStackProcessor::describeLatency() const
 int AmpStackProcessor::computeLatency() const
 {
     int latency = 0;
-    for (auto& s : const_cast<std::array<NamSlot, 2>&> (slots))
+    for (auto& s : const_cast<std::array<NamSlot, numNamSlots>&> (slots))
     {
         const juce::SpinLock::ScopedLockType lock (s.lock);
         if (const auto* model = playingModel (s))
@@ -309,19 +321,23 @@ void AmpStackProcessor::processChunk (juce::AudioBuffer<float>& buffer, int star
     else
         wasOn[(size_t) Module::pitch] = false;
 
+    // The pedalboard: every pedal that is on and has a capture, in series.
     if (on (p->pedalOn))
-    {
-        auto& slot = slots[pedalSlot];
-        const juce::SpinLock::ScopedTryLockType lock (slot.lock);
-        if (lock.isLocked() && slot.model != nullptr)
+        for (size_t i = 0; i < (size_t) numPedals; ++i)
         {
-            pedalIn.setTargetValue (dbToGain (val (p->pedalInput)));
-            applyGain (x, n, pedalIn);
-            slot.model->process (x, n);
-            pedalOut.setTargetValue (dbToGain (val (p->pedalOutput)));
-            applyGain (x, n, pedalOut);
+            if (! on (p->pedalSlotOn[i]))
+                continue;
+            auto& slot = slots[pedalSlot + i];
+            const juce::SpinLock::ScopedTryLockType lock (slot.lock);
+            if (lock.isLocked() && slot.model != nullptr)
+            {
+                pedalIn[i].setTargetValue (dbToGain (val (p->pedalInput[i])));
+                applyGain (x, n, pedalIn[i]);
+                slot.model->process (x, n);
+                pedalOut[i].setTargetValue (dbToGain (val (p->pedalOutput[i])));
+                applyGain (x, n, pedalOut[i]);
+            }
         }
-    }
 
     processAmp (x, n);
 
@@ -827,7 +843,13 @@ void AmpStackProcessor::applyAmpStep()
 bool AmpStackProcessor::waitForModel (int timeoutMs)
 {
     const auto deadline = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
-    while (getModelStatus().state == LoadState::loading || getPedalStatus().state == LoadState::loading)
+    auto anyLoading = [this] {
+        for (int slot = 0; slot < (int) slots.size(); ++slot)
+            if (getNamStatus (slot).state == LoadState::loading)
+                return true;
+        return false;
+    };
+    while (anyLoading())
     {
         if (juce::Time::getMillisecondCounter() > deadline)
             return false;
@@ -981,7 +1003,8 @@ std::unique_ptr<juce::XmlElement> AmpStackProcessor::createStateXml (bool includ
         };
         const juce::ScopedLock sl (refLock);
         xml->setAttribute ("model", fileOrRef (getModelStatus().file, modelRef));
-        xml->setAttribute ("pedal", fileOrRef (getPedalStatus().file, pedalRef));
+        for (int i = 0; i < numPedals; ++i)
+            xml->setAttribute (pedalAttribute (i), fileOrRef (getPedalStatus (i).file, pedalRefs[(size_t) i]));
         xml->setAttribute ("impulse", fileOrRef (getImpulseStatus().file, impulseRef));
         xml->setAttribute ("space", reverb.getSpaceReference());
     }
@@ -1019,7 +1042,7 @@ void AmpStackProcessor::followRig (const juce::File& capture)
 
 bool AmpStackProcessor::isRigParameter (const juce::String& id)
 {
-    return id.startsWith ("amp_") || id.startsWith ("pedal_") || id.startsWith ("cab_") || id == ids::inGain || id == ids::outGain;
+    return id.startsWith ("amp_") || id.startsWith ("pedal") || id.startsWith ("cab_") || id == ids::inGain || id == ids::outGain;
 }
 
 void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPreset)
@@ -1031,8 +1054,10 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
     // follows it at the end.
     applyingState = true;
     auto tree = juce::ValueTree::fromXml (xml);
-    for (auto attr : { "model", "pedal", "impulse", "space", "preset", "module" })
+    for (auto attr : { "model", "impulse", "space", "preset", "module", "pedalSlot" })
         tree.removeProperty (attr, nullptr);
+    for (int i = 0; i < numPedals; ++i)
+        tree.removeProperty (pedalAttribute (i), nullptr);
 
     // Parameters missing from older presets go back to their defaults instead of keeping whatever
     // the previous preset left behind, or to the value the modules give for states older than them.
@@ -1125,7 +1150,11 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
     {
         const juce::ScopedLock sl (refLock);
         modelRef = Library::isReference (xml.getStringAttribute ("model")) ? xml.getStringAttribute ("model") : juce::String();
-        pedalRef = Library::isReference (xml.getStringAttribute ("pedal")) ? xml.getStringAttribute ("pedal") : juce::String();
+        for (int i = 0; i < numPedals; ++i)
+        {
+            const auto ref = xml.getStringAttribute (pedalAttribute (i));
+            pedalRefs[(size_t) i] = Library::isReference (ref) ? ref : juce::String();
+        }
         impulseRef = Library::isReference (xml.getStringAttribute ("impulse")) ? xml.getStringAttribute ("impulse") : juce::String();
     }
 
@@ -1142,20 +1171,29 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
             loadModel (file);
     }
 
-    const auto pedal = xml.getStringAttribute ("pedal");
-    if (pedal.isNotEmpty())
+    // The pedals: a preset that names any of them sets the whole board (an empty slot stays empty), one that
+    // names none (older presets, chain-only ones) keeps the board as it is.
+    bool namesPedals = false;
+    for (int i = 0; i < numPedals; ++i)
+        namesPedals = namesPedals || xml.getStringAttribute (pedalAttribute (i)).isNotEmpty();
+    for (int i = 0; i < numPedals; ++i)
     {
-        const auto file = Library::resolve (pedal);
-        if (file == juce::File())
+        const auto attr = pedalAttribute (i);
+        const auto pedal = xml.getStringAttribute (attr);
+        if (pedal.isNotEmpty())
         {
-            clearNam (pedalSlot);
-            setNamStatus (pedalSlot, { {}, LoadState::failed, missing (pedal) });
+            const auto file = Library::resolve (pedal);
+            if (file == juce::File())
+            {
+                clearNam (pedalSlot + i);
+                setNamStatus (pedalSlot + i, { {}, LoadState::failed, missing (pedal) });
+            }
+            else if (file != getPedalStatus (i).file)
+                loadPedal (i, file);
         }
-        else if (file != getPedalStatus().file)
-            loadPedal (file);
+        else if ((fromPreset ? namesPedals : xml.hasAttribute (attr)) && getPedalStatus (i).state != LoadState::empty)
+            clearNam (pedalSlot + i);
     }
-    else if (! fromPreset && xml.hasAttribute ("pedal"))
-        clearNam (pedalSlot);
 
     const auto impulse = xml.getStringAttribute ("impulse");
     if (impulse.isNotEmpty())
@@ -1191,6 +1229,22 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
     markPresetClean();
 }
 
+void AmpStackProcessor::setSelectedPedal (int pedal)
+{
+    pedal = juce::jlimit (0, numPedals - 1, pedal);
+    if (selectedPedal.exchange (pedal) != pedal)
+        fileStatusChanged.sendChangeMessage(); // the library highlights the selected pedal's capture
+}
+
+void AmpStackProcessor::clearPedal (int pedal)
+{
+    {
+        const juce::ScopedLock sl (refLock);
+        pedalRefs[(size_t) pedal] = {};
+    }
+    clearNam (pedalSlot + pedal);
+}
+
 void AmpStackProcessor::setCurrentProgram (int index)
 {
     if (index > 0 && index < programNames.size())
@@ -1204,7 +1258,7 @@ juce::String AmpStackProcessor::describeUnsavedChanges() const
     // Block of a parameter by its id prefix; the level controls around the chain count as "Levels".
     static const std::pair<const char*, const char*> prefixes[] {
         { "gate_", "Gate" }, { "comp_", "Comp" }, { "pitch_", "Pitch" }, { "oct_", "Pitch" }, { "shift_", "Pitch" },
-        { "pedal_", "Pedal" }, { "amp_", "Amp" }, { "cab_", "Cab" }, { "eq_", "EQ" }, { "dbl_", "Doubler" },
+        { "pedal", "Pedal" }, { "amp_", "Amp" }, { "cab_", "Cab" }, { "eq_", "EQ" }, { "dbl_", "Doubler" },
         { "dly_", "Delay" }, { "rev_", "Reverb" }, { "bass_", "Pitch" }, { "guitar_", "Pitch" },
     };
     const auto now = snapshotValues();
@@ -1233,8 +1287,8 @@ juce::String AmpStackProcessor::describeUnsavedChanges() const
         add (block);
     }
     const auto files = (size_t) params.size();
-    const char* fileBlocks[] { "Amp", "Pedal", "Cab" };
-    for (size_t k = 0; k < 3; ++k)
+    const char* fileBlocks[] { "Amp", "Pedal", "Pedal", "Pedal", "Cab" };
+    for (size_t k = 0; k < std::size (fileBlocks); ++k)
         if (now[files + k] != presetSnapshot[files + k])
             add (fileBlocks[k]);
 
@@ -1255,6 +1309,7 @@ void AmpStackProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto xml = createStateXml (true);
     xml->setAttribute ("preset", presets.getCurrentName());
     xml->setAttribute ("module", selectedModule);
+    xml->setAttribute ("pedalSlot", getSelectedPedal());
     copyXmlToBinary (*xml, destData);
 }
 
@@ -1265,6 +1320,7 @@ void AmpStackProcessor::setStateInformation (const void* data, int sizeInBytes)
         applyStateXml (*xml, false);
         presets.restoreName (xml->getStringAttribute ("preset"));
         selectedModule = juce::jlimit (0, numModules - 1, xml->getIntAttribute ("module", (int) Module::amp));
+        setSelectedPedal (xml->getIntAttribute ("pedalSlot", 0));
     }
 }
 
@@ -1274,7 +1330,8 @@ std::vector<float> AmpStackProcessor::snapshotValues() const
     for (auto* param : getParameters())
         v.push_back (param->getValue());
     v.push_back ((float) getModelStatus().file.getFullPathName().hashCode());
-    v.push_back ((float) getPedalStatus().file.getFullPathName().hashCode());
+    for (int i = 0; i < numPedals; ++i)
+        v.push_back ((float) getPedalStatus (i).file.getFullPathName().hashCode());
     v.push_back ((float) getImpulseStatus().file.getFullPathName().hashCode());
     v.push_back ((float) getSpaceStatus().file.getFullPathName().hashCode());
     return v;

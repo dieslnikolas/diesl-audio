@@ -379,6 +379,102 @@ TEST ("processor: host state round trip keeps parameters and files")
     CHECK (q.selectedModule == (int) Module::eq);
 }
 
+TEST ("pedalboard: three pedals in series, each with its own switch, presets and projects store every slot (#4)")
+{
+    const auto drive = exampleModel ("wavenet_a1_standard.nam"), fuzz = exampleModel ("A2.nam");
+    auto differs = [] (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b) {
+        float d = 0.0f;
+        for (int i = 4800; i < a.getNumSamples(); ++i)
+            d = std::max (d, std::abs (a.getSample (0, i) - b.getSample (0, i)));
+        return d;
+    };
+    juce::MemoryBlock blob;
+    {
+        AmpStackProcessor p;
+        p.prepareToPlay (sr, 256);
+        for (auto id : { ids::gateOn, ids::compOn, ids::pitchOn, ids::ampOn, ids::cabOn, ids::eqOn, ids::dblOn, ids::dlyOn, ids::revOn })
+            set (p, id, 0.0f);
+        set (p, ids::pedalOn, 1.0f);
+        const auto dry = run (p, 256, 9600);
+
+        p.loadPedal (0, drive);
+        p.loadPedal (2, fuzz);
+        CHECK (p.waitForModel (10000));
+        CHECK (p.getPedalStatus (0).file == drive);
+        CHECK (p.getPedalStatus (1).state == AmpStackProcessor::LoadState::empty);
+        CHECK (p.getPedalStatus (2).file == fuzz);
+        const auto both = run (p, 256, 9600);
+        CHECK_GT (differs (both, dry), 1.0e-3f);
+
+        // Each pedal switches on its own: without the fuzz the drive alone plays, and the other way round.
+        set (p, ids::pedalSlotOn[2], 0.0f);
+        const auto driveOnly = run (p, 256, 9600);
+        CHECK_GT (differs (driveOnly, both), 1.0e-3f);
+        CHECK_GT (differs (driveOnly, dry), 1.0e-3f);
+        set (p, ids::pedalSlotOn[0], 0.0f);
+        set (p, ids::pedalSlotOn[2], 1.0f);
+        const auto fuzzOnly = run (p, 256, 9600);
+        CHECK_GT (differs (fuzzOnly, both), 1.0e-3f);
+        CHECK_GT (differs (fuzzOnly, driveOnly), 1.0e-3f);
+        set (p, ids::pedalSlotOn[2], 0.0f);
+        CHECK_LT (differs (run (p, 256, 9600), dry), 1.0e-4f);
+        set (p, ids::pedalSlotOn[0], 1.0f);
+        set (p, ids::pedalSlotOn[2], 1.0f);
+
+        // Each pedal has its own drive.
+        set (p, ids::pedalSlotInput[2], 12.0f);
+        CHECK_GT (differs (run (p, 256, 9600), both), 1.0e-3f);
+
+        // The library loads into the selected pedal.
+        p.setSelectedPedal (1);
+        p.loadFile (Library::Kind::pedal, drive);
+        CHECK (p.waitForModel (10000));
+        CHECK (p.getPedalStatus (1).file == drive);
+        CHECK (p.getStatus (Library::Kind::pedal).file == drive);
+        CHECK (p.getPedalStatus (2).file == fuzz);
+        p.getStateInformation (blob);
+    }
+
+    AmpStackProcessor q;
+    q.prepareToPlay (sr, 256);
+    q.setStateInformation (blob.getData(), (int) blob.getSize());
+    CHECK (q.waitForModel (10000));
+    CHECK (q.getPedalStatus (0).file == drive);
+    CHECK (q.getPedalStatus (1).file == drive);
+    CHECK (q.getPedalStatus (2).file == fuzz);
+    CHECK_NEAR (get (q, ids::pedalSlotInput[2]), 12.0, 0.05);
+    CHECK (q.getSelectedPedal() == 1);
+
+    // A preset names its whole board: a slot it leaves empty is emptied.
+    auto preset = q.createStateXml (true);
+    preset->setAttribute ("pedal", "");
+    preset->setAttribute ("pedal2", "");
+    q.applyStateXml (*preset, true);
+    CHECK (q.waitForModel (10000));
+    CHECK (q.getPedalStatus (0).state == AmpStackProcessor::LoadState::empty);
+    CHECK (q.getPedalStatus (1).state == AmpStackProcessor::LoadState::empty);
+    CHECK (q.getPedalStatus (2).file == fuzz);
+    // A preset from before the board (one pedal) lands on slot 1, its drive and level with it.
+    auto old = q.createStateXml (false);
+    old->setAttribute ("pedal", drive.getFullPathName());
+    if (auto* param = old->getChildByAttribute ("id", ids::pedalInput))
+        param->setAttribute ("value", 6.0);
+    q.applyStateXml (*old, true);
+    CHECK (q.waitForModel (10000));
+    CHECK (q.getPedalStatus (0).file == drive);
+    CHECK (q.getPedalStatus (2).state == AmpStackProcessor::LoadState::empty);
+    CHECK_NEAR (get (q, ids::pedalInput), 6.0, 0.05);
+    // One that names no pedal at all (chain-only, no pedal used) keeps the board.
+    auto none = q.createStateXml (false);
+    q.applyStateXml (*none, true);
+    CHECK (q.getPedalStatus (0).file == drive);
+
+    // Remove takes the capture out of a slot, and the saved state forgets it.
+    q.clearPedal (0);
+    CHECK (q.getPedalStatus (0).state == AmpStackProcessor::LoadState::empty);
+    CHECK (q.createStateXml (true)->getStringAttribute ("pedal").isEmpty());
+}
+
 TEST ("cab: Mic, Distance and Resonance start neutral, so older presets sound as before (#29)")
 {
     AmpStackProcessor p;
@@ -1687,6 +1783,11 @@ TEST ("editor: opens, renders, survives switching every module")
         p.loadModel (packSteps[1]);
         p.waitForModel (10000);
         p.loadImpulse (writeTestImpulse());
+        // A board with two pedals, the middle slot empty and selected.
+        p.loadPedal (0, exampleModel ("wavenet_a1_standard.nam"));
+        p.loadPedal (2, exampleModel ("A2.nam"));
+        p.setSelectedPedal (1);
+        p.waitForModel (10000);
         waitFor ([&p] { return p.getImpulseInfo().length > 0; }, 5000);
         pumpMessages (200);
         e->setKitOpen (false);

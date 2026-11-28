@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-28
+
+- **Pedalboard in the PEDAL block** (AmpStack, #4): three pedal slots in series (boost, drive, fuzz), each with its
+  own capture, on/off, Drive and Level, still one tile in the chain strip. The page shows them side by side like
+  pedals on a board; click one to select it, and the library's PEDALS tab, Browse and the arrows load into it
+  (Remove empties it). Presets and projects store every slot; an older preset's single pedal lands on slot 1.
+
 ## 2026-11-27
 
 - **Warm lead and Warm dry** (VoxStack): a warm vocal without the mud. A little more Low (the chest), the low mid at

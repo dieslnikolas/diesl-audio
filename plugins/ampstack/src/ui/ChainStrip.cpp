@@ -72,8 +72,12 @@ juce::String ChainStrip::subtitleFor (Module m) const
         }
         case Module::pedal:
         {
-            const auto st = processor.getPedalStatus();
-            return st.file == juce::File() ? juce::String ("No capture") : st.file.getFileNameWithoutExtension();
+            // The pedals on the board that play, in signal order.
+            juce::StringArray names;
+            for (int i = 0; i < numPedals; ++i)
+                if (const auto st = processor.getPedalStatus (i); st.file != juce::File() && value (ids::pedalSlotOn[i]) > 0.5f)
+                    names.add (st.file.getFileNameWithoutExtension());
+            return names.isEmpty() ? juce::String ("No capture") : names.joinIntoString (" > ");
         }
         case Module::delay:
             return value (ids::dlySync) > 0.5f ? DelayModule::divisionNames()[(int) value (ids::dlyDivision)] : text (ids::dlyTime);

@@ -87,16 +87,28 @@ public:
         juce::String message;
     };
 
-    // Two NAM slots: the amp and an optional pedal (drive, fuzz, boost capture) in front of it.
+    // NAM slots: the amp and the pedalboard in front of it, numPedals captures (boost, drive, fuzz) in series.
+    // Pedal i (0-based) plays in slot pedalSlot + i.
     enum Slot { ampSlot = 0, pedalSlot = 1 };
+    static constexpr int numNamSlots = 1 + numPedals;
     void loadModel (const juce::File& file) { loadNam (ampSlot, file); }
-    void loadPedal (const juce::File& file) { loadNam (pedalSlot, file); }
+    // Into the selected pedal, or the given one.
+    void loadPedal (const juce::File& file) { loadPedal (getSelectedPedal(), file); }
+    void loadPedal (int pedal, const juce::File& file) { loadNam (pedalSlot + pedal, file); }
     void loadNam (int slot, const juce::File& file);
     void clearNam (int slot);
     void loadImpulse (const juce::File& file);
     void clearImpulse();
     FileStatus getModelStatus() const { return getNamStatus (ampSlot); }
-    FileStatus getPedalStatus() const { return getNamStatus (pedalSlot); }
+    FileStatus getPedalStatus() const { return getPedalStatus (getSelectedPedal()); }
+    FileStatus getPedalStatus (int pedal) const { return getNamStatus (pedalSlot + pedal); }
+    // The pedal the library and the Browse / arrow buttons load into (saved with the project, not in presets).
+    int getSelectedPedal() const { return selectedPedal.load(); }
+    void setSelectedPedal (int pedal);
+    // Takes the capture out of a pedal (and the preset reference it came from).
+    void clearPedal (int pedal);
+    // The state attribute of a pedal's capture: "pedal" (slot 1, as before the board), "pedal2", "pedal3".
+    static juce::String pedalAttribute (int pedal) { return pedal == 0 ? juce::String ("pedal") : "pedal" + juce::String (pedal + 1); }
     FileStatus getNamStatus (int slot) const;
     FileStatus getImpulseStatus() const;
     // The library-facing view: status and loading by kind of file.
@@ -109,7 +121,7 @@ public:
     {
         {
             const juce::ScopedLock sl (refLock);
-            (kind == Library::Kind::amp ? modelRef : (kind == Library::Kind::pedal ? pedalRef : impulseRef)) = {};
+            (kind == Library::Kind::amp ? modelRef : (kind == Library::Kind::pedal ? pedalRefs[(size_t) getSelectedPedal()] : impulseRef)) = {};
         }
         if (kind == Library::Kind::amp)
             followRig (file);
@@ -263,7 +275,7 @@ private:
         std::atomic<int> generation { 0 };
         FileStatus status; // guarded by statusLock
     };
-    std::array<NamSlot, 2> slots;
+    std::array<NamSlot, numNamSlots> slots;
     // The model the audio thread plays (caller holds the slot lock).
     static NamAmp* playingModel (NamSlot& s) { return s.incoming != nullptr && s.fadeDone.load() ? s.incoming.get() : s.model.get(); }
     // Ends a finished (or, with force, a stalled) crossfade; the old model is freed here, never on the audio thread.
@@ -297,7 +309,9 @@ private:
     ImpulseInfo impulseInfo; // guarded by statusLock
     // Library references ("@Amps/...|keyword") the current files came from, empty for files picked by hand.
     juce::CriticalSection refLock;
-    juce::String modelRef, pedalRef, impulseRef;
+    juce::String modelRef, impulseRef;
+    std::array<juce::String, numPedals> pedalRefs;
+    std::atomic<int> selectedPedal { 0 };
     std::atomic<bool> impulseLoaded { false };
 
     std::vector<float> tunerRing = std::vector<float> (tunerRingSize, 0.0f);
@@ -305,7 +319,8 @@ private:
 
     std::vector<float> rightBuf;
     std::array<bool, numModules> wasOn {};
-    juce::SmoothedValue<float> inGain, outGain, pedalIn, pedalOut, ampIn, ampOut, cabGain;
+    juce::SmoothedValue<float> inGain, outGain, ampIn, ampOut, cabGain;
+    std::array<juce::SmoothedValue<float>, numPedals> pedalIn, pedalOut;
 
     juce::AudioProcessLoadMeasurer loadMeasurer;
     std::vector<float> presetSnapshot;
