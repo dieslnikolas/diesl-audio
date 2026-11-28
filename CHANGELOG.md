@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-28
+
+- **TONE3000 groundwork** (#9): AmpStack can talk to the TONE3000 API (sign-in, browse, download into the library);
+  the window that uses it comes next. Building on Linux now needs the libcurl headers.
+
 ## 2026-11-27
 
 - **Warm lead and Warm dry** (VoxStack): a warm vocal without the mud. A little more Low (the chest), the low mid at

@@ -1,0 +1,147 @@
+#include "TestFramework.h"
+
+#include "SoundKit.h"
+#include "Tone3000.h"
+
+using namespace ampstack;
+
+namespace
+{
+// A tone as GET /tones/{id} returns it (field names from the API reference).
+const char* toneJson = R"json({
+  "id": 34593, "user_id": 7, "title": "Marshall 2203 (no cab)", "description": "JCM800 head, DI'd.",
+  "user": { "id": 7, "username": "capturer", "display_name": "The Capturer", "is_verified": true, "avatar_url": null, "url": "u" },
+  "gear": "amp", "format": "nam", "license": "t3k", "sizes": ["standard", "lite"],
+  "images": ["https://example.invalid/a.png"], "makes": [{ "id": 1, "name": "Marshall JCM800" }], "tags": [{ "id": 2, "name": "crunch" }],
+  "models_count": 3, "downloads_count": 1200, "favorites_count": 88, "is_favorite": true,
+  "url": "https://www.tone3000.com/tones/marshall-2203-no-cab-34593"
+})json";
+} // namespace
+
+TEST ("tone3000: API answers are read into tones, pages, models and a sign-in code")
+{
+    const auto tone = t3k::parseTone (juce::JSON::parse (toneJson));
+    CHECK (tone.id == 34593);
+    CHECK (tone.title == "Marshall 2203 (no cab)");
+    CHECK (tone.creator == "The Capturer");
+    CHECK (tone.gear == "amp" && tone.format == "nam" && tone.licence == "t3k");
+    CHECK (tone.makes == juce::StringArray { "Marshall JCM800" });
+    CHECK (tone.tags == juce::StringArray { "crunch" });
+    CHECK (tone.sizes.size() == 2 && tone.images.size() == 1);
+    CHECK (tone.models == 3 && tone.downloads == 1200 && tone.favourites == 88 && tone.favourite);
+
+    const auto page = t3k::parsePage (juce::JSON::parse (juce::String ("{\"data\": [") + toneJson
+                                                         + ", {\"id\": 0}], \"page\": 2, \"page_size\": 25, \"total\": 51, \"total_pages\": 3}"));
+    CHECK (page.tones.size() == 1); // an entry without an id is dropped
+    CHECK (page.page == 2 && page.totalPages == 3 && page.total == 51);
+    // trending / latest answer { data } without paging
+    const auto trending = t3k::parsePage (juce::JSON::parse (juce::String ("{\"data\": [") + toneJson + "]}"));
+    CHECK (trending.page == 1 && trending.totalPages == 1 && trending.total == 1);
+
+    const auto models = t3k::parseModels (juce::JSON::parse (R"json({"data": [
+        { "id": 1, "name": "Crunch 5", "model_url": "https://www.tone3000.com/api/v1/models/1/download", "size": "standard" },
+        { "id": 2, "name": "No url" }], "page": 1, "total_pages": 1 })json"));
+    CHECK (models.size() == 1);
+    CHECK (models[0].name == "Crunch 5" && models[0].size == "standard");
+
+    const auto code = t3k::parseDeviceCode (juce::JSON::parse (R"json({ "device_code": "dc", "user_code": "ABCD-EFGH",
+        "verification_uri": "https://www.tone3000.com/activate", "verification_uri_complete": "https://www.tone3000.com/activate?code=ABCD-EFGH",
+        "expires_in": 600, "interval": 5 })json"));
+    CHECK (code.userCode == "ABCD-EFGH" && code.interval == 5 && code.expiresIn == 600);
+    CHECK (code.verificationUriComplete.endsWith ("ABCD-EFGH"));
+
+    using Poll = t3k::Client::Poll;
+    CHECK (t3k::Client::pollResult ("authorization_pending") == Poll::pending);
+    CHECK (t3k::Client::pollResult ("slow_down") == Poll::slowDown);
+    CHECK (t3k::Client::pollResult ("access_denied") == Poll::denied);
+    CHECK (t3k::Client::pollResult ("expired_token") == Poll::expired);
+    CHECK (t3k::Client::pollResult ("invalid_client") == Poll::failed);
+}
+
+TEST ("tone3000: every Sound kit capture has a tone id, downloads land in the right library folder")
+{
+    for (const auto& item : soundKit())
+        if (juce::String (item.url).contains ("tone3000.com"))
+        {
+            INFO (item.id);
+            CHECK (t3k::toneIdFromUrl (item.url) > 0);
+        }
+    CHECK (t3k::toneIdFromUrl ("https://www.tone3000.com/tones/marshall-2203-no-cab-34593") == 34593);
+    CHECK (t3k::toneIdFromUrl ("https://www.tone3000.com/tones/acoustic-guitar-26817/?x=1") == 26817);
+    CHECK (t3k::toneIdFromUrl ("https://www.openair.hosted.york.ac.uk/?page_id=1") == 0);
+
+    auto tone = t3k::parseTone (juce::JSON::parse (toneJson));
+    CHECK (t3k::kindFor (tone) == Library::Kind::amp);
+    CHECK (t3k::folderFor (tone) == Library::standardFolder (Library::Kind::amp).getChildFile ("Marshall 2203 (no cab)"));
+    tone.gear = "pedal";
+    CHECK (t3k::kindFor (tone) == Library::Kind::pedal);
+    tone.gear = "cab";
+    tone.format = "ir";
+    CHECK (t3k::kindFor (tone) == Library::Kind::cab);
+    CHECK (t3k::folderFor (tone).getParentDirectory() == Library::standardFolder (Library::Kind::cab));
+    tone.gear = "space";
+    CHECK (t3k::folderFor (tone).getParentDirectory() == Library::dataDirectory().getChildFile ("Spaces"));
+    tone.format = "aida-x";
+    CHECK (! t3k::isPlayable (tone));
+
+    CHECK (t3k::safeName ("AC/DC: \"Back\" in <Black>?") == "AC-DC Back in Black");
+    CHECK (t3k::safeName ("   ") == "Untitled");
+    CHECK (t3k::safeName (juce::String::repeatedString ("x", 200)).length() == 80);
+
+    // Model files: the extension from the address, else by format; two models of one name stay apart.
+    const juce::File dir ("/tmp/t3k");
+    tone.format = "nam";
+    t3k::Model m;
+    m.name = "Crunch 5";
+    m.url = "https://www.tone3000.com/api/v1/models/1/download";
+    CHECK (t3k::fileFor (dir, tone, m).getFileName() == "Crunch 5.nam");
+    m.url = "https://cdn.example.invalid/x/abc.wav?sig=1";
+    CHECK (t3k::fileFor (dir, tone, m).getFileName() == "Crunch 5.wav");
+    m.url = "https://www.tone3000.com/api/v1/models/1/download";
+    CHECK (t3k::fileFor (dir, tone, m, { "Crunch 5.nam" }).getFileName() == "Crunch 5 (2).nam");
+    tone.format = "ir";
+    CHECK (t3k::fileFor (dir, tone, m).getFileName() == "Crunch 5.wav");
+
+    CHECK (t3k::licenceLabel ("t3k").contains ("not to pass on"));
+    CHECK (t3k::licenceLabel ("cc-by-nc-sa") == "CC BY-NC-SA");
+    CHECK (t3k::gearLabel ("amp-cab") == "Full rig");
+}
+
+TEST ("tone3000: the manifest keeps creator and licence next to the files")
+{
+    const auto folder = juce::File::createTempFile ("t3k-manifest");
+    folder.createDirectory();
+    const auto tone = t3k::parseTone (juce::JSON::parse (toneJson));
+    t3k::writeManifest (folder, tone, { folder.getChildFile ("Crunch 5.nam") });
+    const auto back = t3k::readManifest (folder);
+    CHECK (back.id == tone.id);
+    CHECK (back.title == tone.title && back.creator == "The Capturer" && back.licence == "t3k");
+    CHECK (back.url == tone.url);
+    const auto json = juce::JSON::parse (folder.getChildFile (t3k::manifestName));
+    CHECK (json["files"].size() == 1);
+    CHECK (t3k::readManifest (folder.getParentDirectory()).id == 0);
+    folder.deleteRecursively();
+}
+
+TEST ("tone3000: no key or sign-in means no network call")
+{
+    Library lib (juce::File::createTempFile ("t3k-settings"));
+    t3k::Client client (lib);
+    CHECK (! client.isSignedIn());
+    t3k::DeviceCode code;
+    const auto noKey = AMPSTACK_T3K_CLIENT_ID[0] == 0;
+    if (noKey)
+        CHECK (client.startSignIn (code).failed());
+    t3k::Page page;
+    CHECK (client.list (t3k::Source::favourites, {}, {}, 1, page).failed());
+
+    client.setClientId ("pk_test");
+    CHECK (client.getClientId() == "pk_test");
+    lib.setText ("t3k_refresh", "r");
+    CHECK (client.isSignedIn());
+    client.setClientId ("pk_other"); // a new key drops the old sign-in
+    CHECK (! client.isSignedIn());
+    lib.setText ("t3k_access", "a");
+    client.signOut();
+    CHECK (! client.isSignedIn());
+}
