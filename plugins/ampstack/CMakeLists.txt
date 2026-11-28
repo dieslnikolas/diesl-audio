@@ -24,9 +24,8 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/ChangelogData.h"
   "    return reinterpret_cast<const char*> (data);\n}\n")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/CHANGELOG.md")
 
-# The TONE3000 browser talks HTTPS: on Linux that takes libcurl, loaded when first used (no link dependency, the
-# headers are needed to build). AMPSTACK_T3K_CLIENT_ID builds in the publishable key of a TONE3000 API app (safe to
-# ship); without one the user pastes their own in the TONE3000 window.
+# TONE3000 talks HTTPS: on Linux via libcurl, loaded lazily (the headers are needed to build). AMPSTACK_T3K_CLIENT_ID
+# builds in the publishable key of a TONE3000 API app (safe to ship); without one the user pastes their own.
 set(AMPSTACK_T3K_CLIENT_ID "" CACHE STRING "Publishable key (client id) of the TONE3000 API app")
 set(AMPSTACK_COMMON_DEFINITIONS ${DIESL_COMMON_DEFINITIONS})
 list(REMOVE_ITEM AMPSTACK_COMMON_DEFINITIONS JUCE_USE_CURL=0)

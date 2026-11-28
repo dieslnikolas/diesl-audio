@@ -31,11 +31,7 @@ struct Model { int id = 0; juce::String name, url, size; };
 struct Page { juce::Array<Tone> tones; int page = 1, totalPages = 1, total = 0; };
 
 // The device sign-in (OAuth 2.0 device authorization): the user opens verificationUri and types userCode.
-struct DeviceCode
-{
-    juce::String deviceCode, userCode, verificationUri, verificationUriComplete;
-    int interval = 5, expiresIn = 600;
-};
+struct DeviceCode { juce::String deviceCode, userCode, verificationUri, verificationUriComplete; int interval = 5, expiresIn = 600; };
 
 enum class Source { favourites, downloaded, trending, search };
 
