@@ -53,9 +53,12 @@ public:
     bool wantsSidechain() const override { return true; }
     void setSidechain (const float* const* ch, int count) override { key = ch; keyChannels = count; }
 
-    // Whether the host can feed a sidechain (the Diesl Vocoder can, VoxStack's chain cannot); without one the
-    // Sidechain carrier falls back to Robot.
+    // Whether the host can feed a sidechain (the Diesl Vocoder and VoxStack can); without one the Sidechain
+    // carrier falls back to Robot.
     bool sidechainAvailable = true;
+    // With the Sidechain carrier: the synth's peak on 3/4 in the last block (0 = silent), or -1 while nothing is
+    // routed there and Robot plays instead. For the page's setup hint.
+    std::atomic<float> sidechainPeak { -1.0f };
     // Band levels of the voice right now (0..1), for the page.
     std::array<std::atomic<float>, maxBands> bandLevel {};
     int bandCount() const { return activeBands; }

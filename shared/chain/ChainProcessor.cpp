@@ -45,10 +45,18 @@ namespace
     }
 } // namespace
 
+juce::AudioProcessor::BusesProperties ChainProcessor::busesFor (const ChainSpec& s)
+{
+    auto buses = BusesProperties()
+                     .withInput ("Input", juce::AudioChannelSet::stereo(), true)
+                     .withOutput ("Output", juce::AudioChannelSet::stereo(), true);
+    if (s.sidechain)
+        buses = buses.withInput ("Sidechain", juce::AudioChannelSet::stereo(), false);
+    return buses;
+}
+
 ChainProcessor::ChainProcessor (ChainSpec s)
-    : juce::AudioProcessor (BusesProperties()
-                                .withInput ("Input", juce::AudioChannelSet::stereo(), true)
-                                .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+    : juce::AudioProcessor (busesFor (s)),
       spec (std::move (s)),
       modules (spec.makeModules()),
       state (*this, nullptr, juce::Identifier (spec.name.removeCharacters (" ")), layoutFor (modules))
@@ -170,7 +178,13 @@ bool ChainProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     const auto in = layouts.getMainInputChannelSet(), out = layouts.getMainOutputChannelSet();
     const bool inOk = in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo();
     const bool outOk = out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo();
-    return inOk && outOk && in.size() <= out.size();
+    bool sideOk = true;
+    if (layouts.inputBuses.size() > 1)
+    {
+        const auto side = layouts.getChannelSet (true, 1);
+        sideOk = side.isDisabled() || side == juce::AudioChannelSet::mono() || side == juce::AudioChannelSet::stereo();
+    }
+    return inOk && outOk && sideOk && in.size() <= out.size();
 }
 
 void ChainProcessor::prepareToPlay (double sr, int samplesPerBlock)
@@ -240,6 +254,15 @@ void ChainProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start, 
     inGain.setTargetValue (dbToGain (inGainParam->load()));
     applyGain (pair, 2, n, inGain);
 
+    // The sidechain bus, when the host feeds it, sits after the main input in the buffer.
+    const float* key[2] {};
+    int keyChannels = 0;
+    if (getBusCount (true) > 1)
+        if (auto* side = getBus (true, 1); side != nullptr && side->isEnabled())
+            for (int c = 0; c < std::min (2, side->getNumberOfChannels()); ++c)
+                if (const int index = getChannelIndexInProcessBlockBuffer (true, 1, c); index < buffer.getNumChannels())
+                    key[keyChannels++] = buffer.getReadPointer (index, start);
+
     auto run = [&] (size_t i) {
         auto& m = *modules[i];
         const bool on = m.isOn();
@@ -247,7 +270,14 @@ void ChainProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start, 
             m.reset();
         wasOn[i] = on;
         if (on)
+        {
+            const bool side = keyChannels > 0 && m.wantsSidechain();
+            if (side)
+                m.setSidechain (key, keyChannels);
             m.process (pair, 2, n);
+            if (side)
+                m.setSidechain (nullptr, 0);
+        }
         else
             m.processBypassed();
     };

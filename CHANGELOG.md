@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-11-27
+
+- **Warm lead and Warm dry** (VoxStack): a warm vocal without the mud. A little more Low (the chest), the low mid at
+  330 Hz cut only while it builds up (a dynamic band: up to 6 dB close to the mic, less further away), Tube
+  saturation half blended, Opto compression, the presence lower than Pop lead's and the top a little darker. Measured
+  on a muddy close-mic test voice: 1.5 dB less 250-450 Hz against the voice's body than Pop lead.
+- **VoxStack has a sidechain input** (channels 3/4): its Vocoder can play a synth now (carrier Sidechain synth), not
+  only the Diesl Vocoder. The compressor in VoxStack does not listen to it.
+- **Vocoder setup hint**: with the Sidechain synth carrier the picture says whether a synth is heard on 3/4, and if
+  not, how to get one there - in Reaper, Side > Vocode with a synth (Nikous toolbar, in rig) makes the synth track
+  (Serum 2), the routing and the vocoder's settings in one click.
+
 ## 2026-11-26
 
 - **VST3 only** (and AU on macOS): LV2 is gone, every host in use takes VST3. Standalone apps stay only for AmpStack

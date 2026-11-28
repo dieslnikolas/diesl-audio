@@ -27,6 +27,9 @@ struct ChainSpec
     int afterOutput = 0;
     // Labelled groups of the block strip, in order ({ "CLEAN", 6 }, ...); empty: one group without a label.
     std::vector<std::pair<juce::String, int>> groups;
+    // A second stereo input (channels 3/4 in Reaper) for the modules that take a sidechain (VoxStack's Vocoder
+    // plays a synth from it). Off until the host routes something there.
+    bool sidechain = false;
 };
 
 // A chain of shared modules as one plugin: input gain, the modules in order (each with its on/off), output gain,
@@ -113,6 +116,8 @@ private:
     void processChunk (juce::AudioBuffer<float>& buffer, int start, int n, int channels);
     int computeLatency() const;
     void timerCallback() override;
+
+    static BusesProperties busesFor (const ChainSpec&);
 
     ChainSpec spec;
     std::vector<std::unique_ptr<EffectModule>> modules;

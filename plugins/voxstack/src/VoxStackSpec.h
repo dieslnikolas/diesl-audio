@@ -34,15 +34,13 @@ inline ChainSpec voxStackSpec()
         m.push_back (std::make_unique<GateModule>());
         m.push_back (std::make_unique<TuneModule>());
         auto comp = std::make_unique<CompModule>();
-        comp->sidechainAvailable = false; // no sidechain bus in the chain
+        comp->sidechainAvailable = false; // the sidechain bus is the Vocoder's synth, not a key to duck under
         m.push_back (std::move (comp));
         m.push_back (std::make_unique<EqModule>());
         m.push_back (std::make_unique<SaturationModule>()); // colour after the dynamics, before the de-esser tames its hiss
         m.push_back (std::make_unique<DeesserModule>());
         m.push_back (std::make_unique<PitchModule>());
-        auto vocoder = std::make_unique<VocoderModule>();
-        vocoder->sidechainAvailable = false;
-        m.push_back (std::move (vocoder));
+        m.push_back (std::make_unique<VocoderModule>()); // its synth comes in on the sidechain (3/4)
         auto doubler = std::make_unique<DoublerModule>();
         doubler->returnAvailable = false;
         m.push_back (std::move (doubler));
@@ -55,6 +53,7 @@ inline ChainSpec voxStackSpec()
         m.push_back (std::make_unique<LimiterModule>());
         return m;
     };
+    spec.sidechain = true; // channels 3/4: a synth for the Vocoder's Sidechain carrier
     spec.afterOutput = 1; // the limiter is the very last thing, after the Output level
     // The strip's groups: clean up and shape the voice, change it, put it in a space, the safety at the end.
     spec.groups = { { "VOICE", 6 }, { "EFFECTS", 3 }, { "SPACE", 2 }, { "OUT", 1 } };
@@ -111,6 +110,18 @@ inline ChainSpec voxStackSpec()
             { L::on, 1 }, { L::sync, 1 }, { L::division, 0 }, { L::feedback, 0.3f }, { L::mix, 0.15f }, { L::tone, 3000 }, { L::pingPong, 1 },
             { R::duck, 6 }, { L::duck, 8 }, { R::on, 1 }, { R::mode, 1 }, { R::size, 0.5f }, { R::decay, 2.5f }, { R::predelay, 50 }, { R::tone, 7000 }, { R::lowCut, 300 }, { R::highCut, 10000 }, { R::mix, 0.18f } },
           "Lead", "soft, long notes, a real hall", "@Spaces/Spokane Womans Club|spokane_womans_club_ir" },
+        // Warm: body without the mud. A little more Low (the shelf at 100 Hz: the chest), the low mid cut only while
+        // it builds up (a dynamic band at 330 Hz, up to 6 dB close to the mic, less further away), Tube saturation
+        // half blended, Opto for a soft level, the presence lower and wider than Pop lead's, the top a little darker.
+        { "Warm lead",
+          { { O, 0.3f }, { S::on, 1 }, { S::type, 1 }, { S::drive, 5 }, { S::tone, 8000 }, { S::mix, 0.5f }, { G::on, 1 }, { G::threshold, -58 }, { G::release, 220 },
+            { C::on, 1 }, { C::type, type (T::opto) }, { C::threshold, -26 }, { C::ratio, 3 }, { C::attack, 15 }, { C::release, 250 }, { C::makeup, 6 },
+            { E::on, 1 }, { E::lowCut, 90 }, { E::low, 2 }, { E::mid1, -6 }, { E::mid1Freq, 330 }, { E::dyn[EqModule::mid1Band], 1 }, { E::threshold[EqModule::mid1Band], -32 },
+            { E::mid2, 1 }, { E::mid2Freq, 2000 }, { E::high, 1.5f }, { E::highCut, 16000 }, { E::steep, 1 },
+            { D::on, 1 }, { D::freq, 6500 }, { D::threshold, -30 }, { D::range, 6 },
+            { L::on, 1 }, { L::sync, 1 }, { L::division, 0 }, { L::feedback, 0.2f }, { L::mix, 0.1f }, { L::tone, 2500 }, { L::pingPong, 1 },
+            { R::duck, 6 }, { L::duck, 8 }, { R::on, 1 }, { R::size, 0.4f }, { R::decay, 1.5f }, { R::predelay, 40 }, { R::tone, 6500 }, { R::lowCut, 400 }, { R::highCut, 9000 }, { R::mix, 0.14f } },
+          "Lead", "warm and close, without the mud" },
         { "Rap and spoken",
           { { O, 0.1f }, { S::on, 1 }, { S::type, 2 }, { S::drive, 4 }, { G::on, 1 }, { G::threshold, -50 }, { G::release, 120 },
             { C::on, 1 }, { C::type, type (T::levelerPeaks) }, { C::threshold, -24 }, { C::ratio, 3 }, { C::attack, 10 }, { C::release, 150 }, { C::makeup, 6 },
@@ -181,6 +192,14 @@ inline ChainSpec voxStackSpec()
             { D::on, 1 }, { D::freq, 6500 }, { D::threshold, -30 }, { D::range, 6 },
             { U::scale, 0 }, { U::speed, 40 }, { U::amount, 0.8f } },
           "Dry", "lead vocal, space from sends" },
+        { "Warm dry",
+          { { O, -0.7f }, { S::on, 1 }, { S::type, 1 }, { S::drive, 5 }, { S::tone, 8000 }, { S::mix, 0.5f }, { G::on, 1 }, { G::threshold, -58 }, { G::release, 220 },
+            { C::on, 1 }, { C::type, type (T::opto) }, { C::threshold, -26 }, { C::ratio, 3 }, { C::attack, 15 }, { C::release, 250 }, { C::makeup, 6 },
+            { E::on, 1 }, { E::lowCut, 90 }, { E::low, 2 }, { E::mid1, -6 }, { E::mid1Freq, 330 }, { E::dyn[EqModule::mid1Band], 1 }, { E::threshold[EqModule::mid1Band], -32 },
+            { E::mid2, 1 }, { E::mid2Freq, 2000 }, { E::high, 1.5f }, { E::highCut, 16000 }, { E::steep, 1 },
+            { D::on, 1 }, { D::freq, 6500 }, { D::threshold, -30 }, { D::range, 6 },
+            { U::scale, 0 }, { U::speed, 40 }, { U::amount, 0.8f } },
+          "Dry", "warm lead, no mud, space from sends" },
         { "Whisper dry",
           { { O, -2.8f }, { S::on, 1 }, { S::type, 0 }, { S::drive, 4 }, { G::on, 1 }, { G::threshold, -55 }, { G::release, 250 },
             { C::on, 1 }, { C::type, type (T::opto) }, { C::threshold, -32 }, { C::ratio, 4 }, { C::attack, 10 }, { C::release, 150 }, { C::makeup, 12 },

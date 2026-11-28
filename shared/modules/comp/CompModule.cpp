@@ -135,7 +135,7 @@ void CompModule::process (float* const* channels, int numChannels, int n)
         for (int c = 0; c < numChannels; ++c)
             std::copy (channels[c], channels[c] + n, dry.data() + (size_t) (c * blockSize));
 
-    const bool duck = val (sidechain) > 0.5f && key != nullptr && keyChannels > 0;
+    const bool duck = sidechainAvailable && val (sidechain) > 0.5f && key != nullptr && keyChannels > 0;
     float reductionDb = 0.0f;
     if (fetFirst)
     {

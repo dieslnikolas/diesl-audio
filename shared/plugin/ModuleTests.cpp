@@ -124,6 +124,8 @@ TEST ("module plugins: editor opens and renders")
         setParam (p.getState(), p.getModule().getInfo().enableId, 1.0f);
         if (juce::String (p.getModule().getInfo().enableId) == "rev_on")
             setParam (p.getState(), "rev_duck", 8.0f); // the picture shows the ducked tail
+        if (juce::String (p.getModule().getInfo().enableId) == "voc_on")
+            setParam (p.getState(), "voc_carrier", 3.0f); // Sidechain synth, nothing routed: the setup hint shows
         if (juce::String (p.getModule().getInfo().enableId) == "eq_on")
         {
             // the points: a cut, a boost and a dynamic band

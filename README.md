@@ -69,13 +69,16 @@ A full guitar chain in one native plugin (VST3, standalone):
 AmpStack's idea for vocals (VST3, standalone `voxstack`): **Gate -> Tune -> Compressor -> EQ -> Saturation -> De-esser ->
 Pitch -> Vocoder -> Doubler -> Delay -> Reverb -> Output -> Limiter**, all the shared modules, so every page is the one
 of the matching Diesl plugin. Presets first: the bar at the top loads a whole vocal chain - Pop lead, Rock lead,
-Punk shout, Ballad (a real hall), Rap and spoken, Backing vocals wide, Octave double, Telephone, Ambient wash (York
+Punk shout, Ballad (a real hall), Warm lead (body without the mud: a dynamic low mid cut), Rap and spoken, Backing vocals wide, Octave double, Telephone, Ambient wash (York
 Minster) - levelled to the same loudness; each block keeps its own presets on its page. The chain is generic
 (`shared/chain/`: `ChainProcessor`, `ChainEditor`), a new chain is a list of modules and its presets.
 
 **Tune** (also the Diesl Tune plugin) is pitch correction like Graillon: Key, Scale, Speed (0 = the hard snap),
 Amount, and a picture of the sung and the corrected pitch. **Vocoder** (also Diesl Vocoder) plays your words on a
-built-in carrier that follows your pitch (Robot, Chord, Whisper) or on a synth fed to the plugin's sidechain.
+built-in carrier that follows your pitch (Robot, Chord, Whisper) or on a synth fed to the plugin's sidechain
+(channels 3/4; VoxStack has the sidechain input too). In Reaper the Nikous toolbar does the routing: select the vocal
+track, **Side > Vocode with a synth** - a Serum 2 track under it, armed, heard only through the vocoder. The
+Vocoder's picture says whether a synth is heard on 3/4.
 
 **Saturation** (also Diesl Saturation): Tape, Tube or Console, twice oversampled; Drive changes the character, not
 the volume. The **Limiter** is VoxStack's last block, after the Output level: a safety net (no lookahead, no latency)

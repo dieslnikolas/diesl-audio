@@ -45,7 +45,8 @@ juce::String VocoderModule::help (const juce::String& id)
 {
     static const std::map<juce::String, juce::String> texts {
         { ids::carrier, "What plays your words. Robot: a buzzy synth on the note you sing. Chord: a power chord on it. "
-                        "Whisper: noise, a ghostly voice. Sidechain synth: any synth routed to the plugin's channels 3/4." },
+                        "Whisper: noise, a ghostly voice. Sidechain synth: any synth routed to the plugin's channels 3/4 "
+                        "(in Reaper: select the vocal track, Side > Vocode with a synth - it makes the synth track and the routing)." },
         { ids::octave, "Moves the built-in carrier up or down by octaves." },
         { ids::bands, "How finely the voice is split. Fewer bands: the classic robot; more: clearer words." },
         { ids::response, "How fast the bands follow the voice. Short is crisp and talky, long is smooth and pad-like." },
@@ -151,6 +152,11 @@ void VocoderModule::process (float* const* channels, int numChannels, int n)
     const bool external = type == Carrier::sidechain && sidechainAvailable && key != nullptr && keyChannels > 0;
     if (type == Carrier::sidechain && ! external)
         type = Carrier::robot; // nothing on the sidechain: the built-in carrier
+    float keyPeak = external ? 0.0f : -1.0f;
+    if (external)
+        for (int c = 0; c < keyChannels; ++c)
+            keyPeak = std::max (keyPeak, std::max (juce::FloatVectorOperations::findMaximum (key[c], n), -juce::FloatVectorOperations::findMinimum (key[c], n)));
+    sidechainPeak.store (keyPeak, std::memory_order_relaxed);
 
     const float release = timeCoeff (val (response), rate);
     const float sib = val (sibilance), wet = val (mix);
@@ -232,7 +238,8 @@ namespace
     class VocoderPicture : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
     {
     public:
-        VocoderPicture (VocoderModule& m, juce::Colour c) : module (m), colour (c)
+        VocoderPicture (VocoderModule& m, juce::AudioProcessorValueTreeState& s, juce::Colour c)
+            : module (m), carrier (s.getRawParameterValue (VocoderModule::ids::carrier)), colour (c)
         {
             setTooltip ("Your voice split into bands, low to high: each bar is how loud that band is right now, and the "
                         "carrier is shaped the same way. Talk and the bars move like a spectrum.");
@@ -259,21 +266,37 @@ namespace
             g.setFont (DieslLookAndFeel::font (11.0f));
             g.drawText ("120 Hz", area.removeFromBottom (14.0f), juce::Justification::left);
             g.drawText ("8 kHz", area.withHeight (14.0f).withY (r.getBottom() - 26.0f), juce::Justification::right);
+
+            // With the Sidechain carrier: whether a synth is heard, and how to get one there.
+            if (juce::roundToInt (carrier->load()) == (int) VocoderModule::Carrier::sidechain)
+            {
+                const float peak = module.sidechainPeak.load (std::memory_order_relaxed);
+                heldPeak = std::max (peak, heldPeak * 0.97f);
+                const bool routed = peak >= 0.0f, heard = heldPeak > 0.001f;
+                const juce::String text = ! routed ? "No synth on 3/4: Robot plays. In Reaper: select this track, Side > Vocode with a synth"
+                                          : heard  ? "Synth heard on 3/4: hold chords on the synth track and sing"
+                                                   : "Synth routed to 3/4 but silent: arm its track and hold a chord";
+                g.setColour (heard ? colour : palette::textDim.brighter (0.3f));
+                g.setFont (DieslLookAndFeel::font (12.0f));
+                g.drawText (text, r.reduced (14.0f, 8.0f).removeFromTop (16.0f), juce::Justification::centred);
+            }
         }
 
     private:
         void timerCallback() override { repaint(); }
         VocoderModule& module;
+        std::atomic<float>* carrier;
         juce::Colour colour;
         std::array<float, VocoderModule::maxBands> shown {};
+        float heldPeak = 0.0f;
     };
 } // namespace
 
 std::unique_ptr<juce::Component> VocoderModule::createPage (juce::AudioProcessorValueTreeState& state)
 {
     auto page = std::make_unique<ModulePage> (state, *this);
-    page->addPicture (std::make_unique<VocoderPicture> (*this, juce::Colour (info.colour)), 170);
-    page->addChoice (ids::carrier, carrierNames(), sidechainAvailable ? "What plays your words; Sidechain synth needs a synth on channels 3/4"
+    page->addPicture (std::make_unique<VocoderPicture> (*this, state, juce::Colour (info.colour)), 170);
+    page->addChoice (ids::carrier, carrierNames(), sidechainAvailable ? "What plays your words; Sidechain synth: a synth on channels 3/4 (Reaper: Side > Vocode with a synth)"
                                                                       : "What plays your words (Sidechain synth needs the Diesl Vocoder plugin)");
     page->addChoice (ids::bands, bandChoices(), "How finely the voice is split");
     page->addKnob (ids::octave, "Octave");

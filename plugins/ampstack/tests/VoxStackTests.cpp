@@ -4,6 +4,7 @@
 #include "shared/chain/ChainEditor.h"
 #include "shared/core/LibraryFolder.h"
 #include "shared/presets/BlockPresets.h"
+#include "shared/tests/ModuleTestHelpers.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -269,4 +270,126 @@ TEST ("voxstack: like AmpStack - latency readout, Low latency mode, unsaved chan
     CHECK (! e->isTunerOpen());
     CHECK (e->keyPressed (juce::KeyPress (juce::KeyPress::tabKey)));
     CHECK (e->getSelectedBlock() == 1);
+}
+
+namespace
+{
+// Energy (dB) of the left channel around a frequency, from a quarter in (after the gate and compressor settle).
+double bandDb (const juce::AudioBuffer<float>& b, double hz)
+{
+    Biquad f[2];
+    for (auto& x : f)
+        x.set (Biquad::Type::bandPass, sr, hz, 1.4);
+    double sum = 0.0;
+    for (int i = 0; i < b.getNumSamples(); ++i)
+    {
+        const float y = f[1].processSample (f[0].processSample (b.getSample (0, i)));
+        if (i >= b.getNumSamples() / 4)
+            sum += (double) y * y;
+    }
+    return 10.0 * std::log10 (sum + 1e-20);
+}
+
+std::vector<float> closeToTheMic (const std::vector<float>& v)
+{
+    // Right into a cardioid the low mids swell (proximity effect and the room's box): +6 dB around 320 Hz.
+    Biquad shelf;
+    shelf.set (Biquad::Type::peak, sr, 320.0, 1.0, 6.0);
+    std::vector<float> out (v);
+    for (auto& x : out)
+        x = shelf.processSample (x);
+    return out;
+}
+} // namespace
+
+TEST ("voxstack: Warm lead keeps the body and takes the mud, more of it close to the mic")
+{
+    ChainProcessor p (voxstack::voxStackSpec());
+    p.prepareToPlay (sr, 256);
+    BlockPresets presets (p.getState(), p.chainPresetSpec());
+    const auto far = syntheticVocal ((int) sr * 4), close = closeToTheMic (far);
+
+    // Mud (250-450 Hz) against the body (the voice's fundamental, about 150-200 Hz), in dB.
+    auto mudOverBody = [&] (const char* preset, const std::vector<float>& in) {
+        CHECK (presets.load (preset));
+        juce::AudioBuffer<float> out;
+        runChain (p, in, out);
+        return bandDb (out, 340.0) - bandDb (out, 170.0);
+    };
+    juce::AudioBuffer<float> inFar (1, (int) far.size()), inClose (1, (int) close.size());
+    inFar.copyFrom (0, 0, far.data(), (int) far.size());
+    inClose.copyFrom (0, 0, close.data(), (int) close.size());
+    const double rawFar = bandDb (inFar, 340.0) - bandDb (inFar, 170.0), rawClose = bandDb (inClose, 340.0) - bandDb (inClose, 170.0);
+
+    auto& eq = dynamic_cast<EqModule&> (p.getModule (3));
+    const double popClose = mudOverBody ("Pop lead", close), warmClose = mudOverBody ("Warm lead", close);
+    const float amountClose = eq.dynamicAmount[EqModule::mid1Band].load();
+    const double warmFar = mudOverBody ("Warm lead", far);
+    const float amountFar = eq.dynamicAmount[EqModule::mid1Band].load();
+    const double dryClose = mudOverBody ("Warm dry", close);
+    INFO ("dynamic low mid at the end: close " << amountClose << ", far " << amountFar);
+    INFO ("mud over body: input far " << rawFar << " close " << rawClose << ", Pop lead close " << popClose
+          << ", Warm lead close " << warmClose << " far " << warmFar << ", Warm dry close " << dryClose);
+    CHECK_LT (warmClose, popClose - 1.0);              // less mud than Pop lead
+    CHECK_GT (amountClose, amountFar + 0.1f);          // the dynamic cut works harder close to the mic
+    CHECK_LT (warmClose - rawClose, warmFar - rawFar);
+    CHECK_LT (dryClose, popClose - 1.0);
+}
+
+TEST ("voxstack: the Vocoder plays a synth from the sidechain (3/4), Robot without one")
+{
+    ChainProcessor p (voxstack::voxStackSpec());
+    CHECK (p.getBusCount (true) == 2);
+    auto layout = p.getBusesLayout();
+    layout.inputBuses.getReference (1) = juce::AudioChannelSet::stereo();
+    CHECK (p.setBusesLayout (layout));
+    p.prepareToPlay (sr, 256);
+    BlockPresets presets (p.getState(), p.chainPresetSpec());
+    CHECK (presets.load ("Robot vocoder"));
+    setParam (p.getState(), VocoderModule::ids::carrier, (float) VocoderModule::Carrier::sidechain);
+    setParam (p.getState(), VocoderModule::ids::sibilance, 0.0f);
+    auto& vocoder = dynamic_cast<VocoderModule&> (p.getModule (7));
+
+    const auto vocal = syntheticVocal ((int) sr * 2);
+    auto play = [&] (bool synth) {
+        juce::MidiBuffer midi;
+        double phase = 0.0, sum = 0.0;
+        for (int start = 0; start < (int) vocal.size(); start += 256)
+        {
+            const int n = std::min (256, (int) vocal.size() - start);
+            juce::AudioBuffer<float> block (4, n);
+            for (int c = 0; c < 2; ++c)
+                block.copyFrom (c, 0, vocal.data() + start, n);
+            for (int i = 0; i < n; ++i)
+            {
+                phase = std::fmod (phase + 110.0 / sr, 1.0); // a saw on A2
+                const float saw = synth ? (float) (0.3 * (2.0 * phase - 1.0)) : 0.0f;
+                block.setSample (2, i, saw);
+                block.setSample (3, i, saw);
+            }
+            p.processBlock (block, midi);
+            if (start >= (int) vocal.size() / 4)
+                for (int i = 0; i < n; ++i)
+                    sum += (double) block.getSample (0, i) * block.getSample (0, i);
+        }
+        return 10.0 * std::log10 (sum + 1e-20);
+    };
+    const double silent = play (false);
+    const float routedSilent = vocoder.sidechainPeak.load();
+    const double withSynth = play (true);
+    INFO ("vocoder with a silent sidechain " << silent << " dB, with a synth " << withSynth << " dB, peak " << vocoder.sidechainPeak.load());
+    CHECK (routedSilent == 0.0f);
+    CHECK_GT (vocoder.sidechainPeak.load(), 0.2f);
+    CHECK_GT (withSynth, silent + 20.0); // the synth is what sings the words
+
+    // No sidechain bus: Robot plays instead, and the page hears that nothing is routed.
+    layout.inputBuses.getReference (1) = juce::AudioChannelSet::disabled();
+    p.releaseResources();
+    CHECK (p.setBusesLayout (layout));
+    p.prepareToPlay (sr, 256);
+    juce::AudioBuffer<float> out;
+    const float robot = runChain (p, vocal, out);
+    INFO ("robot fallback " << robot << " dB");
+    CHECK_GT (robot, -40.0f);
+    CHECK (vocoder.sidechainPeak.load() < 0.0f);
 }
