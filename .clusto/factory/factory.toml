@@ -1,0 +1,30 @@
+# Clusto factory rules for diesl-audio (read from main). Each run works in a fresh clone, so setup fetches the
+# submodules and configures a non-LTO Release build; check builds and runs the test suite, test builds every plugin.
+setup = "git submodule update --init --recursive && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDIESL_LTO=OFF"
+check = "cmake --build build --target AmpStackTests && build/plugins/ampstack/AmpStackTests_artefacts/Release/AmpStackTests"
+test = "cmake --build build"
+deploy = "scripts/deploy.sh"
+max_check_attempts = 2
+max_usd = 8.0
+max_diff_lines = 800
+review = true
+instructions = """
+Follow AGENTS.md. Real-time rules in processBlock: no allocation, no locks other than ScopedTryLock, no file access.
+Add or update a test with every DSP change. Never edit external/ (submodules); wrap it instead.
+UI changes: render screenshots with AMPSTACK_SCREENSHOT=docs/screenshots and look at the PNGs.
+Add a line to CHANGELOG.md under today's date section (newest first) for every user-facing change.
+"""
+
+[recipe.dsp]
+description = "DSP or new module work: plan first, stronger review"
+plan = true
+review_model = "opus"
+max_usd = 15.0
+max_diff_lines = 1500
+labels = ["dsp"]
+
+[recipe.chore]
+description = "Docs, presets, small fixes"
+plan = false
+max_usd = 3.0
+labels = ["chore", "documentation"]
