@@ -114,6 +114,11 @@ point then pulses while it acts, a dot shows the gain right now, the wheel sets 
 chorus (presets Juno I, II, I+II), fewer bits and a lower sample rate (12-bit sampler, 8-bit console, robot), and
 lo-fi tape (drive, wow and flutter, hiss, age; Studio reel to Worn cassette).
 
+**Diesl Space** (#24) makes room for another track, like Trackspacer: put it on the guitar bus, send the vocal to its
+sidechain (channels 3/4), and the guitars dip only at the frequencies the vocal uses right now, by as much as it asks
+for (24 bands, 40 Hz to 16 kHz). **Amount** is the one knob that matters; Range, Speed and Low / High tune it. Presets
+Guitars under vocal, Bass under kick (kick on 3/4, only the lows) and more.
+
 The **De-esser** is a new module (and the Diesl De-esser plugin): split-band, it turns only the hiss above Frequency
 down while an S is over the threshold, by at most Range; Listen plays what it takes away.
 

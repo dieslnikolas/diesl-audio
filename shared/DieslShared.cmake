@@ -25,7 +25,8 @@ set(DIESL_SHARED_SOURCES
   "${DIESL_SHARED_DIR}/modules/key/KeyModule.cpp"
   "${DIESL_SHARED_DIR}/modules/chorus/ChorusModule.cpp"
   "${DIESL_SHARED_DIR}/modules/bitcrush/BitcrushModule.cpp"
-  "${DIESL_SHARED_DIR}/modules/tape/TapeModule.cpp")
+  "${DIESL_SHARED_DIR}/modules/tape/TapeModule.cpp"
+  "${DIESL_SHARED_DIR}/modules/space/SpaceModule.cpp")
 
 # A chain of modules as one plugin (VoxStack).
 set(DIESL_CHAIN_SOURCES
@@ -44,6 +45,7 @@ set(DIESL_SHARED_TEST_SOURCES
   "${DIESL_SHARED_DIR}/modules/saturation/SaturationTests.cpp"
   "${DIESL_SHARED_DIR}/modules/key/KeyTests.cpp"
   "${DIESL_SHARED_DIR}/modules/LofiTests.cpp"
+  "${DIESL_SHARED_DIR}/modules/space/SpaceTests.cpp"
   "${DIESL_SHARED_DIR}/plugin/ModuleTests.cpp"
   "${DIESL_SHARED_DIR}/presets/BlockPresetTests.cpp")
 

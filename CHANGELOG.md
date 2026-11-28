@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-29
+
+- **Diesl Space** (new plugin, #24): makes room for another track, like Trackspacer. Send the vocal (or the kick) to
+  its sidechain, channels 3/4; wherever that source is loud right now, this track (the guitar bus, the bass) dips at
+  those frequencies, only as much as the source asks for, and comes back between the phrases. One **Amount** knob,
+  plus Range (the deepest dip), Speed and Low / High (bands outside never dip). The picture shows the source per band
+  and the dip as a curve, or how to route the source when none is heard. Presets Guitars under vocal, Keys and synths
+  under vocal, Music under voice-over, Bass under kick, Reverb under vocal, Gentle room. Its own plugin, so Diesl EQ
+  stays a plain EQ.
+
 ## 2026-11-27
 
 - **Warm lead and Warm dry** (VoxStack): a warm vocal without the mud. A little more Low (the chest), the low mid at

@@ -34,3 +34,6 @@ diesl_add_module_plugin(DieslBitcrush NAME "Diesl Bitcrush" MODULE diesl::Bitcru
                         CODE Dbit CATEGORIES Fx Distortion)
 diesl_add_module_plugin(DieslTape NAME "Diesl Tape" MODULE diesl::TapeModule HEADER modules/tape/TapeModule.h
                         CODE Dtap CATEGORIES Fx Distortion)
+# Makes room for another track (#24): ducks this one where the sidechain source plays.
+diesl_add_module_plugin(DieslSpace NAME "Diesl Space" MODULE diesl::SpaceModule HEADER modules/space/SpaceModule.h
+                        CODE Dspc CATEGORIES Fx EQ)
