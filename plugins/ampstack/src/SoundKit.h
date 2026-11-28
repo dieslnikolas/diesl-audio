@@ -6,10 +6,11 @@
 namespace ampstack
 {
 
-// The free downloads the factory presets are built on: four amp-head captures (no cabinet inside) and three
-// cabinet IR packs, all from tone3000.com under the T3K licence (free to download and use, not to pass on,
-// so the files themselves are never shipped). Each item has its own folder in the library; whatever the
-// download contains goes in there, and presets pick a file by a keyword from its name.
+// The free downloads the factory presets are built on: amp-head captures (no cabinet inside), a drive pedal and
+// cabinet IR packs, all from tone3000.com under the T3K licence (free to download and use, not to pass on, so
+// the files themselves are never shipped). docs/sound-kit.md says why each one was picked (#21). Each item has
+// its own folder in the library; whatever the download contains goes in there, and presets pick a file by a
+// keyword from its name. Items that replaced an earlier pick got a new folder, so the old files stay untouched.
 // The spaces for the Reverb's Real space mode come after them: stereo impulse responses from the OpenAIR library
 // (University of York, CC BY 4.0, so each one names its authors wherever it is chosen). They are optional: the
 // kit counts as complete without them.
@@ -25,27 +26,33 @@ struct KitItem
     bool optional = false;
 };
 
-inline const std::array<KitItem, 12>& soundKit()
+inline const std::array<KitItem, 15>& soundKit()
 {
     auto space = [] (int i) {
         const auto& s = openAirSpaces()[(size_t) i];
         return KitItem { s.id, Library::Kind::cab, s.folder, s.title, s.usedFor, s.url, s.credit, true };
     };
-    static const std::array<KitItem, 12> items { {
+    static const std::array<KitItem, 15> items { {
+        { "deluxe", Library::Kind::amp, "Amps/Fender Deluxe Reverb", "Fender Deluxe Reverb 1965 (amp head)",
+          "clean, blues, Mayer clean, ambient", "https://www.tone3000.com/tones/fender-deluxe-reverb-1965-hyper-accuracy-6289" },
         { "ac30", Library::Kind::amp, "Amps/Vox AC30", "Vox AC30S1 head-only 10-pack",
-          "clean, chime, brit pop, indie crunch", "https://www.tone3000.com/tones/ac30s1-head-only-10-pack-eq-neutral-55221" },
-        { "jcm800", Library::Kind::amp, "Amps/Marshall JCM800", "Marshall JCM800 2203 (no cab)",
-          "crunch, punk, rock, lead", "https://www.tone3000.com/tones/marshall-2203-no-cab-34593" },
-        { "orange", Library::Kind::amp, "Amps/Orange Rockerverb", "Orange Rockerverb 50 (amp head)",
-          "pop punk, alternative", "https://www.tone3000.com/tones/orange-rockerverb-50-standard-2497" },
-        { "5150", Library::Kind::amp, "Amps/EVH 5150 III", "EVH 5150 III head-only pack",
-          "high gain, modern punk, metal", "https://www.tone3000.com/tones/evh-5150-iii-head-only-pack-6086" },
+          "chime, brit pop, indie", "https://www.tone3000.com/tones/ac30s1-head-only-10-pack-eq-neutral-55221" },
+        { "plexi", Library::Kind::amp, "Amps/Marshall 1959 Plexi", "Marshall 1959BJA plexi (amp head)",
+          "crunch, classic rock, Green Day, lead", "https://www.tone3000.com/tones/marshall-1959bja-76884" },
+        { "jcm800", Library::Kind::amp, "Amps/Marshall JCM800 2203", "Marshall JCM800 2203 (amp head)",
+          "punk, alternative, grunge", "https://www.tone3000.com/tones/marshall-jcm-800-2203-1071" },
+        { "orange", Library::Kind::amp, "Amps/Orange Rockerverb MK3", "Orange Rockerverb MK3 (amp head)",
+          "pop punk, alternative", "https://www.tone3000.com/tones/orange-rockerverb-mk3-v2-canov-arnold-1844" },
+        { "6505", Library::Kind::amp, "Amps/Peavey 6505+", "Peavey 6505+ gain range pack (amp head)",
+          "high gain, modern punk, metal", "https://www.tone3000.com/tones/6505-gain-range-pack-high-gain-29230" },
+        { "ts9", Library::Kind::pedal, "Pedals/Ibanez TS9", "Ibanez TS9 Tube Screamer",
+          "boost in front of the high-gain amp", "https://www.tone3000.com/tones/ibanez-ts9-tube-screamer-36827" },
         { "bassman", Library::Kind::cab, "Cabs/Fender Bassman 2x12", "1966 Fender Bassman 2x12, Jensen",
           "cabinet for the clean sounds", "https://www.tone3000.com/tones/1966-fender-bassman-cabinet-jensen-c12na-speaker-56792" },
         { "greenback", Library::Kind::cab, "Cabs/Marshall 4x12 Greenback", "Marshall 1960TV 4x12, Greenbacks",
-          "cabinet for the JCM800 and AC30", "https://www.tone3000.com/tones/celestion-greenback-marshall-1960tv-4x12-sm57-45022" },
-        { "v30", Library::Kind::cab, "Cabs/Mesa 4x12 V30", "Mesa Oversized 4x12, V30",
-          "cabinet for the 5150, Orange and metal", "https://www.tone3000.com/tones/mesa-os-4x12-v30-sm57-sm58-at2020-stereo-room-32550" },
+          "cabinet for the Marshalls and the AC30", "https://www.tone3000.com/tones/celestion-greenback-marshall-1960tv-4x12-sm57-45022" },
+        { "v30", Library::Kind::cab, "Cabs/Mesa OS 4x12 V30", "Mesa Oversized 4x12, V30 (SM57 + M160)",
+          "cabinet for the 6505, Orange and metal", "https://www.tone3000.com/tones/mesa-os-4x12-ir-1612" },
         // Electric made acoustic: a NAM capture of the Zoom AC-3 Acoustic Creator into a Boss Acoustic Singer, miked
         // (amp and speaker in the capture, so the Cab stays off). For the Acoustic - Sim presets; optional.
         { "ac3", Library::Kind::amp, "Amps/Acoustic Sim Zoom AC-3 (full rig)", "Zoom AC-3 into Boss Acoustic Singer (full rig)",
@@ -62,10 +69,13 @@ inline const std::array<KitItem, 12>& soundKit()
 inline const KitItem* kitItemForFile (const juce::File& file)
 {
     static const std::pair<const char*, juce::StringArray> keywords[] {
+        { "deluxe", { "deluxe" } },
         { "ac30", { "ac30", "vox" } },
+        { "plexi", { "1959", "plexi" } },
         { "jcm800", { "2203", "jcm" } },
         { "orange", { "orange", "rockerverb" } },
-        { "5150", { "5150", "evh" } },
+        { "6505", { "6505", "peavey" } },
+        { "ts9", { "ts9", "tube screamer" } },
         { "bassman", { "bassman", "c12na" } },
         { "greenback", { "greenback", "1960" } },
         { "v30", { "v30", "mesa", "vintage 30" } },

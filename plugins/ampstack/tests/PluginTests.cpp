@@ -687,8 +687,10 @@ TEST ("presets: every shipped genre preset loads its model and plays")
         const bool usesAmp = xml->getStringAttribute ("model").isNotEmpty();
         const bool usesCab = xml->getStringAttribute ("impulse").isNotEmpty();
         const bool usesSpace = xml->getStringAttribute ("space").isNotEmpty();
+        const bool usesPedal = xml->getStringAttribute ("pedal").isNotEmpty();
         if ((usesAmp && ! model.existsAsFile()) || (usesCab && ! Library::resolve (xml->getStringAttribute ("impulse")).existsAsFile())
-            || (usesSpace && ! Library::resolve (xml->getStringAttribute ("space")).existsAsFile()))
+            || (usesSpace && ! Library::resolve (xml->getStringAttribute ("space")).existsAsFile())
+            || (usesPedal && ! Library::resolve (xml->getStringAttribute ("pedal")).existsAsFile()))
         {
             INFO ("skipped (sound kit not downloaded here): " << f.getFileName());
             continue;
@@ -699,6 +701,7 @@ TEST ("presets: every shipped genre preset loads its model and plays")
         CHECK (p.waitForModel (20000));
         const bool ready = ! usesAmp || p.getModelStatus().state == AmpStackProcessor::LoadState::ready;
         CHECK (ready);
+        CHECK (! usesPedal || p.getPedalStatus().state == AmpStackProcessor::LoadState::ready);
         if (usesSpace)
             CHECK (p.waitForSpace (20000));
         // The cab IR loads on JUCE's convolution thread and swaps in while audio runs: give it time, then
@@ -822,35 +825,40 @@ TEST ("sound kit: dropped downloads land in the right folder")
         const auto* item = kitItemForFile (juce::File::getCurrentWorkingDirectory().getChildFile (name));
         return item != nullptr ? juce::String (item->id) : juce::String ("none");
     };
+    // File and zip names as TONE3000 gives them (the zip is named after the tone's title).
     CHECK (byName ("ac30s1-head-only-10-pack-eq-neutral.zip") == "ac30");
-    CHECK (byName ("Marshall 2203 no cab.nam") == "jcm800");
-    CHECK (byName ("AMP Orange Nasty.nam") == "orange");
-    CHECK (byName ("EVH 5150 III Red Bright.nam") == "5150");
+    CHECK (byName ("CLEAN - Fender Deluxe Reverb 1965 [Hyper Accuracy].nam") == "deluxe");
+    CHECK (byName ("Marshall 1959BJA SUPER BOWL SETTINGS.nam") == "plexi");
+    CHECK (byName ("JCM800 2203 - P5 B5 M5 T5 MV6 G10 - AZG - 700.nam") == "jcm800");
+    CHECK (byName ("Orange Rockerverb MK3 - Crunch G5 - Canov+Arnold.nam") == "orange");
+    CHECK (byName ("6505+ Gain Range Pack (High Gain).zip") == "6505");
+    CHECK (byName ("Ibanez TS9 Tube Screamer Drive 0 Tone 7 Level 7.nam") == "ts9");
     CHECK (byName ("1966 Bassman Cabinet with Jensen C12NA - C414 - Cap.wav") == "bassman");
     CHECK (byName ("Celestion Greenback Marshall 1960TV SM57.wav") == "greenback");
-    CHECK (byName ("Mesa OS 4x12 V30 SM57.wav") == "v30");
-    CHECK (byName ("02. Historic Chime - Gain 2.nam") == "none"); // the pack's captures do not say AC30
-    CHECK (byName ("EVH 5150 III Red Bright.wav") == "none");      // an IR is never an amp
-    CHECK (byName ("Acoustic.nam") == "ac3");                      // the acoustic simulator capture
+    CHECK (byName ("Mesa_OS_4x12_57_m160.wav") == "v30");
+    CHECK (byName ("02. Historic Chime - Gain 2.nam") == "none");      // the pack's captures do not say AC30
+    CHECK (byName ("APP-6505Plus-Scooped-Gain-05.nam") == "6505");
+    CHECK (byName ("Orange Rockerverb MK3 - Clean.wav") == "none");    // an IR is never an amp
+    CHECK (byName ("Acoustic.nam") == "ac3");                          // the acoustic simulator capture
 
     AmpStackProcessor p;
     KitPanel panel (p);
     const auto src = juce::File::createTempFile ("kitdrop");
     src.createDirectory();
-    const auto capture = src.getChildFile ("Marshall 2203 no cab.nam");
+    const auto capture = src.getChildFile ("JCM800 2203 - P5 B5 M5 T5 MV6 G10 - AZG - 700.nam");
     const auto chime = src.getChildFile ("02. Historic Chime - Gain 2.nam");
     capture.replaceWithText ("{}");
     chime.replaceWithText ("{}");
     const auto lib = Library::dataDirectory();
 
     INFO (panel.addFiles ({ capture.getFullPathName() }, -1));
-    CHECK (lib.getChildFile ("Amps/Marshall JCM800/Marshall 2203 no cab.nam").existsAsFile());
+    CHECK (lib.getChildFile ("Amps/Marshall JCM800 2203/JCM800 2203 - P5 B5 M5 T5 MV6 G10 - AZG - 700.nam").existsAsFile());
     CHECK (panel.addFiles ({ chime.getFullPathName() }, -1).contains ("drop it onto its row"));
-    panel.addFiles ({ chime.getFullPathName() }, 0); // row 0 = the AC30 pack
+    panel.addFiles ({ chime.getFullPathName() }, 1); // row 1 = the AC30 pack
     CHECK (lib.getChildFile ("Amps/Vox AC30/02. Historic Chime - Gain 2.nam").existsAsFile());
-    CHECK (panel.addFiles ({ chime.getFullPathName() }, 4).contains ("wrong kind")); // row 4 is a cabinet
+    CHECK (panel.addFiles ({ chime.getFullPathName() }, 7).contains ("wrong kind")); // row 7 is a cabinet
 
-    lib.getChildFile ("Amps/Marshall JCM800/Marshall 2203 no cab.nam").deleteFile();
+    lib.getChildFile ("Amps/Marshall JCM800 2203/JCM800 2203 - P5 B5 M5 T5 MV6 G10 - AZG - 700.nam").deleteFile();
     lib.getChildFile ("Amps/Vox AC30/02. Historic Chime - Gain 2.nam").deleteFile();
     src.deleteRecursively();
 }

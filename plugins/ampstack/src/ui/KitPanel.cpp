@@ -12,10 +12,11 @@ namespace
     constexpr int top = 128;
 }
 
-// Rows shrink a little when the window holds more of them (the OpenAIR spaces came after the amps and cabs).
+// Rows shrink when the window holds more of them (the OpenAIR spaces came after the amps and cabs, the pedal
+// and more amps after that); below 34 px a row puts its title and detail on one line.
 int KitPanel::rowHeight() const
 {
-    return juce::jlimit (36, 48, (getHeight() - top - 96) / std::max (1, rows.size()));
+    return juce::jlimit (26, 48, (getHeight() - top - 96) / std::max (1, rows.size()));
 }
 
 KitPanel::KitPanel (AmpStackProcessor& p) : processor (p)
@@ -328,40 +329,45 @@ void KitPanel::paint (juce::Graphics& g)
         }
 
         const bool ok = row->state == Row::State::ok || row->state == Row::State::unchecked;
-        auto mark = line.removeFromLeft (44).toFloat().withSizeKeepingCentre (20.0f, 20.0f);
+        const float markSize = rowHeight() < 34 ? 14.0f : 20.0f;
+        auto mark = line.removeFromLeft (44).toFloat().withSizeKeepingCentre (markSize, markSize);
         juce::Path tick;
         if (ok)
         {
-            tick.startNewSubPath (mark.getX() + 4.0f, mark.getCentreY());
-            tick.lineTo (mark.getX() + 9.0f, mark.getBottom() - 5.0f);
-            tick.lineTo (mark.getRight() - 4.0f, mark.getY() + 5.0f);
+            const float in = markSize / 5.0f;
+            tick.startNewSubPath (mark.getX() + in * 0.8f, mark.getCentreY());
+            tick.lineTo (mark.getX() + in * 1.8f, mark.getBottom() - in);
+            tick.lineTo (mark.getRight() - in * 0.8f, mark.getY() + in);
         }
         else
         {
-            tick.startNewSubPath (mark.getX() + 5.0f, mark.getY() + 5.0f);
-            tick.lineTo (mark.getRight() - 5.0f, mark.getBottom() - 5.0f);
-            tick.startNewSubPath (mark.getRight() - 5.0f, mark.getY() + 5.0f);
-            tick.lineTo (mark.getX() + 5.0f, mark.getBottom() - 5.0f);
+            const float in = markSize / 4.0f;
+            tick.startNewSubPath (mark.getX() + in, mark.getY() + in);
+            tick.lineTo (mark.getRight() - in, mark.getBottom() - in);
+            tick.startNewSubPath (mark.getRight() - in, mark.getY() + in);
+            tick.lineTo (mark.getX() + in, mark.getBottom() - in);
         }
         const auto colour = row->state == Row::State::ok ? palette::on
                             : (row->state == Row::State::unchecked || (row->item->optional && row->state == Row::State::missing)
                                    ? palette::accent : palette::off);
         g.setColour (colour.withAlpha (0.18f));
-        g.fillEllipse (mark.expanded (4.0f));
+        g.fillEllipse (mark.expanded (markSize / 5.0f));
         g.setColour (colour);
         g.strokePath (tick, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
         line.removeFromRight (420);
         auto textArea = line.reduced (4, 4);
+        const bool oneLine = rowHeight() < 34;
         g.setColour (palette::text);
-        const auto titleFont = DieslLookAndFeel::font (15.0f, true);
+        const auto titleFont = DieslLookAndFeel::font (oneLine ? 14.0f : 15.0f, true);
         g.setFont (titleFont);
-        auto titleArea = textArea.removeFromTop (textArea.getHeight() / 2);
-        g.drawFittedText (row->item->title, titleArea, juce::Justification::bottomLeft, 1);
-        if (row->item->credit != nullptr)
+        const int titleWidth = juce::roundToInt (juce::GlyphArrangement::getStringWidth (titleFont, row->item->title)) + 12;
+        auto titleArea = oneLine ? textArea.removeFromLeft (titleWidth) : textArea.removeFromTop (textArea.getHeight() / 2);
+        g.drawFittedText (row->item->title, titleArea, oneLine ? juce::Justification::centredLeft : juce::Justification::bottomLeft, 1);
+        if (row->item->credit != nullptr && ! oneLine)
         {
             // CC BY: the authors go with the space wherever it is offered.
-            titleArea.removeFromLeft (juce::roundToInt (juce::GlyphArrangement::getStringWidth (titleFont, row->item->title)) + 12);
+            titleArea.removeFromLeft (titleWidth);
             g.setColour (palette::textDim);
             g.setFont (DieslLookAndFeel::font (12.0f));
             g.drawFittedText (row->item->credit, titleArea, juce::Justification::bottomLeft, 1, 0.8f);
@@ -373,7 +379,10 @@ void KitPanel::paint (juce::Graphics& g)
                                 : row->result.isNotEmpty() ? row->result
                                                            : juce::String (row->files) + " files in " + row->item->folder;
         g.setColour (row->state == Row::State::problem ? palette::off : palette::textDim);
-        g.drawFittedText (detail, textArea, juce::Justification::topLeft, 1, 0.8f);
+        // On one line the credit leads the detail, so a CC BY space still names its authors.
+        const auto shown = oneLine && row->item->credit != nullptr && row->state == Row::State::missing
+                               ? juce::String (row->item->credit) + "   |   " + detail : detail;
+        g.drawFittedText (shown, textArea, oneLine ? juce::Justification::centredLeft : juce::Justification::topLeft, 1, 0.8f);
     }
 }
 
@@ -382,7 +391,7 @@ void KitPanel::resized()
     for (int i = 0; i < rows.size(); ++i)
     {
         auto line = juce::Rectangle<int> (40, top + i * rowHeight(), getWidth() - 80, rowHeight() - 6);
-        auto buttons = line.removeFromRight (420).reduced (6, rowHeight() > 40 ? 8 : 5);
+        auto buttons = line.removeFromRight (420).reduced (6, rowHeight() > 40 ? 8 : (rowHeight() > 30 ? 5 : 1));
         rows[i]->check.setBounds (buttons.removeFromRight (110));
         buttons.removeFromRight (8);
         rows[i]->folder.setBounds (buttons.removeFromRight (130));
