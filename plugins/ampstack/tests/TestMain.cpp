@@ -25,14 +25,17 @@ void fail (const char* file, int line, const std::string& message)
 
 int main (int argc, char** argv)
 {
-    // Keep presets and settings out of the user's real ones.
-    const auto home = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ampstack-tests");
-    home.deleteRecursively();
+    // Keep presets, settings and temp files out of the user's real ones and out of other runs going in parallel.
+    static const auto home = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("ampstack-tests", {}, false);
     home.createDirectory();
+    // Registered first, so it runs last: after the settings singletons that still save on the way out.
+    std::atexit ([] { home.deleteRecursively(); });
    #if JUCE_WINDOWS
     _putenv_s ("AMPSTACK_HOME", home.getFullPathName().toRawUTF8());
+    _putenv_s ("TMP", home.getFullPathName().toRawUTF8());
    #else
     setenv ("AMPSTACK_HOME", home.getFullPathName().toRawUTF8(), 1);
+    setenv ("TMPDIR", home.getFullPathName().toRawUTF8(), 1);
    #endif
 
     // AMPSTACK_KIT_FROM=<library> links its Amps / Pedals / Cabs / Spaces into the test home (read-only use), so the
@@ -64,7 +67,6 @@ int main (int argc, char** argv)
         ++run;
     }
 
-    home.deleteRecursively();
     std::cout << "\n" << run << " tests, " << test::failures << " failures\n";
     return test::failures == 0 ? 0 : 1;
 }
