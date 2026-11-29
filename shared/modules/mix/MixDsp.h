@@ -1,6 +1,5 @@
 #pragma once
 
-#include "shared/core/Biquad.h"
 #include "shared/core/DspMath.h"
 #include "shared/core/Limiter.h"
 #include "shared/core/SignalTap.h"
@@ -28,8 +27,8 @@ struct MixLanes
     }
 };
 
-// The master end of Diesl Mix, all on the master: the group buses summed in with a gain each (Sum), or only measured
-// while they already sit in the main input (Watch); then a tilt around 1 kHz and the lookahead master limiter.
+// The master end of Diesl Mix: the group buses summed into the main input with a gain each, then the lookahead
+// master limiter.
 // Meters and spectrum taps per lane for the page. Real-time safe after prepare().
 class MixBus
 {
@@ -37,8 +36,6 @@ public:
     struct Settings
     {
         std::array<float, MixLanes::groups> groupDb {};
-        bool sum = true;           // false: Watch, the groups are only measured
-        float tiltDb = 0.0f;       // + brighter, - darker; half of it each side of 1 kHz
         float inputDb = 0.0f;      // into the limiter
         float ceilingDb = -1.0f;
         float releaseMs = 60.0f;
@@ -46,20 +43,16 @@ public:
 
     void prepare (double sr, int maxBlock)
     {
-        sampleRate = sr;
         scratch.assign ((size_t) std::max (maxBlock, 1), 0.0f);
         limiter.prepare (sr);
         gainCoeff = timeCoeff (20.0f, sr);
         meterCoeff = timeCoeff (300.0f, sr);
-        tiltNow = 1000.0f; // forces new coefficients
         reset();
     }
 
     void reset()
     {
         limiter.reset();
-        for (auto& f : tilt)
-            f.reset();
         gains.fill (-1.0f); // jumps to the target at the next block
         inputGain = -1.0f;
         meanSquare.fill (0.0f);
@@ -96,7 +89,7 @@ public:
             const int c = 2 * g;
             const float* gl = c < groupChannels ? groups[c] : nullptr;
             const float* gr = c + 1 < groupChannels ? groups[c + 1] : gl;
-            const float target = s.sum ? dbToGain (s.groupDb[(size_t) g]) : 1.0f;
+            const float target = dbToGain (s.groupDb[(size_t) g]);
             float& gain = gains[(size_t) g];
             if (gain < 0.0f)
                 gain = target;
@@ -110,8 +103,6 @@ public:
             for (int i = 0; i < n; ++i)
                 gain = target + gainCoeff * (gain - target);
             measure (g + 1, gl, gr, n, start, gain);
-            if (! s.sum)
-                continue;
             // The same ramp again while summing (measure() above applied it to the meters only).
             float k = start;
             for (int i = 0; i < n; ++i)
@@ -120,26 +111,6 @@ public:
                 left[i] += k * (right != nullptr ? gl[i] : 0.5f * (gl[i] + gr[i]));
                 if (right != nullptr)
                     right[i] += k * gr[i];
-            }
-        }
-
-        if (std::abs (s.tiltDb - tiltNow) > 1.0e-3f)
-        {
-            tiltNow = s.tiltDb;
-            for (int c = 0; c < 2; ++c)
-            {
-                tilt[(size_t) c].set (Biquad::Type::lowShelf, sampleRate, 1000.0, 0.5, -0.5 * tiltNow);
-                tilt[(size_t) c + 2].set (Biquad::Type::highShelf, sampleRate, 1000.0, 0.5, 0.5 * tiltNow);
-            }
-        }
-        if (std::abs (tiltNow) > 1.0e-3f)
-        {
-            tilt[0].process (left, n);
-            tilt[2].process (left, n);
-            if (right != nullptr)
-            {
-                tilt[1].process (right, n);
-                tilt[3].process (right, n);
             }
         }
 
@@ -212,11 +183,9 @@ private:
         levelDb[(size_t) lane].store (gainToDb (std::sqrt (meanSquare[(size_t) lane])), std::memory_order_relaxed);
     }
 
-    double sampleRate = 48000.0;
     std::vector<float> scratch;
     LookaheadLimiter limiter;
-    std::array<Biquad, 4> tilt {}; // low shelf L, R, high shelf L, R
-    float tiltNow = 0.0f, gainCoeff = 0.0f, meterCoeff = 0.0f, inputGain = -1.0f, outMeanSquare = 0.0f;
+    float gainCoeff = 0.0f, meterCoeff = 0.0f, inputGain = -1.0f, outMeanSquare = 0.0f;
     std::array<float, MixLanes::groups> gains {};
     std::array<float, MixLanes::count> meanSquare {};
 };

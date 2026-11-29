@@ -39,11 +39,8 @@ juce::AudioProcessor::BusesProperties ModuleProcessor::busesFor (const EffectMod
     auto buses = BusesProperties()
                      .withInput ("Input", juce::AudioChannelSet::stereo(), true)
                      .withOutput ("Output", juce::AudioChannelSet::stereo(), true);
-    if (m.wantsSidechain())
-        buses = buses.withInput (m.getSidechainChannels() > 2 ? "Groups" : "Sidechain",
-                                 m.getSidechainChannels() > 2 ? juce::AudioChannelSet::discreteChannels (m.getSidechainChannels())
-                                                              : juce::AudioChannelSet::stereo(),
-                                 false);
+    if (const int n = m.getSidechainChannels(); m.wantsSidechain())
+        buses = buses.withInput (n > 2 ? "Groups" : "Sidechain", n > 2 ? juce::AudioChannelSet::discreteChannels (n) : juce::AudioChannelSet::stereo(), false);
     return buses;
 }
 
