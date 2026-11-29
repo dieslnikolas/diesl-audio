@@ -34,3 +34,6 @@ diesl_add_module_plugin(DieslBitcrush NAME "Diesl Bitcrush" MODULE diesl::Bitcru
                         CODE Dbit CATEGORIES Fx Distortion)
 diesl_add_module_plugin(DieslTape NAME "Diesl Tape" MODULE diesl::TapeModule HEADER modules/tape/TapeModule.h
                         CODE Dtap CATEGORIES Fx Distortion)
+# The one instrument: pads, leads and bass, with the shared Chorus, Delay and Reverb after the voices.
+diesl_add_module_plugin(DieslSynth NAME "Diesl Synth" MODULE diesl::SynthModule HEADER modules/synth/SynthModule.h
+                        CODE Dsyn CATEGORIES Instrument Synth INSTRUMENT SOURCES ${DIESL_SYNTH_SOURCES})
