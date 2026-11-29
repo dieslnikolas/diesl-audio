@@ -67,6 +67,9 @@ public:
     // handed over before each process() (nullptr / 0 when there is none).
     virtual bool wantsSidechain() const { return false; }
     virtual void setSidechain (const float* const*, int) {}
+    // How many channels that input has at most (Diesl Mix takes four stereo group buses on 3-10).
+    static constexpr int maxSidechainChannels = 8;
+    virtual int getSidechainChannels() const { return 2; }
 
     // Low latency mode of a host (AmpStack's and VoxStack's bolt): trade a little quality for less delay. Called from
     // the message thread; a module applies it at its next block.

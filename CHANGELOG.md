@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-29
+
+- **Diesl Mix** (new plugin, #25): one plugin on the master that shows the whole mix per group. Route the group buses
+  to its channels 3/4 (Drums), 5/6 (Bass), 7/8 (Guitars) and 9/10 (Vox); the rest of the song stays on 1/2. The
+  picture lays every group's spectrum over the others, shades red where two of them are about as loud and says which
+  pair clashes where ("Guitars and Vox clash around 2.4 kHz"); under it each group's level, peak and share of the mix.
+  In **Sum** mode the plugin mixes the groups itself, so Drums, Bass, Guitars and Vox each get a knob; **Watch** only
+  measures. Then Tilt (brighter / darker around 1 kHz) and the master limiter (Input, Ceiling). Everything happens on
+  the master; it does not talk to the plugins on the tracks.
+
 ## 2026-11-27
 
 - **Warm lead and Warm dry** (VoxStack): a warm vocal without the mud. A little more Low (the chest), the low mid at

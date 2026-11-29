@@ -32,14 +32,18 @@ namespace
     }
 } // namespace
 
-// Main stereo in / out; a module that ducks gets a sidechain input too, off until the host routes it.
+// Main stereo in / out; a module that ducks gets a sidechain input too, off until the host routes it (Diesl Mix: one
+// input with the group buses, up to 8 channels).
 juce::AudioProcessor::BusesProperties ModuleProcessor::busesFor (const EffectModule& m)
 {
     auto buses = BusesProperties()
                      .withInput ("Input", juce::AudioChannelSet::stereo(), true)
                      .withOutput ("Output", juce::AudioChannelSet::stereo(), true);
     if (m.wantsSidechain())
-        buses = buses.withInput ("Sidechain", juce::AudioChannelSet::stereo(), false);
+        buses = buses.withInput (m.getSidechainChannels() > 2 ? "Groups" : "Sidechain",
+                                 m.getSidechainChannels() > 2 ? juce::AudioChannelSet::discreteChannels (m.getSidechainChannels())
+                                                              : juce::AudioChannelSet::stereo(),
+                                 false);
     return buses;
 }
 
@@ -84,7 +88,8 @@ bool ModuleProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     if (layouts.inputBuses.size() > 1)
     {
         const auto side = layouts.getChannelSet (true, 1);
-        sideOk = side.isDisabled() || side == juce::AudioChannelSet::mono() || side == juce::AudioChannelSet::stereo();
+        sideOk = side.isDisabled() || side == juce::AudioChannelSet::mono() || side == juce::AudioChannelSet::stereo()
+                 || (side.size() > 2 && side.size() <= module->getSidechainChannels());
     }
     return inOk && outOk && sideOk && in.size() <= out.size();
 }
@@ -135,11 +140,11 @@ void ModuleProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start,
         for (int c = 0; c < std::min (channels, 2); ++c)
             ptrs[c] = buffer.getWritePointer (c, start);
         // The sidechain bus, when the host feeds it, sits after the main input in the buffer.
-        const float* key[2] {};
+        const float* key[EffectModule::maxSidechainChannels] {};
         int keyChannels = 0;
         if (getBusCount (true) > 1)
             if (auto* side = getBus (true, 1); side != nullptr && side->isEnabled())
-                for (int c = 0; c < std::min (2, side->getNumberOfChannels()); ++c)
+                for (int c = 0; c < std::min ({ module->getSidechainChannels(), EffectModule::maxSidechainChannels, side->getNumberOfChannels() }); ++c)
                     if (const int index = getChannelIndexInProcessBlockBuffer (true, 1, c); index < buffer.getNumChannels())
                         key[keyChannels++] = buffer.getReadPointer (index, start);
         module->setSidechain (keyChannels > 0 ? key : nullptr, keyChannels);

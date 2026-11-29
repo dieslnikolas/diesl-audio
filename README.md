@@ -114,6 +114,13 @@ point then pulses while it acts, a dot shows the gain right now, the wheel sets 
 chorus (presets Juno I, II, I+II), fewer bits and a lower sample rate (12-bit sampler, 8-bit console, robot), and
 lo-fi tape (drive, wow and flutter, hiss, age; Studio reel to Worn cassette).
 
+**Diesl Mix** (#25) goes on the master and shows the whole song per group: Drums on its channels 3/4, Bass 5/6,
+Guitars 7/8, Vox 9/10, the rest on 1/2. It draws each group's spectrum, shades the bands where two groups are about as
+loud, names the worst clash, and lists each group's level, peak and share. **Sum** mode (in Reaper: the master track
+with 10 channels, each group bus's master send moved to its pair) mixes the groups itself, so a knob per group steers
+them; **Watch** only measures groups that already sit in 1/2 (a mix bus with sends to 3-10). After the sum: Tilt
+around 1 kHz and the master limiter (Input, Ceiling), so the end of the mastering chain fits in one plugin.
+
 The **De-esser** is a new module (and the Diesl De-esser plugin): split-band, it turns only the hiss above Frequency
 down while an S is over the threshold, by at most Range; Listen plays what it takes away.
 

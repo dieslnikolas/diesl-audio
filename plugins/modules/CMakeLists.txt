@@ -34,3 +34,6 @@ diesl_add_module_plugin(DieslBitcrush NAME "Diesl Bitcrush" MODULE diesl::Bitcru
                         CODE Dbit CATEGORIES Fx Distortion)
 diesl_add_module_plugin(DieslTape NAME "Diesl Tape" MODULE diesl::TapeModule HEADER modules/tape/TapeModule.h
                         CODE Dtap CATEGORIES Fx Distortion)
+# The whole mix on the master (#25): group buses on 3-10, their levels, spectra and clashes, gains, tilt, limiter.
+diesl_add_module_plugin(DieslMix NAME "Diesl Mix" MODULE diesl::MixModule HEADER modules/mix/MixModule.h
+                        CODE Dmix CATEGORIES Fx Analyzer)
