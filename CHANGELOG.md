@@ -11,6 +11,10 @@
   same as the Diesl plugins'. Presets Init, Synthwave lead, Synthwave bass, Ambient pad, Glass drift, Indie keys and
   Punk-friendly bass. Tested: in tune within a cent, no clicks on note on / off or when a voice is stolen, true
   silence after the release, no allocation while playing.
+- **Fix: a rare NaN or click in Reverb, Doubler, Chorus and Tape.** A delay read that landed exactly on the wrap
+  took the value just past the end of the buffer; once in a while that was garbage, and in the Reverb it stayed in
+  the tail until the next reset (VoxStack's Backing vocals wide went silent this way).
+
 ## 2026-11-27
 
 - **Warm lead and Warm dry** (VoxStack): a warm vocal without the mud. A little more Low (the chest), the low mid at
