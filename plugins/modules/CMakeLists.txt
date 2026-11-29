@@ -34,3 +34,6 @@ diesl_add_module_plugin(DieslBitcrush NAME "Diesl Bitcrush" MODULE diesl::Bitcru
                         CODE Dbit CATEGORIES Fx Distortion)
 diesl_add_module_plugin(DieslTape NAME "Diesl Tape" MODULE diesl::TapeModule HEADER modules/tape/TapeModule.h
                         CODE Dtap CATEGORIES Fx Distortion)
+# The drum bus: also the kit bus of Diesl Drums.
+diesl_add_module_plugin(DieslDrumBus NAME "Diesl Drum Bus" MODULE diesl::DrumBusModule HEADER modules/drumbus/DrumBusModule.h
+                        CODE Ddbs CATEGORIES Fx Dynamics)

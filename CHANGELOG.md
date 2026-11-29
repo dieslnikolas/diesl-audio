@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-29
+
+- **Diesl Drum Bus** (new plugin): the drum bus in one place, for your own recordings, Serum or any drum plugin.
+  A transient shaper (Attack and Sustain, louder or softer; it follows the shape of a hit, not its level, so ghost
+  notes and accents get the same and a steady sound does not move), Low for the kick (with less box and no rumble)
+  and Sub, a parallel smash (the Comp's FET) with Mix, Tape's Warmth with Drive, and a clipper that shaves only the
+  peaks. **Punch** turns more attack, smash, low end and drive up at once. Presets Punk room smash, Indie tight,
+  Lo-fi squash, Synthwave 80s bus and Ambient soft.
+
 ## 2026-11-27
 
 - **Warm lead and Warm dry** (VoxStack): a warm vocal without the mud. A little more Low (the chest), the low mid at

@@ -114,6 +114,12 @@ point then pulses while it acts, a dot shows the gain right now, the wheel sets 
 chorus (presets Juno I, II, I+II), fewer bits and a lower sample rate (12-bit sampler, 8-bit console, robot), and
 lo-fi tape (drive, wow and flutter, hiss, age; Studio reel to Worn cassette).
 
+**Diesl Drum Bus** is the drum bus in one plugin, for any drums: a transient shaper (Attack and Sustain +/-, it
+follows the shape of a hit, not its level), Low (kick weight, less box, no rumble) and Sub, parallel Smash (the
+Comp's FET) with Mix, Tape's Warmth with Drive, and a soft clipper; Punch turns more of it up at once. Presets Punk
+room smash, Indie tight, Lo-fi squash, Synthwave 80s bus, Ambient soft. Diesl Drums uses the same module on its kit
+bus.
+
 The **De-esser** is a new module (and the Diesl De-esser plugin): split-band, it turns only the hiss above Frequency
 down while an S is over the threshold, by at most Range; Listen plays what it takes away.
 

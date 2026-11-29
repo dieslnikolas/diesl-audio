@@ -47,6 +47,7 @@ plugins=(
     "DieslChorus|Diesl Chorus|plugins/modules/DieslChorus_artefacts/Release|"
     "DieslBitcrush|Diesl Bitcrush|plugins/modules/DieslBitcrush_artefacts/Release|"
     "DieslTape|Diesl Tape|plugins/modules/DieslTape_artefacts/Release|"
+    "DieslDrumBus|Diesl Drum Bus|plugins/modules/DieslDrumBus_artefacts/Release|"
 )
 
 # Keep only the plugins named on the command line.
