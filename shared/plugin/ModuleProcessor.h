@@ -9,7 +9,8 @@ namespace diesl
 {
 
 // Wraps one EffectModule into a plugin of its own (Diesl Gate, Diesl Comp, Diesl EQ): the module's
-// parameters and page, plus a small header with the name, on/off and in / out meters.
+// parameters and page, plus a small header with the name, on/off and in / out meters. An instrument module
+// (Diesl Synth) gets MIDI in and no audio input instead.
 class ModuleProcessor : public juce::AudioProcessor
 {
 public:
@@ -25,7 +26,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return module->getInfo().pluginName; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return module->isInstrument(); }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return module->getTailSeconds(); }
 
@@ -53,7 +54,7 @@ public:
 private:
     std::unique_ptr<BlockPresets> programs; // made on first use (it reads and writes the preset folders)
     static BusesProperties busesFor (const EffectModule&);
-    void processChunk (juce::AudioBuffer<float>& buffer, int start, int n);
+    void processChunk (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, int start, int n);
 
     std::unique_ptr<EffectModule> module;
     juce::AudioProcessorValueTreeState state;

@@ -1,0 +1,488 @@
+#include "Tone3000.h"
+
+#ifndef AMPSTACK_T3K_CLIENT_ID
+ #define AMPSTACK_T3K_CLIENT_ID ""
+#endif
+
+namespace ampstack::t3k
+{
+
+namespace
+{
+    constexpr int timeoutMs = 20000;
+
+    juce::String str (const juce::var& v) { return v.isVoid() || v.isUndefined() ? juce::String() : v.toString(); }
+
+    juce::StringArray strings (const juce::var& list, const char* field = nullptr)
+    {
+        juce::StringArray out;
+        if (auto* a = list.getArray())
+            for (const auto& item : *a)
+                if (const auto s = str (field != nullptr ? item[field] : item); s.isNotEmpty())
+                    out.add (s);
+        return out;
+    }
+
+    const juce::Array<juce::var>* dataArray (const juce::var& json)
+    {
+        if (auto* a = json["data"].getArray())
+            return a;
+        return json.getArray();
+    }
+} // namespace
+
+Tone parseTone (const juce::var& json)
+{
+    Tone t;
+    t.id = (int) json["id"];
+    t.title = str (json["title"]).trim();
+    t.description = str (json["description"]).trim();
+    const auto user = json["user"];
+    t.creator = str (user["display_name"]).isNotEmpty() ? str (user["display_name"]) : str (user["username"]);
+    t.gear = str (json["gear"]);
+    t.format = str (json["format"]);
+    t.licence = str (json["license"]);
+    t.url = str (json["url"]);
+    if (t.url.isEmpty() && t.id > 0)
+        t.url = juce::String (site) + "/tones/" + juce::String (t.id);
+    t.images = strings (json["images"]);
+    t.makes = strings (json["makes"], "name");
+    t.tags = strings (json["tags"], "name");
+    t.sizes = strings (json["sizes"]);
+    t.models = (int) json["models_count"];
+    t.downloads = (int) json["downloads_count"];
+    t.favourites = (int) json["favorites_count"];
+    t.favourite = (bool) json["is_favorite"];
+    return t;
+}
+
+Page parsePage (const juce::var& json)
+{
+    Page p;
+    if (auto* a = dataArray (json))
+        for (const auto& item : *a)
+            if (auto t = parseTone (item); t.id > 0)
+                p.tones.add (t);
+    p.page = json.hasProperty ("page") ? (int) json["page"] : 1;
+    p.totalPages = json.hasProperty ("total_pages") ? (int) json["total_pages"] : 1;
+    p.total = json.hasProperty ("total") ? (int) json["total"] : p.tones.size();
+    return p;
+}
+
+juce::Array<Model> parseModels (const juce::var& json)
+{
+    juce::Array<Model> out;
+    if (auto* a = dataArray (json))
+        for (const auto& item : *a)
+        {
+            Model m;
+            m.id = (int) item["id"];
+            m.name = str (item["name"]).trim();
+            m.url = str (item["model_url"]);
+            m.size = str (item["size"]);
+            if (m.url.isNotEmpty())
+                out.add (m);
+        }
+    return out;
+}
+
+DeviceCode parseDeviceCode (const juce::var& json)
+{
+    DeviceCode c;
+    c.deviceCode = str (json["device_code"]);
+    c.userCode = str (json["user_code"]);
+    c.verificationUri = str (json["verification_uri"]);
+    c.verificationUriComplete = str (json["verification_uri_complete"]);
+    c.interval = json.hasProperty ("interval") ? juce::jmax (1, (int) json["interval"]) : c.interval;
+    c.expiresIn = json.hasProperty ("expires_in") ? (int) json["expires_in"] : c.expiresIn;
+    return c;
+}
+
+int toneIdFromUrl (const juce::String& url)
+{
+    const auto path = url.upToFirstOccurrenceOf ("?", false, false).upToFirstOccurrenceOf ("#", false, false).trimCharactersAtEnd ("/");
+    if (! path.contains ("tone3000.com/tones/"))
+        return 0;
+    const auto tail = path.fromLastOccurrenceOf ("-", false, false).fromLastOccurrenceOf ("/", false, false);
+    return tail.containsOnly ("0123456789") && tail.isNotEmpty() ? tail.getIntValue() : 0;
+}
+
+bool isPlayable (const Tone& tone)
+{
+    return tone.format == "nam" || tone.format == "ir";
+}
+
+Library::Kind kindFor (const Tone& tone)
+{
+    if (tone.gear == "cab" || tone.gear == "space" || tone.format == "ir")
+        return Library::Kind::cab;
+    return tone.gear == "pedal" ? Library::Kind::pedal : Library::Kind::amp;
+}
+
+juce::File folderFor (const Tone& tone)
+{
+    // The id keeps two tones of one title apart (each folder has one manifest).
+    const auto name = safeName (tone.title.isNotEmpty() ? tone.title : "Tone") + " (" + juce::String (tone.id) + ")";
+    if (tone.gear == "space")
+        return Library::dataDirectory().getChildFile ("Spaces").getChildFile (name);
+    return Library::standardFolder (kindFor (tone)).getChildFile (name);
+}
+
+bool isTone3000Url (const juce::String& url)
+{
+    const juce::URL u (url);
+    const auto host = u.getDomain().toLowerCase();
+    return u.getScheme() == "https" && ! host.containsChar ('@') && (host == "tone3000.com" || host.endsWith (".tone3000.com"));
+}
+
+juce::String safeName (const juce::String& name)
+{
+    auto s = juce::File::createLegalFileName (name.replaceCharacters ("/\\", "--")).trim();
+    s = s.substring (0, 80).trimCharactersAtEnd (". ").trim();
+    return s.isEmpty() ? juce::String ("Untitled") : s;
+}
+
+juce::File fileFor (const juce::File& folder, const Tone& tone, const Model& model, const juce::StringArray& taken)
+{
+    auto ext = juce::URL (model.url).getFileName().fromLastOccurrenceOf (".", true, false).toLowerCase();
+    if (! juce::StringArray { ".nam", ".wav", ".aif", ".aiff", ".flac" }.contains (ext))
+        ext = tone.format == "ir" ? ".wav" : ".nam";
+    const auto base = safeName (model.name.isNotEmpty() ? model.name : "Model " + juce::String (model.id));
+    auto file = folder.getChildFile (base + ext);
+    for (int n = 2; taken.contains (file.getFileName(), true); ++n)
+        file = folder.getChildFile (base + " (" + juce::String (n) + ")" + ext);
+    return file;
+}
+
+void writeManifest (const juce::File& folder, const Tone& tone, const juce::Array<juce::File>& files)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("id", tone.id);
+    o->setProperty ("title", tone.title);
+    o->setProperty ("creator", tone.creator);
+    o->setProperty ("license", tone.licence);
+    o->setProperty ("gear", tone.gear);
+    o->setProperty ("format", tone.format);
+    o->setProperty ("url", tone.url);
+    o->setProperty ("downloaded", juce::Time::getCurrentTime().toISO8601 (true));
+    juce::Array<juce::var> names;
+    for (const auto& f : files)
+        names.add (f.getFileName());
+    o->setProperty ("files", names);
+    o->setProperty ("note", "Downloaded from TONE3000 for your own use. The licence above applies: do not pass these files on.");
+    folder.getChildFile (manifestName).replaceWithText (juce::JSON::toString (juce::var (o)));
+}
+
+Tone readManifest (const juce::File& folder)
+{
+    const auto json = juce::JSON::parse (folder.getChildFile (manifestName)); // void when there is none
+    Tone t;
+    t.id = (int) json["id"];
+    t.title = str (json["title"]);
+    t.creator = str (json["creator"]);
+    t.licence = str (json["license"]);
+    t.gear = str (json["gear"]);
+    t.format = str (json["format"]);
+    t.url = str (json["url"]);
+    return t;
+}
+
+// --- Client ---------------------------------------------------------------------------------------
+
+Client::Client (Library& lib) : library (lib) {}
+
+juce::String Client::getClientId() const
+{
+    const auto own = library.getText ("t3k_client_id").trim();
+    return own.isNotEmpty() ? own : juce::String (AMPSTACK_T3K_CLIENT_ID);
+}
+
+void Client::setClientId (const juce::String& id)
+{
+    if (id.trim() != getClientId())
+        signOut(); // a session belongs to the key it was made with
+    library.setText ("t3k_client_id", id.trim());
+}
+
+bool Client::isSignedIn() const
+{
+    return library.getText ("t3k_refresh").isNotEmpty() || library.getText ("t3k_access").isNotEmpty();
+}
+
+juce::String Client::getUserName() const { return library.getText ("t3k_user"); }
+
+void Client::signOut()
+{
+    const juce::ScopedLock sl (sessionLock);
+    for (auto k : { "t3k_access", "t3k_refresh", "t3k_expires", "t3k_user" })
+        library.setText (k, {});
+}
+
+Client::Poll Client::pollResult (const juce::String& error)
+{
+    if (error == "authorization_pending") return Poll::pending;
+    if (error == "slow_down") return Poll::slowDown;
+    if (error == "access_denied") return Poll::denied;
+    if (error == "expired_token") return Poll::expired;
+    return error.isEmpty() ? Poll::done : Poll::failed;
+}
+
+juce::String Client::errorText (const juce::var& json, int status)
+{
+    for (auto field : { "error_description", "message", "error" })
+        if (const auto s = str (json[field]); s.isNotEmpty())
+            return s;
+    if (status == 0)
+        return "no connection to tone3000.com";
+    if (status == 429)
+        return "TONE3000 asks to slow down (too many requests), try again in a minute";
+    if (status == 401 || status == 403)
+        return "not allowed (" + juce::String (status) + "): sign in again";
+    return "TONE3000 answered " + juce::String (status);
+}
+
+juce::var Client::postForm (const juce::String& path, const juce::StringPairArray& form, int& status)
+{
+    juce::URL url (juce::String (apiBase) + path);
+    for (const auto& k : form.getAllKeys())
+        url = url.withParameter (k, form[k]);
+    status = 0;
+    auto stream = url.createInputStream (juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inPostData)
+                                             .withExtraHeaders ("Accept: application/json")
+                                             .withConnectionTimeoutMs (timeoutMs)
+                                             .withStatusCode (&status));
+    return stream != nullptr ? juce::JSON::parse (stream->readEntireStreamAsString()) : juce::var();
+}
+
+void Client::storeSession (const juce::var& json)
+{
+    library.setText ("t3k_access", str (json["access_token"]));
+    if (const auto refresh = str (json["refresh_token"]); refresh.isNotEmpty())
+        library.setText ("t3k_refresh", refresh);
+    const auto expiresIn = json.hasProperty ("expires_in") ? (int) json["expires_in"] : 3600;
+    library.setText ("t3k_expires", juce::String (juce::Time::currentTimeMillis() + (juce::int64) expiresIn * 1000));
+}
+
+bool Client::refreshSession()
+{
+    const juce::ScopedLock sl (sessionLock);
+    const auto refresh = library.getText ("t3k_refresh");
+    if (refresh.isEmpty())
+        return false;
+    juce::StringPairArray form;
+    form.set ("grant_type", "refresh_token");
+    form.set ("refresh_token", refresh);
+    form.set ("client_id", getClientId());
+    int status = 0;
+    const auto json = postForm ("/oauth/token", form, status);
+    if (status == 200 && str (json["access_token"]).isNotEmpty())
+    {
+        storeSession (json);
+        return true;
+    }
+    if (status == 400 || status == 401)
+        signOut(); // invalid_grant: the sign-in is gone, start again
+    return false;
+}
+
+juce::Result Client::startSignIn (DeviceCode& code)
+{
+    if (getClientId().isEmpty())
+        return juce::Result::fail ("no TONE3000 key yet");
+    juce::StringPairArray form;
+    form.set ("client_id", getClientId());
+    form.set ("scope", "read");
+    int status = 0;
+    const auto json = postForm ("/oauth/device_authorization", form, status);
+    code = parseDeviceCode (json);
+    if (status != 200 || code.deviceCode.isEmpty())
+        return juce::Result::fail (errorText (json, status));
+    return juce::Result::ok();
+}
+
+Client::Poll Client::pollSignIn (const DeviceCode& code, juce::String& error)
+{
+    juce::StringPairArray form;
+    form.set ("grant_type", "urn:ietf:params:oauth:grant-type:device_code");
+    form.set ("device_code", code.deviceCode);
+    form.set ("client_id", getClientId());
+    int status = 0;
+    const auto json = postForm ("/oauth/token", form, status);
+    if (status == 200 && str (json["access_token"]).isNotEmpty())
+    {
+        storeSession (json);
+        int s = 0;
+        const auto user = call ("GET", "/user", {}, s);
+        library.setText ("t3k_user", str (user["display_name"]).isNotEmpty() ? str (user["display_name"]) : str (user["username"]));
+        return Poll::done;
+    }
+    const auto result = pollResult (str (json["error"]));
+    if (result == Poll::done || result == Poll::failed)
+    {
+        error = errorText (json, status);
+        return Poll::failed;
+    }
+    return result;
+}
+
+juce::var Client::call (const juce::String& method, const juce::String& path, const juce::StringPairArray& params,
+                        int& status, bool retried)
+{
+    status = 0;
+    if (! isSignedIn())
+    {
+        status = 401;
+        return {};
+    }
+    const auto expires = library.getText ("t3k_expires").getLargeIntValue();
+    if (expires > 0 && juce::Time::currentTimeMillis() > expires - 30000 && ! retried)
+        refreshSession();
+
+    juce::URL url (juce::String (apiBase) + path);
+    for (const auto& k : params.getAllKeys())
+        url = url.withParameter (k, params[k]);
+    auto stream = url.createInputStream (juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
+                                             .withExtraHeaders ("Authorization: Bearer " + library.getText ("t3k_access")
+                                                                + "\r\nAccept: application/json")
+                                             .withHttpRequestCmd (method)
+                                             .withConnectionTimeoutMs (timeoutMs)
+                                             .withStatusCode (&status));
+    if (stream == nullptr)
+        return {};
+    const auto json = juce::JSON::parse (stream->readEntireStreamAsString());
+    if (status == 401 && ! retried && refreshSession())
+        return call (method, path, params, status, true);
+    return json;
+}
+
+juce::Result Client::list (Source source, const juce::String& query, const juce::String& gear, int page, Page& out)
+{
+    juce::StringPairArray params;
+    juce::String path;
+    switch (source)
+    {
+        case Source::favourites: path = "/tones/favorited"; break;
+        case Source::downloaded: path = "/tones/downloaded"; break;
+        case Source::trending: path = "/tones/trending"; break;
+        case Source::search: path = "/tones/search"; break;
+    }
+    if (source == Source::search)
+    {
+        params.set ("query", query);
+        params.set ("page", juce::String (page));
+        params.set ("page_size", "25");
+        if (gear.isNotEmpty())
+            params.set ("gears", gear);
+    }
+    else if (source == Source::trending)
+    {
+        if (gear.isNotEmpty())
+            params.set ("gear", gear);
+    }
+    else
+    {
+        params.set ("page", juce::String (page));
+        params.set ("page_size", "50");
+        if (gear.isNotEmpty())
+            params.set ("gear", gear);
+        if (query.isNotEmpty())
+            params.set ("query", query);
+    }
+    int status = 0;
+    const auto json = call ("GET", path, params, status);
+    if (status != 200)
+        return juce::Result::fail (errorText (json, status));
+    out = parsePage (json);
+    return juce::Result::ok();
+}
+
+juce::Result Client::tone (int id, Tone& out)
+{
+    int status = 0;
+    const auto json = call ("GET", "/tones/" + juce::String (id), {}, status);
+    if (status != 200)
+        return juce::Result::fail (errorText (json, status));
+    out = parseTone (json);
+    return juce::Result::ok();
+}
+
+juce::Result Client::models (int toneId, juce::Array<Model>& out)
+{
+    juce::StringPairArray params;
+    params.set ("tone_id", juce::String (toneId));
+    params.set ("page_size", "300");
+    int status = 0;
+    const auto json = call ("GET", "/models", params, status);
+    if (status != 200)
+        return juce::Result::fail (errorText (json, status));
+    out = parseModels (json);
+    return juce::Result::ok();
+}
+
+juce::Result Client::setFavourite (int toneId, bool favourite)
+{
+    int status = 0;
+    const auto json = call (favourite ? "PUT" : "DELETE", "/tones/" + juce::String (toneId) + "/favorite", {}, status);
+    return status == 200 || status == 204 ? juce::Result::ok() : juce::Result::fail (errorText (json, status));
+}
+
+juce::Result Client::download (const Tone& tone, const juce::Array<Model>& models, const juce::File& folder,
+                               std::function<bool (int, int)> progress, juce::Array<juce::File>& written)
+{
+    if (! isPlayable (tone))
+        return juce::Result::fail ("AmpStack plays NAM captures and IRs, this tone is " + tone.format);
+    if (! folder.createDirectory())
+        return juce::Result::fail ("cannot create " + folder.getFullPathName());
+
+    const auto result = [&]
+    {
+        juce::StringArray taken;
+        for (int i = 0; i < models.size(); ++i)
+        {
+            if (progress && ! progress (i, models.size()))
+                return juce::Result::fail ("stopped");
+            const auto& m = models.getReference (i);
+            const auto target = fileFor (folder, tone, m, taken);
+            taken.add (target.getFileName());
+            // The sign-in goes only to tone3000.com; with it, on expiry refresh once and try again.
+            const auto token = isTone3000Url (m.url);
+            for (int attempt = 0; attempt < 2; ++attempt)
+            {
+                int status = 0;
+                auto stream = juce::URL (m.url).createInputStream (
+                    juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
+                        .withExtraHeaders (token ? "Authorization: Bearer " + library.getText ("t3k_access") : juce::String())
+                        .withConnectionTimeoutMs (timeoutMs)
+                        .withStatusCode (&status));
+                if (status == 401 && token && attempt == 0 && refreshSession())
+                    continue;
+                if (stream == nullptr || status != 200)
+                    return juce::Result::fail (m.name + ": " + errorText ({}, status));
+                juce::TemporaryFile temp (target);
+                {
+                    juce::FileOutputStream out (temp.getFile());
+                    if (! out.openedOk() || out.writeFromInputStream (*stream, -1) <= 0)
+                        return juce::Result::fail ("cannot write " + target.getFileName());
+                }
+                if (! temp.overwriteTargetFileWithTemporary())
+                    return juce::Result::fail ("cannot write " + target.getFileName());
+                written.add (target);
+                break;
+            }
+        }
+        if (progress)
+            progress (models.size(), models.size());
+        return juce::Result::ok();
+    }();
+
+    // Stopped, failed or done: the manifest lists every file in the folder (earlier downloads of this tone too).
+    juce::Array<juce::File> all;
+    for (const auto& entry : juce::RangedDirectoryIterator (folder, false, "*", juce::File::findFiles))
+        if (entry.getFile().getFileName() != manifestName)
+            all.add (entry.getFile());
+    if (! all.isEmpty())
+        writeManifest (folder, tone, all);
+    return result;
+}
+
+} // namespace ampstack::t3k
