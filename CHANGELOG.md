@@ -2,9 +2,26 @@
 
 ## 2026-11-29
 
+- **Diesl Synth**: our own small synth, for pads, leads and synthwave bass (Serum stays the main one). Two
+  oscillators - saw, square (Shape is the pulse width), triangle, sine or a **wavetable** (Analog: sine to square,
+  Vowel: oo-ah-ee, Sweep: a resonant peak moving up, Organ: drawbars; Shape moves through it) - plus a sub an octave
+  down and noise. One filter (low-, high- or band-pass) with resonance, drive, key tracking and its own envelope; a
+  loudness envelope with velocity; two LFOs on pitch, cutoff, shape, volume or pan, free or synced to the tempo;
+  unison up to 4 with detune and width; 8 voices, or Mono / Legato with glide. The Chorus, Delay and Reverb are the
+  same as the Diesl plugins'. Presets Init, Synthwave lead, Synthwave bass, Ambient pad, Glass drift, Indie keys and
+  Punk-friendly bass. Tested: in tune within a cent, no clicks on note on / off or when a voice is stolen, true
+  silence after the release, no allocation while playing.
+- **Fix: a rare NaN or click in Reverb, Doubler, Chorus and Tape.** A delay read that landed exactly on the wrap
+  took the value just past the end of the buffer; once in a while that was garbage, and in the Reverb it stayed in
+  the tail until the next reset (VoxStack's Backing vocals wide went silent this way).
 - **Drum machine / keys: no build** - a look at what exists on Linux and in Reaper (EZdrummer 3, Geonkick, RS5k,
   Sitala, DrumGizmo, setBfree, sfizz, Pianoteq, ...) says the tools already cover it; the list and the reasons are in
   `docs/research/drum-machine-keys.md`.
+
+## 2026-11-28
+
+- **TONE3000 groundwork** (#9): AmpStack can talk to the TONE3000 API (sign-in, browse, download into the library);
+  the window that uses it comes next. Building on Linux now needs the libcurl headers.
 
 ## 2026-11-27
 

@@ -68,6 +68,11 @@ public:
     virtual bool wantsSidechain() const { return false; }
     virtual void setSidechain (const float* const*, int) {}
 
+    // An instrument (Diesl Synth): MIDI in, no audio in; process() gets cleared channels to play into. MIDI events
+    // arrive through handleMidi() between process() calls, at their sample position.
+    virtual bool isInstrument() const { return false; }
+    virtual void handleMidi (const juce::MidiMessage&) {}
+
     // Low latency mode of a host (AmpStack's and VoxStack's bolt): trade a little quality for less delay. Called from
     // the message thread; a module applies it at its next block.
     virtual void setLowLatency (bool) {}

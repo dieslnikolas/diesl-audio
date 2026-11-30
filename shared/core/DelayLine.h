@@ -28,6 +28,8 @@ public:
         const auto size = (float) buffer.size();
         if (pos < 0.0f)
             pos += size;
+        if (pos >= size) // a hair below zero plus size can round up to size: that is sample 0
+            pos -= size;
         const int i0 = (int) pos;
         const float frac = pos - (float) i0;
         const int i1 = i0 + 1 == (int) buffer.size() ? 0 : i0 + 1;

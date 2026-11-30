@@ -11,6 +11,9 @@ VoxStack, the Diesl effects); an instrument would be a large new area (sample st
 formats, a pattern sequencer) that the tools below already do better. Revisit only if a concrete gap shows up in real
 use that none of them fills.
 
+Since then (2026-11-29) `main` got Diesl Synth, a small synth for pads, leads and bass (Serum stays the main one).
+It is a synth, not a drum machine or a sampled keys instrument, so the lists below still hold.
+
 ## Already on this machine
 
 | What | Kind | Notes |

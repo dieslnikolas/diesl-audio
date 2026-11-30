@@ -1,0 +1,544 @@
+#include "TestFramework.h"
+#include "shared/core/PitchDetector.h"
+#include "shared/modules/synth/SynthModule.h"
+#include "shared/tests/ModuleTestHelpers.h"
+
+#include <atomic>
+#include <cstdlib>
+#include <new>
+
+using namespace diesl;
+using namespace diesl::synth;
+using namespace test;
+
+// Counts heap allocations on the thread that asks for it, for the real-time test below.
+namespace
+{
+thread_local bool countAllocations = false;
+std::atomic<int> allocations { 0 };
+} // namespace
+
+void* operator new (std::size_t size)
+{
+    if (countAllocations)
+        allocations.fetch_add (1, std::memory_order_relaxed);
+    if (void* p = std::malloc (size > 0 ? size : 1))
+        return p;
+    throw std::bad_alloc();
+}
+void* operator new[] (std::size_t size) { return operator new (size); }
+void operator delete (void* p) noexcept { std::free (p); }
+void operator delete[] (void* p) noexcept { std::free (p); }
+void operator delete (void* p, std::size_t) noexcept { std::free (p); }
+void operator delete[] (void* p, std::size_t) noexcept { std::free (p); }
+
+namespace
+{
+constexpr double sr = 48000.0;
+
+// A clean sine on oscillator 1 only, filter wide open: what the tuning and click tests listen to.
+Settings pureSine()
+{
+    Settings s;
+    s.osc[0].wave = Wave::sine;
+    s.osc[0].level = 1.0f;
+    s.osc[1].level = 0.0f;
+    s.cutoff = 20000.0f;
+    s.resonance = 0.0f;
+    s.keyTrack = 0.0f;
+    s.velocity = 0.0f;
+    return s;
+}
+
+struct Render
+{
+    std::vector<float> left, right;
+};
+
+// Renders n samples in host-sized blocks; events are (sample, message).
+Render render (Engine& e, const Settings& s, int n, std::vector<std::pair<int, juce::MidiMessage>> events = {}, int block = 256)
+{
+    Render r { std::vector<float> ((size_t) n, 0.0f), std::vector<float> ((size_t) n, 0.0f) };
+    size_t next = 0;
+    e.setMode (s.mode);
+    for (int start = 0; start < n;)
+    {
+        while (next < events.size() && events[next].first <= start)
+            e.handleMidi (events[next++].second);
+        int end = std::min (n, start + block);
+        if (next < events.size())
+            end = std::min (end, events[next].first);
+        e.render (r.left.data() + start, r.right.data() + start, end - start, s, 120.0);
+        start = end;
+    }
+    return r;
+}
+
+// Frequency from the upward zero crossings (interpolated) between from and to: far finer than a cent.
+double measureHz (const std::vector<float>& x, int from, int to)
+{
+    double first = -1.0, last = -1.0;
+    int count = 0;
+    for (int i = from + 1; i < to; ++i)
+        if (x[(size_t) i - 1] < 0.0f && x[(size_t) i] >= 0.0f)
+        {
+            const double t = (i - 1) + x[(size_t) i - 1] / (double) (x[(size_t) i - 1] - x[(size_t) i]);
+            if (first < 0.0)
+                first = t;
+            last = t;
+            ++count;
+        }
+    return count > 1 ? (count - 1) * sr / (last - first) : 0.0;
+}
+
+double cents (double hz, double expected) { return 1200.0 * std::log2 (hz / expected); }
+
+float maxStep (const std::vector<float>& x, int from, int to)
+{
+    float m = 0.0f;
+    for (int i = std::max (1, from); i < to; ++i)
+        m = std::max (m, std::abs (x[(size_t) i] - x[(size_t) i - 1]));
+    return m;
+}
+
+float peak (const std::vector<float>& x, int from, int to)
+{
+    float m = 0.0f;
+    for (int i = from; i < to; ++i)
+        m = std::max (m, std::abs (x[(size_t) i]));
+    return m;
+}
+
+juce::MidiMessage on (int note, float velocity = 0.8f) { return juce::MidiMessage::noteOn (1, note, velocity); }
+juce::MidiMessage off (int note) { return juce::MidiMessage::noteOff (1, note); }
+
+juce::File presetRoot()
+{
+    auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("diesl-synth-presets-test");
+    root.deleteRecursively();
+    return root;
+}
+
+// Plays a block of MIDI through the plugin: n samples, events at their sample positions.
+void play (ModuleProcessor& p, std::vector<float>& left, std::vector<float>& right, std::vector<std::pair<int, juce::MidiMessage>> events, int block = 512)
+{
+    for (int start = 0; start < (int) left.size(); start += block)
+    {
+        const int n = std::min (block, (int) left.size() - start);
+        juce::MidiBuffer midi;
+        for (auto& [at, m] : events)
+            if (at >= start && at < start + n)
+                midi.addEvent (m, at - start);
+        float* chans[] { left.data() + start, right.data() + start };
+        juce::AudioBuffer<float> buffer (chans, 2, n);
+        p.processBlock (buffer, midi);
+    }
+}
+} // namespace
+
+TEST ("synth: notes are in tune within a cent, octave, fine tune and pitch bend too")
+{
+    for (int note : { 33, 45, 57, 69, 81, 93 })
+    {
+        Engine e;
+        e.prepare (sr);
+        const auto r = render (e, pureSine(), (int) sr, { { 0, on (note) } });
+        const double expected = 440.0 * std::pow (2.0, (note - 69) / 12.0);
+        INFO ("note " << note << ": " << measureHz (r.left, 4800, (int) sr) << " Hz, expected " << expected);
+        CHECK_NEAR (cents (measureHz (r.left, 4800, (int) sr), expected), 0.0, 1.0);
+        CHECK_NEAR (cents (measureHz (r.right, 4800, (int) sr), expected), 0.0, 1.0);
+    }
+
+    // Octave, semitones and fine on oscillator 2 alone.
+    {
+        auto s = pureSine();
+        s.osc[0].level = 0.0f;
+        s.osc[1] = { Wave::sine, 0, 0.0f, 1.0f, 7.0f, -25.0f, 1.0f };
+        Engine e;
+        e.prepare (sr);
+        const auto r = render (e, s, (int) sr, { { 0, on (57) } });
+        CHECK_NEAR (cents (measureHz (r.left, 4800, (int) sr), 220.0), 1900.0 - 25.0, 1.0);
+    }
+
+    // Pitch bend up all the way: two semitones.
+    {
+        Engine e;
+        e.prepare (sr);
+        const auto r = render (e, pureSine(), (int) sr, { { 0, on (69) }, { 0, juce::MidiMessage::pitchWheel (1, 16383) } });
+        CHECK_NEAR (cents (measureHz (r.left, 9600, (int) sr), 440.0), 200.0, 1.5);
+    }
+
+    // The band-limited saw and a wavetable keep their fundamental where it belongs (the tuner's detector).
+    for (auto wave : { Wave::saw, Wave::square, Wave::table })
+    {
+        auto s = pureSine();
+        s.osc[0].wave = wave;
+        s.cutoff = 3000.0f;
+        Engine e;
+        e.prepare (sr);
+        const auto r = render (e, s, 16384, { { 0, on (57) } });
+        PitchDetector detector;
+        const double hz = detector.detect (r.left.data() + 8192, 8192, sr);
+        INFO ("wave " << (int) wave << ": " << hz << " Hz");
+        CHECK_NEAR (cents (hz, 220.0), 0.0, 3.0);
+    }
+}
+
+TEST ("synth: unison detune spreads evenly around the note")
+{
+    for (int count = 1; count <= Engine::maxUnison; ++count)
+    {
+        float sum = 0.0f;
+        for (int u = 0; u < count; ++u)
+        {
+            sum += Engine::unisonSpread (u, count);
+            CHECK_NEAR (Engine::unisonSpread (u, count), -Engine::unisonSpread (count - 1 - u, count), 1.0e-6);
+        }
+        CHECK_NEAR (sum, 0.0, 1.0e-6);
+    }
+
+    // Two copies 20 cents either side of A440: two equal peaks, nothing left at the note itself.
+    auto s = pureSine();
+    s.unison = 2;
+    s.detune = 20.0f;
+    s.width = 0.0f;
+    Engine e;
+    e.prepare (sr);
+    const auto r = render (e, s, (int) sr * 2, { { 0, on (69) } });
+    const double lo = 440.0 * std::pow (2.0, -20.0 / 1200.0), hi = 440.0 * std::pow (2.0, 20.0 / 1200.0);
+    const float a = tone (r.left, lo, sr, (int) sr), b = tone (r.left, hi, sr, (int) sr), mid = tone (r.left, 440.0, sr, (int) sr);
+    INFO ("unison peaks " << db (a) << " / " << db (b) << " dB, at the note " << db (mid) << " dB");
+    CHECK_NEAR (db (a), db (b), 0.5);
+    CHECK_GT (db (a), db (mid) + 6.0f);
+
+    // Width puts the copies apart: the low one leans left, the high one right.
+    s.width = 1.0f;
+    Engine w;
+    w.prepare (sr);
+    const auto wide = render (w, s, (int) sr * 2, { { 0, on (69) } });
+    CHECK_GT (tone (wide.left, lo, sr, (int) sr), 1.5f * tone (wide.left, hi, sr, (int) sr));
+    CHECK_GT (tone (wide.right, hi, sr, (int) sr), 1.5f * tone (wide.right, lo, sr, (int) sr));
+}
+
+TEST ("synth: no clicks on note on, note off, retrigger and voice stealing")
+{
+    const double slope = 2.0 * std::numbers::pi / sr; // a sine's largest step per sample, per Hz and unit of amplitude
+
+    // One note: in and out with short envelopes. Every step stays within what the sine and the envelope allow.
+    {
+        auto s = pureSine();
+        s.amp = { 5.0f, 300.0f, 1.0f, 20.0f };
+        Engine e;
+        e.prepare (sr);
+        const auto r = render (e, s, 24000, { { 1000, on (57) }, { 12000, off (57) } });
+        const float p = peak (r.left, 0, 24000);
+        CHECK_GT (p, 0.1f);
+        const float allowed = p * (float) (slope * 220.0 + 1.0 / 240.0 + 6.9 / 960.0) * 1.2f;
+        INFO ("note on / off: largest step " << maxStep (r.left, 0, 24000) / p << " of the peak, allowed " << allowed / p);
+        CHECK_LT (maxStep (r.left, 0, 24000), allowed);
+        CHECK (e.activeVoices() == 0);
+    }
+
+    // Eight held notes, then a ninth steals the oldest: it carries on from its level at the new pitch.
+    {
+        auto s = pureSine();
+        s.amp = { 5.0f, 300.0f, 1.0f, 20.0f };
+        const int notes[] { 45, 47, 48, 50, 52, 53, 55, 57 };
+        std::vector<std::pair<int, juce::MidiMessage>> events;
+        for (int i = 0; i < 8; ++i)
+            events.push_back ({ 100 + 50 * i, on (notes[i]) });
+        events.push_back ({ 20000, on (56) });
+        events.push_back ({ 26000, on (54) }); // and once more
+        Engine e;
+        e.prepare (sr);
+        const auto r = render (e, s, 32000, events);
+        // A single voice's peak, from the note test's settings.
+        Engine one;
+        one.prepare (sr);
+        const float voicePeak = peak (render (one, s, 4800, { { 0, on (57) } }).left, 2400, 4800);
+        const float allowed = 8.0f * voicePeak * (float) (slope * 220.0 + 1.0 / 240.0) * 1.2f;
+        INFO ("steal: largest step " << maxStep (r.left, 19000, 32000) << ", allowed " << allowed << " (one voice peaks at " << voicePeak << ")");
+        CHECK_LT (maxStep (r.left, 19000, 32000), allowed);
+        CHECK (e.activeVoices() == Engine::maxVoices);
+    }
+
+    // Mono: a new key retriggers from where the envelope is, without a jump.
+    {
+        auto s = pureSine();
+        s.mode = VoiceMode::mono;
+        s.amp = { 5.0f, 300.0f, 0.5f, 20.0f };
+        Engine e;
+        e.prepare (sr);
+        const auto r = render (e, s, 24000, { { 100, on (57) }, { 9000, on (52) }, { 9500, off (57) }, { 16000, off (52) } });
+        const float p = peak (r.left, 0, 24000);
+        CHECK_LT (maxStep (r.left, 0, 24000), p * (float) (slope * 220.0 + 1.0 / 240.0 + 6.9 / 960.0) * 1.2f);
+    }
+}
+
+TEST ("synth: legato slides and goes back to the held key; sustain pedal holds notes")
+{
+    auto s = pureSine();
+    s.mode = VoiceMode::legato;
+    s.glide = 50.0f;
+    Engine e;
+    e.prepare (sr);
+    const auto r = render (e, s, 48000 * 2, { { 0, on (57) }, { 24000, on (64) }, { 72000, off (64) } });
+    CHECK_NEAR (cents (measureHz (r.left, 12000, 24000), 220.0), 0.0, 1.0);
+    CHECK_NEAR (cents (measureHz (r.left, 48000, 72000), 220.0 * std::pow (2.0, 7.0 / 12.0)), 0.0, 1.0);
+    CHECK_NEAR (cents (measureHz (r.left, 84000, 96000), 220.0), 0.0, 1.0);
+    CHECK (e.activeVoices() == 1);
+
+    Engine p;
+    p.prepare (sr);
+    auto sustain = pureSine();
+    sustain.amp.release = 20.0f;
+    const auto held = render (p, sustain, 48000, { { 0, juce::MidiMessage::controllerEvent (1, 64, 127) }, { 100, on (60) }, { 2000, off (60) } });
+    CHECK_GT (rms (held.left.data() + 40000, 8000), 0.1f);
+    render (p, sustain, 4800, { { 0, juce::MidiMessage::controllerEvent (1, 64, 0) } });
+    render (p, sustain, 4800);
+    CHECK (p.activeVoices() == 0);
+}
+
+TEST ("synth: voices fall to true silence, no denormals, even with resonance and drive")
+{
+    // Deliberately without ScopedNoDenormals: the voices must get there on their own.
+    Settings s;
+    s.unison = 4;
+    s.resonance = 0.95f;
+    s.drive = 0.5f;
+    s.sub = 0.5f;
+    s.noise = 0.3f;
+    s.cutoff = 800.0f;
+    s.envAmount = 24.0f;
+    s.amp.release = 300.0f;
+    s.osc[1].wave = Wave::table;
+    s.osc[1].table = 2;
+    Engine e;
+    e.prepare (sr);
+    const auto r = render (e, s, (int) sr * 3, { { 0, on (48) }, { 0, on (55) }, { 0, on (64) }, { 24000, off (48) }, { 24000, off (55) }, { 24000, off (64) } });
+    CHECK (finite (r.left.data(), (int) r.left.size()));
+    CHECK_GT (rms (r.left.data(), 24000), 0.01f);
+    CHECK (e.activeVoices() == 0);
+    int nonZero = 0, subnormal = 0;
+    for (size_t i = (size_t) sr * 2; i < r.left.size(); ++i)
+        for (float x : { r.left[i], r.right[i] })
+        {
+            nonZero += x != 0.0f ? 1 : 0;
+            subnormal += std::fpclassify (x) == FP_SUBNORMAL ? 1 : 0;
+        }
+    CHECK (nonZero == 0);
+    CHECK (subnormal == 0);
+
+    // The plugin with its effects off: digital silence after the release too.
+    ModuleProcessor p (std::make_unique<SynthModule>());
+    setParam (p.getState(), ChorusModule::ids::on, 0.0f);
+    p.prepareToPlay (sr, 512);
+    std::vector<float> l ((size_t) sr * 2), rr ((size_t) sr * 2);
+    play (p, l, rr, { { 0, on (60) }, { 12000, off (60) } });
+    CHECK_GT (rms (l.data(), 12000), 0.01f);
+    CHECK (peak (l, (int) sr, (int) sr * 2) == 0.0f);
+}
+
+TEST ("synth: wavetables are band-limited and start from a sine")
+{
+    // Every mipmap level keeps its top harmonic under Nyquist.
+    for (double hz = 20.0; hz < 20000.0; hz *= 1.07)
+    {
+        const float dt = (float) (hz / sr);
+        const int level = Wavetables::levelFor (dt);
+        const int harmonics = (1024 >> level) - 1;
+        CHECK (harmonics * dt < 0.5f || level == Wavetables::levels - 1);
+    }
+    // Analog at position 0 is a plain sine.
+    const auto& t = Wavetables::get();
+    float err = 0.0f;
+    for (int i = 0; i < 64; ++i)
+    {
+        const float p = (float) i / 64.0f;
+        err = std::max (err, std::abs (std::abs (t.sample (0, 0.0f, p, 0)) - std::abs (std::sin (twoPi * p))));
+    }
+    CHECK_LT (err, 0.01f);
+
+    // A high wavetable note: what lands between the harmonics (aliasing) stays far down.
+    auto s = pureSine();
+    s.osc[0].wave = Wave::table;
+    s.osc[0].table = 2;
+    s.osc[0].shape = 1.0f;
+    Engine e;
+    e.prepare (sr);
+    const auto r = render (e, s, (int) sr, { { 0, on (96) } }); // C7, 2093 Hz
+    const double f0 = 440.0 * std::pow (2.0, (96 - 69) / 12.0);
+    float worst = 0.0f;
+    for (double hz = f0 * 1.5; hz < 22000.0; hz += f0)
+        worst = std::max (worst, tone (r.left, hz, sr, 9600));
+    INFO ("C7 wavetable: fundamental " << db (tone (r.left, f0, sr, 9600)) << " dB, worst between harmonics " << db (worst) << " dB");
+    CHECK_GT (db (tone (r.left, f0, sr, 9600)) - db (worst), 50.0f);
+}
+
+TEST ("synth: every preset loads and plays at a sane level")
+{
+    ModuleProcessor p (std::make_unique<SynthModule>());
+    BlockPresets presets (p.getState(), BlockPresetSpec::forModule (p.getModule()), presetRoot());
+    CHECK (presets.getSpec().folder == "Synth");
+    for (const char* name : { "Init", "Synthwave lead", "Synthwave bass", "Ambient pad", "Glass drift", "Indie keys", "Punk-friendly bass" })
+        CHECK (presets.getFactoryNames().contains (name));
+    // The effects travel with the presets.
+    CHECK (presets.getParameterIds().contains (ReverbModule::ids::on));
+    CHECK (presets.getParameterIds().contains (DelayModule::ids::division));
+    CHECK (! presets.getParameterIds().contains (SynthModule::ids::on));
+
+    p.prepareToPlay (sr, 512);
+    for (const auto& name : presets.getFactoryNames())
+    {
+        CHECK (presets.load (name));
+        CHECK (presets.findMatch() == name);
+        p.reset();
+        p.prepareToPlay (sr, 512);
+        const int n = (int) sr * 3;
+        std::vector<float> l ((size_t) n), r ((size_t) n);
+        // A chord, held for two and a half seconds (the pad needs its time to swell).
+        play (p, l, r, { { 0, on (48) }, { 0, on (52) }, { 0, on (55) }, { 120000, off (48) }, { 120000, off (52) }, { 120000, off (55) } });
+        const float level = db (rms (l.data() + 72000, 48000)), top = std::max (peak (l, 0, n), peak (r, 0, n));
+        INFO (name << ": " << level << " dB RMS, peak " << db (top) << " dB");
+        CHECK (finite (l.data(), n) && finite (r.data(), n));
+        CHECK_GT (level, -36.0f);
+        CHECK_LT (level, -6.0f);
+        CHECK_LT (top, 1.0f);
+    }
+}
+
+TEST ("synth: playing does not allocate")
+{
+    ModuleProcessor p (std::make_unique<SynthModule>());
+    BlockPresets presets (p.getState(), BlockPresetSpec::forModule (p.getModule()), presetRoot());
+    presets.load ("Ambient pad"); // every effect on
+    setParam (p.getState(), SynthModule::ids::unison, 4.0f);
+    p.prepareToPlay (sr, 512);
+    std::vector<float> l (512 * 40), r (512 * 40);
+    play (p, l, r, { { 10, on (60) } }); // warm up
+    std::vector<std::pair<int, juce::MidiMessage>> events;
+    for (int i = 0; i < 12; ++i)
+        events.push_back ({ 700 * i, on (48 + 3 * i) }); // more notes than voices: stealing too
+    events.push_back ({ 9000, juce::MidiMessage::pitchWheel (1, 12000) });
+    events.push_back ({ 12000, juce::MidiMessage::allNotesOff (1) });
+    // The MIDI buffers are built before counting; only processBlock runs while it counts.
+    std::vector<juce::MidiBuffer> blocks (40);
+    for (auto& [at, m] : events)
+        blocks[(size_t) at / 512].addEvent (m, at % 512);
+    allocations = 0;
+    countAllocations = true;
+    for (int b = 0; b < 40; ++b)
+    {
+        float* chans[] { l.data() + 512 * b, r.data() + 512 * b };
+        juce::AudioBuffer<float> buffer (chans, 2, 512);
+        p.processBlock (buffer, blocks[(size_t) b]);
+    }
+    countAllocations = false;
+    CHECK (allocations.load() == 0);
+    CHECK (finite (l.data(), (int) l.size()));
+}
+
+TEST ("synth: the plugin is an instrument, mono out works, state round trip")
+{
+    ModuleProcessor p (std::make_unique<SynthModule>());
+    CHECK (p.acceptsMidi());
+    CHECK (p.getBusCount (true) == 0);
+    juce::AudioProcessor::BusesLayout mono;
+    mono.outputBuses.add (juce::AudioChannelSet::mono());
+    CHECK (p.checkBusesLayoutSupported (mono));
+
+    juce::Random rng (5);
+    for (auto* param : p.getParameters())
+        param->setValueNotifyingHost (rng.nextFloat());
+    juce::MemoryBlock blob;
+    p.getStateInformation (blob);
+    ModuleProcessor q (std::make_unique<SynthModule>());
+    q.setStateInformation (blob.getData(), (int) blob.getSize());
+    // Compared as plain values: the state stores those, snapped to each parameter's step.
+    auto plain = [] (juce::AudioProcessorParameter* param) {
+        auto* r = dynamic_cast<juce::RangedAudioParameter*> (param);
+        return r->convertFrom0to1 (r->getValue());
+    };
+    for (int i = 0; i < p.getParameters().size(); ++i)
+        CHECK_NEAR (plain (q.getParameters()[i]), plain (p.getParameters()[i]), 1.0e-3 * std::max (1.0f, std::abs (plain (p.getParameters()[i]))));
+
+    // Off: silence, whatever is played.
+    ModuleProcessor s (std::make_unique<SynthModule>());
+    setParam (s.getState(), SynthModule::ids::on, 0.0f);
+    s.prepareToPlay (sr, 256);
+    std::vector<float> l (4096, 0.3f), r (4096, 0.3f);
+    play (s, l, r, { { 0, on (60) } }, 256);
+    CHECK (peak (l, 0, 4096) == 0.0f && peak (r, 0, 4096) == 0.0f);
+}
+
+TEST ("synth: editor opens and renders")
+{
+    const auto shotDir = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_SCREENSHOT", {});
+    for (const char* preset : { "Synthwave lead", "Ambient pad" })
+    {
+        ModuleProcessor p (std::make_unique<SynthModule>());
+        BlockPresets presets (p.getState(), BlockPresetSpec::forModule (p.getModule()), presetRoot());
+        presets.load (preset);
+        p.prepareToPlay (sr, 512);
+        std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+        CHECK (editor != nullptr);
+        CHECK (editor->getWidth() == p.getModule().getEditorSize().x);
+        for (int k = 0; k < 60; ++k)
+        {
+            std::vector<float> l (512), r (512);
+            play (p, l, r, k == 0 ? std::vector<std::pair<int, juce::MidiMessage>> { { 0, on (57) }, { 0, on (60) }, { 0, on (64) } }
+                                  : std::vector<std::pair<int, juce::MidiMessage>> {});
+            if (k % 4 == 0)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (8);
+        }
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        CHECK (image.isValid());
+        if (shotDir.isNotEmpty())
+        {
+            const auto file = juce::File (shotDir).getChildFile (juce::String ("Diesl-Synth") + (juce::String (preset) == "Ambient pad" ? "-Pad" : "") + ".png");
+            file.deleteFile();
+            juce::FileOutputStream stream (file);
+            juce::PNGImageFormat().writeImageToStream (image, stream);
+        }
+    }
+}
+
+#ifdef DIESL_MODULES_BUILD_DIR
+// The built plugin: a host sees an instrument, and it plays a note.
+TEST ("vst3: Diesl Synth loads as an instrument and plays")
+{
+    const auto bundle = juce::File (DIESL_MODULES_BUILD_DIR).getChildFile ("DieslSynth_artefacts").getChildFile (DIESL_BUILD_CONFIG)
+                            .getChildFile ("VST3").getChildFile ("Diesl Synth.vst3");
+    CHECK (bundle.exists());
+    if (! bundle.exists())
+        return;
+    juce::AudioPluginFormatManager formats;
+    formats.addFormat (new juce::VST3PluginFormat());
+    juce::OwnedArray<juce::PluginDescription> found;
+    juce::VST3PluginFormat().findAllTypesForFile (found, bundle.getFullPathName());
+    CHECK (found.size() == 1);
+    if (found.isEmpty())
+        return;
+    CHECK (found[0]->isInstrument);
+    juce::String error;
+    auto plugin = formats.createPluginInstance (*found[0], sr, 512, error);
+    CHECK (plugin != nullptr);
+    if (plugin == nullptr)
+        return;
+    plugin->prepareToPlay (sr, 512);
+    float level = 0.0f;
+    for (int b = 0; b < 40; ++b)
+    {
+        juce::AudioBuffer<float> buffer (std::max (2, plugin->getTotalNumOutputChannels()), 512);
+        buffer.clear();
+        juce::MidiBuffer midi;
+        if (b == 0)
+            midi.addEvent (on (60), 0);
+        plugin->processBlock (buffer, midi);
+        level = std::max (level, buffer.getMagnitude (0, 0, 512));
+    }
+    CHECK_GT (level, 0.05f);
+    plugin->releaseResources();
+}
+#endif

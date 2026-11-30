@@ -76,6 +76,8 @@ public:
                 float readPos = (float) v.writePos - delay;
                 if (readPos < 0.0f)
                     readPos += (float) size;
+                if (readPos >= (float) size) // a hair below zero plus size can round up to size
+                    readPos -= (float) size;
                 const int i0 = (int) readPos;
                 const float frac = readPos - (float) i0;
                 const float s0 = v.line[(size_t) i0], s1 = v.line[(size_t) ((i0 + 1) % size)];
