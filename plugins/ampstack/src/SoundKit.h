@@ -6,7 +6,7 @@
 namespace ampstack
 {
 
-// The free downloads the factory presets are built on: four amp-head captures (no cabinet inside) and three
+// The free downloads the factory presets are built on (and BassStack's, optional here): four amp-head captures (no cabinet inside) and three
 // cabinet IR packs, all from tone3000.com under the T3K licence (free to download and use, not to pass on,
 // so the files themselves are never shipped). Each item has its own folder in the library; whatever the
 // download contains goes in there, and presets pick a file by a keyword from its name.
@@ -25,13 +25,13 @@ struct KitItem
     bool optional = false;
 };
 
-inline const std::array<KitItem, 12>& soundKit()
+inline const std::array<KitItem, 15>& soundKit()
 {
     auto space = [] (int i) {
         const auto& s = diesl::openAirSpaces()[(size_t) i];
         return KitItem { s.id, Library::Kind::cab, s.folder, s.title, s.usedFor, s.url, s.credit, true };
     };
-    static const std::array<KitItem, 12> items { {
+    static const std::array<KitItem, 15> items { {
         { "ac30", Library::Kind::amp, "Amps/Vox AC30", "Vox AC30S1 head-only 10-pack",
           "clean, chime, brit pop, indie crunch", "https://www.tone3000.com/tones/ac30s1-head-only-10-pack-eq-neutral-55221" },
         { "jcm800", Library::Kind::amp, "Amps/Marshall JCM800", "Marshall JCM800 2203 (no cab)",
@@ -50,6 +50,14 @@ inline const std::array<KitItem, 12>& soundKit()
         // (amp and speaker in the capture, so the Cab stays off). For the Acoustic - Sim presets; optional.
         { "ac3", Library::Kind::amp, "Amps/Acoustic Sim Zoom AC-3 (full rig)", "Zoom AC-3 into Boss Acoustic Singer (full rig)",
           "acoustic guitar from an electric", "https://www.tone3000.com/tones/acoustic-guitar-26817", nullptr, true },
+        // BassStack's rig: bass amp captures (no cab inside) and bass cab IRs, under Amps/Bass and Cabs/Bass. Optional
+        // here: AmpStack's presets do not use them.
+        { "svt", Library::Kind::amp, "Amps/Bass/Ampeg SVT-CL", "Ampeg SVT-CL bass head (no cab)",
+          "BassStack: clean to warm bass amp", "https://www.tone3000.com/tones/ampeg-svt-cl-bass-head-45809", nullptr, true },
+        { "sansamp", Library::Kind::amp, "Amps/Bass/SansAmp Bass Driver", "Tech 21 SansAmp Bass Driver V2 (no cab)",
+          "BassStack: punk grit, the classic DI", "https://www.tone3000.com/tones/tech-21-sansamp-driver-v2-34206", nullptr, true },
+        { "bass810", Library::Kind::cab, "Cabs/Bass/Ampeg 8x10", "Ampeg 8x10 bass cab IRs",
+          "BassStack: the bass cabinet", "https://www.tone3000.com/tones/ampeg-8x10-irs-2106", nullptr, true },
         // The Reverb's spaces (shared/modules/reverb/Spaces.h), optional.
         space (0), space (1), space (2), space (3),
     } };
@@ -70,6 +78,9 @@ inline const KitItem* kitItemForFile (const juce::File& file)
         { "greenback", { "greenback", "1960" } },
         { "v30", { "v30", "mesa", "vintage 30" } },
         { "ac3", { "acoustic", "ac-3", "zoom" } },
+        { "svt", { "svt-cl", "svt cl" } },
+        { "sansamp", { "sansamp" } },
+        { "bass810", { "8x10", "810" } },
         { "typing", { "terrys_typing" } },
         { "stairway", { "stairwell", "stairway" } },
         { "spokane", { "spokane" } },

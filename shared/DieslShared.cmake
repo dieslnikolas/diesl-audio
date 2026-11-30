@@ -25,7 +25,8 @@ set(DIESL_SHARED_SOURCES
   "${DIESL_SHARED_DIR}/modules/key/KeyModule.cpp"
   "${DIESL_SHARED_DIR}/modules/chorus/ChorusModule.cpp"
   "${DIESL_SHARED_DIR}/modules/bitcrush/BitcrushModule.cpp"
-  "${DIESL_SHARED_DIR}/modules/tape/TapeModule.cpp")
+  "${DIESL_SHARED_DIR}/modules/tape/TapeModule.cpp"
+  "${DIESL_SHARED_DIR}/modules/drumbus/DrumBusModule.cpp")
 
 # Diesl Synth, the one instrument: only in its own plugin (and the tests), not in every target.
 set(DIESL_SYNTH_SOURCES
@@ -49,9 +50,11 @@ set(DIESL_SHARED_TEST_SOURCES
   "${DIESL_SHARED_DIR}/modules/saturation/SaturationTests.cpp"
   "${DIESL_SHARED_DIR}/modules/key/KeyTests.cpp"
   "${DIESL_SHARED_DIR}/modules/LofiTests.cpp"
+  "${DIESL_SHARED_DIR}/modules/drumbus/DrumBusTests.cpp"
   "${DIESL_SHARED_DIR}/plugin/ModuleTests.cpp"
   "${DIESL_SHARED_DIR}/modules/synth/SynthTests.cpp"
-  "${DIESL_SHARED_DIR}/presets/BlockPresetTests.cpp")
+  "${DIESL_SHARED_DIR}/presets/BlockPresetTests.cpp"
+  "${DIESL_SHARED_DIR}/tests/AllocationCounter.cpp")
 
 set(DIESL_COMMON_DEFINITIONS
   JUCE_WEB_BROWSER=0

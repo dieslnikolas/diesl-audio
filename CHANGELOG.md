@@ -2,6 +2,21 @@
 
 ## 2026-11-29
 
+- **BassStack** (new plugin, VST3 and standalone `bassstack`): a real bass rig instead of a guitar pitched down. Gate,
+  Octave (the Pitch shifter an octave down), Compressor, **Bass Drive** (grit only above a crossover, the lows stay
+  clean), **Bass Amp** (a NAM bass amp capture and a bass cab IR, with the clean DI from before the Drive blended in
+  parallel and its own low and high cut on the amp side; the DI waits for the capture's latency, which is reported),
+  EQ and the safety Limiter. Presets Punk rock, Indie, Ambient, Synthwave, Fingers DI and Slap, levelled to the same
+  loudness. The tuner is on T like in AmpStack.
+- **Bass presets**: Compressor Bass fingers, Bass pick, Bass slap; EQ Punk pick bite, Indie round, Synthwave sub.
+- **Sound kit**: optional bass rows - Ampeg SVT-CL and SansAmp Bass Driver captures (under `Amps/Bass`) and Ampeg
+  8x10 cab IRs (`Cabs/Bass`), free on TONE3000 (T3K licence, downloaded, never shipped).
+- **Diesl Drum Bus** (new plugin): the drum bus in one place, for your own recordings, Serum or any drum plugin.
+  A transient shaper (Attack and Sustain, louder or softer; it follows the shape of a hit, not its level, so ghost
+  notes and accents get the same and a steady sound does not move), Low for the kick (with less box and no rumble)
+  and Sub, a parallel smash (the Comp's FET) with Mix, Tape's Warmth with Drive, and a clipper that shaves only the
+  peaks. **Punch** turns more attack, smash, low end and drive up at once. Presets Punk room smash, Indie tight,
+  Lo-fi squash, Synthwave 80s bus and Ambient soft.
 - **Diesl Synth**: our own small synth, for pads, leads and synthwave bass (Serum stays the main one). Two
   oscillators - saw, square (Shape is the pulse width), triangle, sine or a **wavetable** (Analog: sine to square,
   Vowel: oo-ah-ee, Sweep: a resonant peak moving up, Organ: drawbars; Shape moves through it) - plus a sub an octave

@@ -1,36 +1,12 @@
 #include "TestFramework.h"
 #include "shared/core/PitchDetector.h"
 #include "shared/modules/synth/SynthModule.h"
+#include "shared/tests/AllocationCounter.h"
 #include "shared/tests/ModuleTestHelpers.h"
-
-#include <atomic>
-#include <cstdlib>
-#include <new>
 
 using namespace diesl;
 using namespace diesl::synth;
 using namespace test;
-
-// Counts heap allocations on the thread that asks for it, for the real-time test below.
-namespace
-{
-thread_local bool countAllocations = false;
-std::atomic<int> allocations { 0 };
-} // namespace
-
-void* operator new (std::size_t size)
-{
-    if (countAllocations)
-        allocations.fetch_add (1, std::memory_order_relaxed);
-    if (void* p = std::malloc (size > 0 ? size : 1))
-        return p;
-    throw std::bad_alloc();
-}
-void* operator new[] (std::size_t size) { return operator new (size); }
-void operator delete (void* p) noexcept { std::free (p); }
-void operator delete[] (void* p) noexcept { std::free (p); }
-void operator delete (void* p, std::size_t) noexcept { std::free (p); }
-void operator delete[] (void* p, std::size_t) noexcept { std::free (p); }
 
 namespace
 {
