@@ -58,6 +58,10 @@ juce::String parameterHelp (const juce::String& id)
         { ids::octDry, "Level of your original guitar next to the octaves." },
         { ids::pedalInput, "Drive into the pedal capture: more gives more distortion." },
         { ids::pedalOutput, "Volume coming out of the pedal, like the level knob on a real pedal." },
+        { "pedal2_input", "Drive into the pedal capture: more gives more distortion." },
+        { "pedal2_output", "Volume coming out of the pedal, like the level knob on a real pedal." },
+        { "pedal3_input", "Drive into the pedal capture: more gives more distortion." },
+        { "pedal3_output", "Volume coming out of the pedal, like the level knob on a real pedal." },
         { ids::ampInput, "Gain into the amp capture. Up for more crunch and distortion, down for cleaner." },
         { ids::ampOutput, "Volume of the amp. Adjust after changing the gain." },
         { ids::ampStep, "Steps through the captures of this pack, from the cleanest to the most gain. Input stays as the fine trim on top." },
@@ -105,6 +109,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     addBool (layout, ids::pedalOn, "Pedal On", false);
     addFloat (layout, ids::pedalInput, "Pedal Drive", Range (-24.0f, 24.0f, 0.1f), 0.0f, formatDb);
     addFloat (layout, ids::pedalOutput, "Pedal Level", Range (-24.0f, 24.0f, 0.1f), 0.0f, formatDb);
+    // Slot 1's drive and level are the two above; each slot is on by default, so the PEDAL block alone decides.
+    for (int i = 0; i < numPedals; ++i)
+    {
+        const auto name = [i] (const char* what) { return "Pedal " + juce::String (i + 1) + " " + what; };
+        addBool (layout, ids::pedalSlotOn[i], name ("On").toRawUTF8(), true);
+        if (i > 0)
+        {
+            addFloat (layout, ids::pedalSlotInput[i], name ("Drive").toRawUTF8(), Range (-24.0f, 24.0f, 0.1f), 0.0f, formatDb);
+            addFloat (layout, ids::pedalSlotOutput[i], name ("Level").toRawUTF8(), Range (-24.0f, 24.0f, 0.1f), 0.0f, formatDb);
+        }
+    }
 
     addBool (layout, ids::ampOn, "Amp On", true);
     addFloat (layout, ids::ampInput, "Amp Input", Range (-24.0f, 24.0f, 0.1f), 0.0f, formatDb);

@@ -37,6 +37,7 @@ private:
     class AmpInfo;
     class CabPicture;
     class StepLabel;
+    class PedalBoard;
 
     void rebuild();
     void timerCallback() override;
@@ -60,6 +61,8 @@ private:
     int builtPackSize = 0;
     std::unique_ptr<AmpInfo> ampInfo;
     std::unique_ptr<CabPicture> cabPicture;
+    // The Pedal page's board: the pedals side by side, each with on/off, drive and level; a click selects one.
+    std::unique_ptr<PedalBoard> pedalBoard;
     // The playing pack step's name under the Gain knob (component id "amp_step_name"), the file name as its tooltip.
     std::unique_ptr<StepLabel> stepLabel;
     void updateStepLabel();

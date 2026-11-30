@@ -50,6 +50,11 @@ namespace ids
     inline constexpr auto pedalOn = "pedal_on";
     inline constexpr auto pedalInput = "pedal_input";
     inline constexpr auto pedalOutput = "pedal_output";
+    // The pedalboard (#4): per slot on, drive and level. Slot 1 keeps the ids of the single pedal it was, so
+    // older presets and projects land on it.
+    inline constexpr const char* pedalSlotOn[] { "pedal1_on", "pedal2_on", "pedal3_on" };
+    inline constexpr const char* pedalSlotInput[] { pedalInput, "pedal2_input", "pedal3_input" };
+    inline constexpr const char* pedalSlotOutput[] { pedalOutput, "pedal2_output", "pedal3_output" };
 
     inline constexpr auto ampOn = "amp_on";
     inline constexpr auto ampInput = "amp_input";
@@ -118,6 +123,9 @@ namespace ids
 // are mapped onto the new controls when they load.
 enum class Module { gate, comp, pitch, pedal, amp, cab, eq, doubler, delay, reverb };
 inline constexpr int numModules = 10;
+
+// Pedals on the board of the PEDAL block, in series (#4).
+inline constexpr int numPedals = 3;
 
 // Most captures a pack can step through with the amp's Gain.
 inline constexpr int maxPackSteps = 32;

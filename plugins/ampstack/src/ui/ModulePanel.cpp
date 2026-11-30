@@ -296,6 +296,110 @@ public:
     }
 };
 
+// --- Pedalboard ---------------------------------------------------------------------------------
+
+// The pedals of the PEDAL block side by side, in signal order (left into right, then the amp). The selected one is
+// outlined: the library, Browse and the arrows load into it.
+class ModulePanel::PedalBoard : public juce::Component
+{
+public:
+    PedalBoard (AmpStackProcessor& p, juce::Colour c) : processor (p)
+    {
+        for (int i = 0; i < numPedals; ++i)
+            addAndMakeVisible (pedals.add (new Pedal (p, i, c)));
+    }
+
+    void refresh()
+    {
+        for (auto* pedal : pedals)
+            pedal->repaint();
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        const int gap = 14, w = (r.getWidth() - gap * (numPedals - 1)) / numPedals;
+        for (auto* pedal : pedals)
+        {
+            pedal->setBounds (r.removeFromLeft (w));
+            r.removeFromLeft (gap);
+        }
+    }
+
+private:
+    class Pedal : public juce::Component
+    {
+    public:
+        Pedal (AmpStackProcessor& p, int i, juce::Colour c)
+            : processor (p), index (i), colour (c), power ("Pedal " + juce::String (i + 1)),
+              drive (p.getState(), ids::pedalSlotInput[i], "Drive", c, parameterHelp (ids::pedalSlotInput[i])),
+              level (p.getState(), ids::pedalSlotOutput[i], "Level", c, parameterHelp (ids::pedalSlotOutput[i]))
+        {
+            setComponentID ("pedal_slot_" + juce::String (i + 1));
+            power.setTooltip ("This pedal on or off; the PEDAL block switches the whole board");
+            powerAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.getState(), ids::pedalSlotOn[i], power);
+            for (juce::Component* child : { (juce::Component*) &power, (juce::Component*) &drive, (juce::Component*) &level })
+                addAndMakeVisible (child);
+            // A click anywhere on the pedal, its knobs and switch included, selects it.
+            addMouseListener (this, true);
+        }
+
+        void mouseDown (const juce::MouseEvent&) override { processor.setSelectedPedal (index); }
+
+        void paint (juce::Graphics& g) override
+        {
+            const bool selected = processor.getSelectedPedal() == index;
+            const auto st = processor.getPedalStatus (index);
+            auto r = getLocalBounds().toFloat().reduced (1.0f);
+            g.setColour (palette::background);
+            g.fillRoundedRectangle (r, 10.0f);
+            g.setColour (selected ? colour : palette::outline);
+            g.drawRoundedRectangle (r, 10.0f, selected ? 2.0f : 1.0f);
+
+            auto text = nameArea.toFloat();
+            g.setColour (selected ? colour : palette::textDim);
+            g.setFont (DieslLookAndFeel::font (11.5f, true));
+            g.drawText (selected ? "SLOT " + juce::String (index + 1) + "  -  LIBRARY LOADS HERE" : "SLOT " + juce::String (index + 1),
+                        text.removeFromTop (16.0f), juce::Justification::left, true);
+            const bool empty = st.file == juce::File();
+            g.setColour (empty ? palette::textDim : palette::text);
+            g.setFont (DieslLookAndFeel::font (16.0f, true));
+            g.drawFittedText (empty ? juce::String ("Empty") : st.file.getFileNameWithoutExtension(),
+                              text.removeFromTop (40.0f).toNearestInt(), juce::Justification::topLeft, 2, 0.85f);
+            g.setFont (DieslLookAndFeel::font (12.5f));
+            g.setColour (st.state == AmpStackProcessor::LoadState::failed ? palette::danger : palette::textDim);
+            const juce::String detail = st.state == AmpStackProcessor::LoadState::loading ? juce::String ("Loading...")
+                                        : st.state == AmpStackProcessor::LoadState::failed ? "Could not load: " + st.message
+                                        : empty ? juce::String ("Select, then pick a capture") : st.file.getParentDirectory().getFileName();
+            g.drawFittedText (detail, text.toNearestInt(), juce::Justification::topLeft, 1, 0.85f);
+        }
+
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (14, 12);
+            nameArea = r.removeFromTop (76);
+            r.removeFromTop (6);
+            power.setBounds (r.removeFromTop (36));
+            r.removeFromTop (10);
+            const int w = r.getWidth() / 2;
+            drive.setBounds (r.removeFromLeft (w).withSizeKeepingCentre (std::min (w, Knob::maxWidth), std::min (r.getHeight(), Knob::rowHeight)));
+            level.setBounds (r.withSizeKeepingCentre (std::min (w, Knob::maxWidth), std::min (r.getHeight(), Knob::rowHeight)));
+        }
+
+    private:
+        AmpStackProcessor& processor;
+        int index;
+        juce::Colour colour;
+        OnOffButton power;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> powerAttachment;
+        Knob drive, level;
+        juce::Rectangle<int> nameArea;
+    };
+
+    AmpStackProcessor& processor;
+    juce::OwnedArray<Pedal> pedals;
+};
+
 // --- Current model / IR with prev/next ----------------------------------------------------------
 
 class ModulePanel::FileSlot : public juce::Component
@@ -317,10 +421,15 @@ public:
         browse.setTooltip ("Opens the library on the right; click a file there to load it");
         browse.setButtonText (kind == Library::Kind::amp ? "Browse amps" : (kind == Library::Kind::pedal ? "Browse pedals" : "Browse IRs"));
         addAndMakeVisible (browse);
-        if (kind == Library::Kind::cab)
+        if (kind != Library::Kind::amp)
         {
             clear.setButtonText ("Remove");
-            clear.onClick = [this] { processor.clearImpulse(); };
+            clear.onClick = [this] {
+                if (kind == Library::Kind::cab)
+                    processor.clearImpulse();
+                else
+                    processor.clearPedal (processor.getSelectedPedal());
+            };
             addAndMakeVisible (clear);
         }
     }
@@ -337,12 +446,14 @@ public:
 
         const auto st = processor.getStatus (kind);
         auto text = textArea.toFloat();
+        // The pedal page names the slot it shows (the selected one on the board).
+        const auto slotName = kind == Library::Kind::pedal ? "Slot " + juce::String (processor.getSelectedPedal() + 1) + ":  " : juce::String();
         const bool empty = st.file == juce::File();
 
         g.setColour (empty ? palette::textDim : palette::text);
         g.setFont (DieslLookAndFeel::font (20.0f, true));
-        g.drawFittedText (empty ? (kind == Library::Kind::amp ? "No amp model loaded" : (kind == Library::Kind::pedal ? "No pedal capture loaded" : "No cabinet IR loaded"))
-                                : st.file.getFileNameWithoutExtension(),
+        const juce::String nothing = kind == Library::Kind::amp ? "No amp model loaded" : (kind == Library::Kind::pedal ? "no pedal capture" : "No cabinet IR loaded");
+        g.drawFittedText (slotName + (empty ? nothing : st.file.getFileNameWithoutExtension()),
                           text.removeFromTop (text.getHeight() * 0.55f).toNearestInt(), juce::Justification::bottomLeft, 1, 0.8f);
 
         juce::String detail;
@@ -370,12 +481,12 @@ public:
     {
         auto r = getLocalBounds().reduced (12, 10);
         r.removeFromLeft (14);
-        auto buttons = r.removeFromRight (kind == Library::Kind::cab ? 300 : 210);
+        auto buttons = r.removeFromRight (kind != Library::Kind::amp ? 300 : 210);
         next.setBounds (buttons.removeFromRight (40).withSizeKeepingCentre (40, 40));
         prev.setBounds (buttons.removeFromRight (40).withSizeKeepingCentre (40, 40));
         buttons.removeFromRight (8);
         browse.setBounds (buttons.removeFromRight (120).withSizeKeepingCentre (120, 34));
-        if (kind == Library::Kind::cab)
+        if (kind != Library::Kind::amp)
         {
             buttons.removeFromRight (8);
             clear.setBounds (buttons.removeFromRight (80).withSizeKeepingCentre (80, 34));
@@ -482,7 +593,7 @@ juce::String ModulePanel::descriptionFor (Module m)
         case Module::comp: return CompModule::info.description;
         case Module::amp: return "The amp itself (a NAM capture). An amp head gets its speaker from CAB; a full rig has the cabinet inside, and CAB switches off.";
         case Module::cab: return "The speaker cabinet (an impulse response). Leave it off only for amp captures that already include a cabinet.";
-        case Module::pedal: return "A captured drive, fuzz or boost pedal in front of the amp (any .nam pedal capture).";
+        case Module::pedal: return "A small pedalboard in front of the amp: up to three captured boost, drive or fuzz pedals in series.";
         case Module::eq: return EqModule::info.description;
         case Module::pitch: return PitchModule::info.description;
         case Module::doubler: return DoublerModule::info.description;
@@ -507,6 +618,7 @@ void ModulePanel::rebuild()
     builtPackSize = 0;
     ampInfo.reset();
     cabPicture.reset();
+    pedalBoard.reset();
     stepLabel.reset();
     normaliseAttachment.reset();
     normaliseButton.reset();
@@ -597,8 +709,8 @@ void ModulePanel::rebuild()
             fileSlot = std::make_unique<FileSlot> (*this, processor, Library::Kind::pedal, colour);
             fileSlot->browse.onClick = [this] { if (onBrowse) onBrowse (Library::Kind::pedal); };
             addAndMakeVisible (*fileSlot);
-            addKnob (ids::pedalInput, "Drive / Input");
-            addKnob (ids::pedalOutput, "Level");
+            pedalBoard = std::make_unique<PedalBoard> (processor, colour);
+            addAndMakeVisible (*pedalBoard);
             break;
 
         case Module::cab:
@@ -668,6 +780,8 @@ void ModulePanel::resized()
             picture->setBounds (r.removeFromTop (picture == ampInfo.get() ? 138 : 180));
             r.removeFromTop (14);
         }
+    if (pedalBoard != nullptr)
+        pedalBoard->setBounds (r.removeFromTop (std::min (r.getHeight(), 250)));
     if (! switches.isEmpty())
     {
         auto row = r.removeFromTop (36);
@@ -719,6 +833,8 @@ void ModulePanel::changeListenerCallback (juce::ChangeBroadcaster*)
             return rebuild();
     if (fileSlot != nullptr)
         fileSlot->repaint();
+    if (pedalBoard != nullptr)
+        pedalBoard->refresh();
     for (juce::Component* c : { (juce::Component*) ampInfo.get(), (juce::Component*) cabPicture.get() })
         if (c != nullptr)
             c->repaint();
