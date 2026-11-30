@@ -25,13 +25,24 @@ void fail (const char* file, int line, const std::string& message)
 
 int main (int argc, char** argv)
 {
+    // Each run gets its own temp folder: the tests write fixed names there, and runs from several checkouts at once
+    // would overwrite each other's files.
+    const auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                         .getChildFile ("ampstack-tests-" + juce::String (juce::Time::currentTimeMillis()) + "-"
+                                        + juce::String (juce::Random::getSystemRandom().nextInt (1000000)));
+    tmp.createDirectory();
+    // Removed at exit, after the plugins' static settings have saved themselves into it.
+    static juce::String tmpPath = tmp.getFullPathName();
+    std::atexit ([] { juce::File (tmpPath).deleteRecursively(); });
+
     // Keep presets and settings out of the user's real ones.
-    const auto home = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ampstack-tests");
-    home.deleteRecursively();
+    const auto home = tmp.getChildFile ("ampstack-tests");
     home.createDirectory();
    #if JUCE_WINDOWS
+    _putenv_s ("TMP", tmp.getFullPathName().toRawUTF8());
     _putenv_s ("AMPSTACK_HOME", home.getFullPathName().toRawUTF8());
    #else
+    setenv ("TMPDIR", tmp.getFullPathName().toRawUTF8(), 1);
     setenv ("AMPSTACK_HOME", home.getFullPathName().toRawUTF8(), 1);
    #endif
 
@@ -64,7 +75,6 @@ int main (int argc, char** argv)
         ++run;
     }
 
-    home.deleteRecursively();
     std::cout << "\n" << run << " tests, " << test::failures << " failures\n";
     return test::failures == 0 ? 0 : 1;
 }
