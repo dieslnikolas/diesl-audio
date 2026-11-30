@@ -71,6 +71,13 @@ public:
         props->saveIfNeeded();
         sendChangeMessage();
     }
+    // Plain text values (the TONE3000 key and sign-in), not announced to listeners.
+    juce::String getText (const juce::String& name) const { return props->getValue ("text_" + name); }
+    void setText (const juce::String& name, const juce::String& value)
+    {
+        props->setValue ("text_" + name, value);
+        props->saveIfNeeded();
+    }
 
     // Presets point at library files by reference, not by absolute path, so they work on every machine:
     //   "@Amps/Marshall JCM800|no cab"  = the file under that library folder whose name contains the keyword
