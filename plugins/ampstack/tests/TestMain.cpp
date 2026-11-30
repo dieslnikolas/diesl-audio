@@ -25,29 +25,17 @@ void fail (const char* file, int line, const std::string& message)
 
 int main (int argc, char** argv)
 {
-    // Keep presets and settings out of the user's real ones. Each run gets its own folder, with the library
-    // in home/ and the temp directory the tests write to in tmp/, so runs in other checkouts at the same
-    // time don't delete or overwrite this one's files halfway through.
-    const auto scratch = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                             .getChildFile ("ampstack-tests-" + juce::Uuid().toString());
-    const auto home = scratch.getChildFile ("home"), tmp = scratch.getChildFile ("tmp");
+    // Keep presets, settings and temp files out of the user's real ones and out of other runs going in parallel.
+    static const auto home = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("ampstack-tests", {}, false);
     home.createDirectory();
-    tmp.createDirectory();
-    // Settings are also saved while statics shut down, after main returns; a static made before any of
-    // them is destroyed after them, so the folder goes last.
-    struct RemoveAtExit
-    {
-        juce::File dir;
-        ~RemoveAtExit() { dir.deleteRecursively(); }
-    };
-    static RemoveAtExit removeAtExit { scratch };
+    // Registered first, so it runs last: after the settings singletons that still save on the way out.
+    std::atexit ([] { home.deleteRecursively(); });
    #if JUCE_WINDOWS
     _putenv_s ("AMPSTACK_HOME", home.getFullPathName().toRawUTF8());
-    _putenv_s ("TMP", tmp.getFullPathName().toRawUTF8());
-    _putenv_s ("TEMP", tmp.getFullPathName().toRawUTF8());
+    _putenv_s ("TMP", home.getFullPathName().toRawUTF8());
    #else
     setenv ("AMPSTACK_HOME", home.getFullPathName().toRawUTF8(), 1);
-    setenv ("TMPDIR", tmp.getFullPathName().toRawUTF8(), 1); // what tempDirectory reads on Linux
+    setenv ("TMPDIR", home.getFullPathName().toRawUTF8(), 1);
    #endif
 
     // AMPSTACK_KIT_FROM=<library> links its Amps / Pedals / Cabs / Spaces into the test home (read-only use), so the
