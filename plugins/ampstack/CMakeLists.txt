@@ -4,6 +4,7 @@ set(AMPSTACK_SOURCES
   src/Parameters.cpp
   src/PresetManager.cpp
   src/Library.cpp
+  src/Tone3000.cpp
   src/dsp/NamAmp.cpp
   src/ui/ChainStrip.cpp
   src/ui/ModulePanel.cpp
@@ -23,7 +24,13 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/ChangelogData.h"
   "    return reinterpret_cast<const char*> (data);\n}\n")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/CHANGELOG.md")
 
-set(AMPSTACK_DEFINITIONS AMPSTACK_VERSION="${PROJECT_VERSION}" ${DIESL_COMMON_DEFINITIONS})
+# TONE3000 talks HTTPS: on Linux via libcurl, loaded lazily (the headers are needed to build). AMPSTACK_T3K_CLIENT_ID
+# builds in the publishable key of a TONE3000 API app (safe to ship); without one the user pastes their own.
+set(AMPSTACK_T3K_CLIENT_ID "" CACHE STRING "Publishable key (client id) of the TONE3000 API app")
+set(AMPSTACK_COMMON_DEFINITIONS ${DIESL_COMMON_DEFINITIONS})
+list(REMOVE_ITEM AMPSTACK_COMMON_DEFINITIONS JUCE_USE_CURL=0)
+set(AMPSTACK_DEFINITIONS AMPSTACK_VERSION="${PROJECT_VERSION}" ${AMPSTACK_COMMON_DEFINITIONS}
+  JUCE_USE_CURL=1 JUCE_LOAD_CURL_SYMBOLS_LAZILY=1 AMPSTACK_T3K_CLIENT_ID="${AMPSTACK_T3K_CLIENT_ID}")
 set(AMPSTACK_JUCE_MODULES ${DIESL_JUCE_MODULES})
 
 juce_add_plugin(AmpStack
@@ -61,8 +68,8 @@ endforeach()
 
 if(DIESL_BUILD_TESTS)
   juce_add_console_app(AmpStackTests PRODUCT_NAME "ampstack-tests")
-  target_sources(AmpStackTests PRIVATE ${AMPSTACK_SOURCES} ${DIESL_SHARED_PLUGIN_SOURCES} ${DIESL_SHARED_TEST_SOURCES} ${DIESL_CHAIN_SOURCES}
-    tests/TestMain.cpp tests/DspTests.cpp tests/PluginTests.cpp tests/PitchRender.cpp tests/VoxStackTests.cpp tests/BassStackTests.cpp ${BASSSTACK_SOURCES})
+  target_sources(AmpStackTests PRIVATE ${AMPSTACK_SOURCES} ${DIESL_SHARED_PLUGIN_SOURCES} ${DIESL_SHARED_TEST_SOURCES} ${DIESL_CHAIN_SOURCES} ${DIESL_SYNTH_SOURCES}
+    tests/TestMain.cpp tests/DspTests.cpp tests/PluginTests.cpp tests/PitchRender.cpp tests/VoxStackTests.cpp tests/Tone3000Tests.cpp tests/BassStackTests.cpp ${BASSSTACK_SOURCES})
   target_include_directories(AmpStackTests PRIVATE src tests "${CMAKE_SOURCE_DIR}/plugins/voxstack/src" "${CMAKE_SOURCE_DIR}/plugins/bassstack/src" "${CMAKE_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
   target_compile_definitions(AmpStackTests PRIVATE ${AMPSTACK_DEFINITIONS}
     JUCE_MODAL_LOOPS_PERMITTED=1
@@ -77,7 +84,7 @@ if(DIESL_BUILD_TESTS)
   target_compile_options(AmpStackTests PRIVATE ${DIESL_ARCH_FLAGS} ${DIESL_MSVC_FLAGS})
   target_sources(AmpStackTests PRIVATE $<TARGET_OBJECTS:nam_core>)
   add_dependencies(AmpStackTests AmpStack_VST3 DieslGate_VST3 DieslComp_VST3 DieslEQ_VST3
-    DieslDoubler_VST3 DieslDelay_VST3 DieslReverb_VST3 DieslPitch_VST3 DieslDeesser_VST3 DieslTune_VST3 DieslVocoder_VST3 DieslSaturation_VST3 DieslTuner_VST3 DieslKey_VST3 VoxStack_VST3 BassStack_VST3)
+    DieslDoubler_VST3 DieslDelay_VST3 DieslReverb_VST3 DieslPitch_VST3 DieslDeesser_VST3 DieslTune_VST3 DieslVocoder_VST3 DieslSaturation_VST3 DieslTuner_VST3 DieslKey_VST3 DieslSynth_VST3 VoxStack_VST3 BassStack_VST3)
   target_link_libraries(AmpStackTests
     PRIVATE ${AMPSTACK_JUCE_MODULES} nam_headers signalsmith_headers juce::juce_recommended_config_flags)
 endif()

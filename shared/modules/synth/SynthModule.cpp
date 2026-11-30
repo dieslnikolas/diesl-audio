@@ -1,0 +1,695 @@
+#include "SynthModule.h"
+
+#include "shared/ui/Widgets.h"
+
+#include <map>
+
+namespace diesl
+{
+
+using namespace synth;
+
+const ModuleInfo SynthModule::info {
+    "Synth", "SYNTH", "Diesl Synth",
+    "A small synth for pads, leads and bass: two oscillators or wavetables, one filter, chorus, echo and room.",
+    ids::on, 0xffff5fa8
+};
+
+const juce::StringArray& SynthModule::waveNames()
+{
+    static const juce::StringArray names { "Saw", "Square", "Triangle", "Sine", "Wavetable" };
+    return names;
+}
+
+const juce::StringArray& SynthModule::lfoDivisionNames()
+{
+    static const juce::StringArray names { "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/8", "1/16", "1/4 dotted", "1/8 dotted", "1/4 triplet", "1/8 triplet" };
+    return names;
+}
+
+SynthModule::SynthModule()
+{
+    // No Return switches: the effects are part of the instrument here, not an FX return.
+    delay.returnAvailable = false;
+    reverb.returnAvailable = false;
+}
+
+void SynthModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout) const
+{
+    using namespace params;
+    auto choice = [&layout] (const char* id, const char* name, const juce::StringArray& items, int def) {
+        layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { id, 1 }, name, items, def));
+    };
+    auto formatSemis = [] (float v, int) { return (v > 0.0f ? "+" : "") + juce::String (juce::roundToInt (v)) + " st"; };
+    auto formatOct = [] (float v, int) { return (v > 0.0f ? "+" : "") + juce::String (juce::roundToInt (v)) + " oct"; };
+    auto formatCents = [] (float v, int) { return (v > 0.0f ? "+" : "") + juce::String (juce::roundToInt (v)) + " ct"; };
+    auto formatTime = [] (float v, int) { return v < 1000.0f ? formatMs (v, 0) : juce::String (v / 1000.0f, 2) + " s"; };
+
+    addBool (layout, ids::on, "Synth On", true);
+    static const char* oscNames[2] { "Osc 1", "Osc 2" };
+    for (int o = 0; o < 2; ++o)
+    {
+        const juce::String n (oscNames[o]);
+        choice (ids::wave[o], (n + " Wave").toRawUTF8(), waveNames(), 0);
+        choice (ids::table[o], (n + " Table").toRawUTF8(), Wavetables::names(), o == 0 ? 0 : 1);
+        addFloat (layout, ids::shape[o], (n + " Shape").toRawUTF8(), Range (0.0f, 1.0f), 0.0f, formatPercent);
+        addFloat (layout, ids::octave[o], (n + " Octave").toRawUTF8(), Range (-3.0f, 3.0f, 1.0f), 0.0f, formatOct);
+        addFloat (layout, ids::semi[o], (n + " Semitones").toRawUTF8(), Range (-12.0f, 12.0f, 1.0f), 0.0f, formatSemis);
+        addFloat (layout, ids::fine[o], (n + " Fine").toRawUTF8(), Range (-100.0f, 100.0f, 0.1f), o == 0 ? 0.0f : 7.0f, formatCents);
+        addFloat (layout, ids::level[o], (n + " Level").toRawUTF8(), Range (0.0f, 1.0f), o == 0 ? 0.8f : 0.5f, formatPercent);
+    }
+    addFloat (layout, ids::sub, "Sub", Range (0.0f, 1.0f), 0.0f, formatPercent);
+    addFloat (layout, ids::noise, "Noise", Range (0.0f, 1.0f), 0.0f, formatPercent);
+
+    choice (ids::filterType, "Filter Type", { "Low-pass", "High-pass", "Band-pass" }, 0);
+    addFloat (layout, ids::cutoff, "Cutoff", skewed (20.0f, 20000.0f, 1000.0f), 6000.0f, formatHz);
+    addFloat (layout, ids::resonance, "Resonance", Range (0.0f, 1.0f), 0.15f, formatPercent);
+    addFloat (layout, ids::drive, "Drive", Range (0.0f, 1.0f), 0.0f, formatPercent);
+    addFloat (layout, ids::keyTrack, "Key Tracking", Range (0.0f, 1.0f), 0.5f, formatPercent);
+    addFloat (layout, ids::envAmount, "Filter Env Amount", Range (-48.0f, 48.0f, 0.1f), 0.0f, formatSemis);
+    addFloat (layout, ids::fAttack, "Filter Attack", skewed (1.0f, 10000.0f, 200.0f), 3.0f, formatTime);
+    addFloat (layout, ids::fDecay, "Filter Decay", skewed (5.0f, 10000.0f, 400.0f), 400.0f, formatTime);
+    addFloat (layout, ids::fSustain, "Filter Sustain", Range (0.0f, 1.0f), 0.5f, formatPercent);
+    addFloat (layout, ids::fRelease, "Filter Release", skewed (5.0f, 15000.0f, 500.0f), 300.0f, formatTime);
+
+    addFloat (layout, ids::attack, "Attack", skewed (1.0f, 10000.0f, 200.0f), 3.0f, formatTime);
+    addFloat (layout, ids::decay, "Decay", skewed (5.0f, 10000.0f, 400.0f), 300.0f, formatTime);
+    addFloat (layout, ids::sustain, "Sustain", Range (0.0f, 1.0f), 0.8f, formatPercent);
+    addFloat (layout, ids::release, "Release", skewed (5.0f, 15000.0f, 500.0f), 250.0f, formatTime);
+    addFloat (layout, ids::velocity, "Velocity", Range (0.0f, 1.0f), 0.5f, formatPercent);
+    addFloat (layout, ids::volume, "Volume", Range (-24.0f, 6.0f, 0.1f), 0.0f, formatDb);
+
+    static const char* lfoNames[2] { "LFO 1", "LFO 2" };
+    for (int i = 0; i < 2; ++i)
+    {
+        const juce::String n (lfoNames[i]);
+        choice (ids::lfoShape[i], (n + " Shape").toRawUTF8(), { "Sine", "Triangle", "Square", "Random" }, 0);
+        choice (ids::lfoTarget[i], (n + " Target").toRawUTF8(), { "Pitch", "Cutoff", "Shape", "Volume", "Pan" }, i == 0 ? 0 : 1);
+        addFloat (layout, ids::lfoRate[i], (n + " Rate").toRawUTF8(), skewed (0.02f, 20.0f, 1.5f), i == 0 ? 5.0f : 0.3f,
+                  [] (float v, int) { return juce::String (v, v < 1.0f ? 2 : 1) + " Hz"; });
+        addBool (layout, ids::lfoSync[i], (n + " Sync").toRawUTF8(), false);
+        choice (ids::lfoDivision[i], (n + " Division").toRawUTF8(), lfoDivisionNames(), 4);
+        addFloat (layout, ids::lfoAmount[i], (n + " Amount").toRawUTF8(), Range (0.0f, 1.0f), 0.0f, formatPercent);
+    }
+
+    choice (ids::mode, "Voice Mode", { "Poly", "Mono", "Legato" }, 0);
+    addFloat (layout, ids::unison, "Unison", Range (1.0f, 4.0f, 1.0f), 1.0f, [] (float v, int) { return juce::String (juce::roundToInt (v)) + "x"; });
+    addFloat (layout, ids::detune, "Detune", Range (0.0f, 50.0f, 0.1f), 12.0f, formatCents);
+    addFloat (layout, ids::width, "Width", Range (0.0f, 1.0f), 0.6f, formatPercent);
+    addFloat (layout, ids::glide, "Glide", skewed (0.0f, 2000.0f, 200.0f), 0.0f, [] (float v, int) { return v < 0.5f ? juce::String ("Off") : formatMs (v, 0); });
+
+    chorus.addParameters (layout);
+    delay.addParameters (layout);
+    reverb.addParameters (layout);
+}
+
+juce::String SynthModule::help (const juce::String& id)
+{
+    static const std::map<juce::String, juce::String> texts {
+        { ids::wave[0], "The oscillator's wave. Saw: bright, for leads, brass and pads. Square: hollow, for bass and keys. Triangle and "
+                        "Sine: soft. Wavetable: one of the tables, moved through with Shape." },
+        { ids::table[0], "The wavetable (Wave set to Wavetable). Analog: sine to triangle to saw to square. Vowel: oo, ah, ee. "
+                         "Sweep: a resonant peak sweeping up. Organ: drawbars pulled out one by one." },
+        { ids::shape[0], "Square: the pulse width (thinner to the right). Wavetable: the position in the table. Saw, Triangle, Sine: bends "
+                         "the wave brighter. An LFO on Shape makes it move." },
+        { ids::octave[0], "Octaves up or down." },
+        { ids::semi[0], "Semitones up or down: +7 is a fifth, +12 an octave." },
+        { ids::fine[0], "Fine tuning in cents. A few cents between the two oscillators make them beat and sound wide." },
+        { ids::level[0], "How loud the oscillator is; 0 turns it off." },
+        { ids::sub, "A sine one octave under Osc 1: weight for bass and leads without more brightness." },
+        { ids::noise, "White noise through the filter: breath on pads, a bit of chiff on attacks." },
+        { ids::filterType, "Low-pass: takes the highs away (the usual). High-pass: takes the lows away, thin. Band-pass: only a band in "
+                           "the middle, nasal." },
+        { ids::cutoff, "Where the filter starts working. Lower is darker." },
+        { ids::resonance, "A peak at the cutoff: from smooth to a squelchy, whistling filter." },
+        { ids::drive, "Overdrives the oscillators into the filter: warmer and fatter, then gritty." },
+        { ids::keyTrack, "How much the cutoff follows the keyboard: 100 % keeps high notes as bright as low ones." },
+        { ids::envAmount, "How far the filter envelope moves the cutoff, in semitones; negative closes it instead." },
+        { ids::fAttack, "How long the filter envelope takes to open." },
+        { ids::fDecay, "How long it then takes to fall to its sustain." },
+        { ids::fSustain, "Where the filter envelope stays while the key is held." },
+        { ids::fRelease, "How long it takes to close after the key is let go." },
+        { ids::attack, "How long a note takes to come in: short for plucks and bass, long for pads that swell." },
+        { ids::decay, "How long the note takes to fall to the sustain level." },
+        { ids::sustain, "How loud the note stays while the key is held." },
+        { ids::release, "How long the note rings after the key is let go." },
+        { ids::velocity, "How much playing harder makes it louder. 0: every note the same." },
+        { ids::volume, "The synth's output level." },
+        { ids::lfoShape[0], "The LFO's wave: Sine and Triangle swing smoothly, Square jumps, Random picks a new value each cycle." },
+        { ids::lfoTarget[0], "What the LFO moves: Pitch (vibrato), Cutoff (wah), Shape (moving wavetable), Volume (tremolo) or Pan." },
+        { ids::lfoRate[0], "How fast the LFO swings (with Sync off)." },
+        { ids::lfoSync[0], "Locks the LFO to the song's tempo; Division sets the length of one cycle." },
+        { ids::lfoDivision[0], "One LFO cycle in notes, with Sync on." },
+        { ids::lfoAmount[0], "How strongly the LFO moves its target: on Pitch 10 % is a gentle vibrato, 100 % is two semitones." },
+        { ids::mode, "Poly: chords, 8 notes. Mono: one note, every key starts it again (bass). Legato: one note, held keys slide "
+                     "without a new attack (leads)." },
+        { ids::unison, "Copies of each note, detuned against each other: 1 is clean, 3 or 4 the big supersaw." },
+        { ids::detune, "How far the unison copies spread, in cents." },
+        { ids::width, "How far the unison copies spread left and right." },
+        { ids::glide, "Mono and Legato: the time a note takes to slide to the next one. Off: it jumps." },
+    };
+    auto key = id;
+    for (auto prefix : { "syn_o2_", "syn_l2_" })
+        if (id.startsWith (prefix))
+            key = id.replace (prefix, juce::String (prefix).replace ("2", "1"));
+    const auto it = texts.find (key);
+    return it != texts.end() ? it->second : juce::String();
+}
+
+juce::String SynthModule::getHelp (const juce::String& id) const
+{
+    if (id.startsWith ("chr_"))
+        return ChorusModule::help (id);
+    if (id.startsWith ("dly_"))
+        return DelayModule::help (id);
+    if (id.startsWith ("rev_"))
+        return ReverbModule::help (id);
+    return help (id);
+}
+
+juce::StringArray SynthModule::getPresetParameterIds() const
+{
+    // Every parameter but the synth's own on/off: the effects' switches are part of a sound. Read from a layout
+    // built once into a throwaway processor (a layout cannot be listed on its own).
+    struct Collector : juce::AudioProcessor
+    {
+        const juce::String getName() const override { return {}; }
+        void prepareToPlay (double, int) override {}
+        void releaseResources() override {}
+        void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
+        double getTailLengthSeconds() const override { return 0; }
+        bool acceptsMidi() const override { return false; }
+        bool producesMidi() const override { return false; }
+        juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+        bool hasEditor() const override { return false; }
+        int getNumPrograms() override { return 1; }
+        int getCurrentProgram() override { return 0; }
+        void setCurrentProgram (int) override {}
+        const juce::String getProgramName (int) override { return {}; }
+        void changeProgramName (int, const juce::String&) override {}
+        void getStateInformation (juce::MemoryBlock&) override {}
+        void setStateInformation (const void*, int) override {}
+    };
+    static const juce::StringArray all = [this] {
+        Collector processor;
+        juce::AudioProcessorValueTreeState::ParameterLayout layout;
+        addParameters (layout);
+        juce::AudioProcessorValueTreeState state (processor, nullptr, "Ids", std::move (layout));
+        juce::StringArray names;
+        for (auto* p : processor.getParameters())
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p); ranged != nullptr && ranged->paramID != ids::on)
+                names.add (ranged->paramID);
+        return names;
+    }();
+    return all;
+}
+
+void SynthModule::attach (juce::AudioProcessorValueTreeState& s)
+{
+    enable = param (s, ids::on);
+    for (int o = 0; o < 2; ++o)
+        osc[o] = { param (s, ids::wave[o]), param (s, ids::table[o]), param (s, ids::shape[o]), param (s, ids::octave[o]),
+                   param (s, ids::semi[o]), param (s, ids::fine[o]), param (s, ids::level[o]) };
+    for (int i = 0; i < 2; ++i)
+        lfo[i] = { param (s, ids::lfoShape[i]), param (s, ids::lfoTarget[i]), param (s, ids::lfoRate[i]), param (s, ids::lfoSync[i]),
+                   param (s, ids::lfoDivision[i]), param (s, ids::lfoAmount[i]) };
+    sub = param (s, ids::sub);
+    noise = param (s, ids::noise);
+    filterType = param (s, ids::filterType);
+    cutoff = param (s, ids::cutoff);
+    resonance = param (s, ids::resonance);
+    drive = param (s, ids::drive);
+    keyTrack = param (s, ids::keyTrack);
+    envAmount = param (s, ids::envAmount);
+    fAttack = param (s, ids::fAttack);
+    fDecay = param (s, ids::fDecay);
+    fSustain = param (s, ids::fSustain);
+    fRelease = param (s, ids::fRelease);
+    attack = param (s, ids::attack);
+    decay = param (s, ids::decay);
+    sustain = param (s, ids::sustain);
+    release = param (s, ids::release);
+    velocity = param (s, ids::velocity);
+    volume = param (s, ids::volume);
+    mode = param (s, ids::mode);
+    unison = param (s, ids::unison);
+    detune = param (s, ids::detune);
+    width = param (s, ids::width);
+    glide = param (s, ids::glide);
+    chorus.attach (s);
+    delay.attach (s);
+    reverb.attach (s);
+}
+
+Settings SynthModule::readSettings() const
+{
+    Settings s;
+    for (int o = 0; o < 2; ++o)
+    {
+        auto& d = s.osc[o];
+        d.wave = (Wave) juce::roundToInt (val (osc[o].wave));
+        d.table = juce::jlimit (0, Wavetables::count() - 1, juce::roundToInt (val (osc[o].table)));
+        d.shape = val (osc[o].shape);
+        d.octave = val (osc[o].octave);
+        d.semitones = val (osc[o].semi);
+        d.cents = val (osc[o].fine);
+        d.level = val (osc[o].level);
+    }
+    s.sub = val (sub);
+    s.noise = val (noise);
+    s.filter = (FilterType) juce::roundToInt (val (filterType));
+    s.cutoff = val (cutoff);
+    s.resonance = val (resonance);
+    s.drive = val (drive);
+    s.keyTrack = val (keyTrack);
+    s.envAmount = val (envAmount);
+    s.filterEnv = { val (fAttack), val (fDecay), val (fSustain), val (fRelease) };
+    s.amp = { val (attack), val (decay), val (sustain), val (release) };
+    s.velocity = val (velocity);
+    s.volume = juce::Decibels::decibelsToGain (val (volume));
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& l = s.lfo[i];
+        l.shape = (LfoShape) juce::roundToInt (val (lfo[i].shape));
+        l.target = (LfoTarget) juce::roundToInt (val (lfo[i].target));
+        l.rate = val (lfo[i].rate);
+        l.sync = val (lfo[i].sync) > 0.5f;
+        l.beats = lfoDivisionBeats[juce::jlimit (0, (int) std::size (lfoDivisionBeats) - 1, juce::roundToInt (val (lfo[i].division)))];
+        l.amount = val (lfo[i].amount);
+    }
+    s.mode = (VoiceMode) juce::roundToInt (val (mode));
+    s.unison = juce::roundToInt (val (unison));
+    s.detune = val (detune);
+    s.width = val (width);
+    s.glide = val (glide);
+    return s;
+}
+
+void SynthModule::prepare (double sampleRate, int maxBlock, int numChannels)
+{
+    engine.prepare (sampleRate);
+    scratch.assign ((size_t) maxBlock, 0.0f);
+    chorus.prepare (sampleRate, maxBlock, 2);
+    delay.prepare (sampleRate, maxBlock, 2);
+    reverb.prepare (sampleRate, maxBlock, 2);
+    juce::ignoreUnused (numChannels);
+}
+
+void SynthModule::reset()
+{
+    engine.reset();
+    chorus.reset();
+    delay.reset();
+    reverb.reset();
+}
+
+void SynthModule::setTempo (double bpm)
+{
+    if (bpm > 20.0)
+        tempo = bpm;
+    delay.setTempo (bpm);
+}
+
+void SynthModule::process (float* const* channels, int numChannels, int n)
+{
+    jassert (n <= (int) scratch.size());
+    float* left = channels[0];
+    float* right = numChannels > 1 ? channels[1] : scratch.data();
+    juce::FloatVectorOperations::clear (left, n);
+    juce::FloatVectorOperations::clear (right, n);
+    engine.render (left, right, n, readSettings(), tempo);
+
+    float* stereo[2] { left, right };
+    for (EffectModule* fx : { (EffectModule*) &chorus, (EffectModule*) &delay, (EffectModule*) &reverb })
+        if (fx->isOn())
+            fx->process (stereo, 2, n);
+        else
+            fx->processBypassed();
+    if (numChannels == 1)
+    {
+        juce::FloatVectorOperations::add (left, right, n);
+        juce::FloatVectorOperations::multiply (left, 0.5f, n);
+    }
+}
+
+size_t SynthModule::getMemoryEstimate (double rate) const
+{
+    return (size_t) Wavetables::count() * Wavetables::frames * Wavetables::levels * (Wavetables::size + 1) * sizeof (float)
+         + delay.getMemoryEstimate (rate) + reverb.getMemoryEstimate (rate);
+}
+
+std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
+{
+    // Choices by index. Wave: 0 Saw, 1 Square, 2 Triangle, 3 Sine, 4 Wavetable. Table: 0 Analog, 1 Vowel, 2 Sweep, 3 Organ.
+    // LFO target: 0 Pitch, 1 Cutoff, 2 Shape, 3 Volume, 4 Pan. Mode: 0 Poly, 1 Mono, 2 Legato.
+    // Delay division: 0 1/4, 1 1/8 dotted, 2 1/8. The effects are off unless a preset turns them on.
+    using C = ChorusModule::ids;
+    using D = DelayModule::ids;
+    using R = ReverbModule::ids;
+    return {
+        { "Init", { { C::on, 0 } }, "Basic", "two saws, nothing else: start here" },
+
+        { "Synthwave lead",
+          { { ids::wave[0], 0 }, { ids::wave[1], 1 }, { ids::shape[1], 0.3f }, { ids::fine[1], 8 }, { ids::level[1], 0.5f },
+            { ids::unison, 2 }, { ids::detune, 15 }, { ids::width, 0.7f }, { ids::mode, 2 }, { ids::glide, 60 },
+            { ids::cutoff, 2800 }, { ids::resonance, 0.3f }, { ids::envAmount, 18 }, { ids::fDecay, 600 }, { ids::fSustain, 0.3f },
+            { ids::attack, 5 }, { ids::sustain, 0.9f }, { ids::release, 300 },
+            { ids::lfoTarget[0], 0 }, { ids::lfoRate[0], 5.5f }, { ids::lfoAmount[0], 0.08f },
+            { C::on, 1 }, { C::mix, 0.3f }, { D::on, 1 }, { D::sync, 1 }, { D::division, 1 }, { D::feedback, 0.35f }, { D::mix, 0.22f },
+            { R::on, 1 }, { R::mix, 0.18f }, { R::size, 0.5f }, { R::decay, 2.0f } },
+          "Synthwave", "saw and pulse, glide, dotted echo" },
+        { "Synthwave bass",
+          { { ids::wave[0], 0 }, { ids::octave[0], -1 }, { ids::wave[1], 1 }, { ids::octave[1], -1 }, { ids::fine[1], 0 }, { ids::level[1], 0.4f },
+            { ids::sub, 0.5f }, { ids::mode, 1 }, { ids::drive, 0.3f },
+            { ids::cutoff, 400 }, { ids::resonance, 0.25f }, { ids::envAmount, 24 }, { ids::fAttack, 1 }, { ids::fDecay, 220 }, { ids::fSustain, 0.15f },
+            { ids::attack, 1 }, { ids::decay, 200 }, { ids::sustain, 0.85f }, { ids::release, 80 }, { C::on, 0 } },
+          "Synthwave", "plucky octave-down saw, for 8th-note lines" },
+
+        { "Ambient pad",
+          { { ids::wave[0], 4 }, { ids::table[0], 0 }, { ids::shape[0], 0.35f }, { ids::level[0], 0.7f },
+            { ids::wave[1], 4 }, { ids::table[1], 1 }, { ids::shape[1], 0.5f }, { ids::fine[1], -10 }, { ids::level[1], 0.5f },
+            { ids::unison, 3 }, { ids::detune, 18 }, { ids::width, 0.9f },
+            { ids::cutoff, 2500 }, { ids::resonance, 0.1f }, { ids::envAmount, 6 }, { ids::fAttack, 1500 }, { ids::fDecay, 3000 }, { ids::fSustain, 0.6f },
+            { ids::fRelease, 3000 }, { ids::attack, 1200 }, { ids::decay, 2000 }, { ids::sustain, 0.85f }, { ids::release, 3500 },
+            { ids::lfoShape[0], 1 }, { ids::lfoTarget[0], 2 }, { ids::lfoRate[0], 0.15f }, { ids::lfoAmount[0], 0.5f },
+            { ids::lfoTarget[1], 1 }, { ids::lfoRate[1], 0.08f }, { ids::lfoAmount[1], 0.2f },
+            { C::on, 1 }, { C::mix, 0.5f }, { D::on, 1 }, { D::sync, 1 }, { D::division, 0 }, { D::feedback, 0.45f }, { D::mix, 0.2f },
+            { R::on, 1 }, { R::mix, 0.4f }, { R::size, 0.85f }, { R::decay, 6.0f } },
+          "Ambient", "slow, moving wavetables in a big room" },
+        { "Glass drift",
+          { { ids::wave[0], 4 }, { ids::table[0], 2 }, { ids::shape[0], 0.6f }, { ids::wave[1], 3 }, { ids::octave[1], 1 }, { ids::fine[1], 4 },
+            { ids::level[1], 0.3f }, { ids::cutoff, 7000 }, { ids::keyTrack, 0.8f }, { ids::attack, 4 }, { ids::decay, 1800 },
+            { ids::sustain, 0.25f }, { ids::release, 2500 }, { ids::velocity, 0.7f }, { ids::volume, 6 },
+            { ids::lfoTarget[0], 2 }, { ids::lfoSync[0], 1 }, { ids::lfoDivision[0], 2 }, { ids::lfoAmount[0], 0.4f },
+            { C::on, 1 }, { C::mix, 0.4f }, { D::on, 1 }, { D::sync, 1 }, { D::division, 1 }, { D::feedback, 0.5f }, { D::mix, 0.3f },
+            { R::on, 1 }, { R::mix, 0.35f }, { R::size, 0.75f }, { R::decay, 4.5f } },
+          "Ambient", "bell-like plucks that echo away" },
+
+        { "Indie keys",
+          { { ids::wave[0], 2 }, { ids::shape[0], 0.3f }, { ids::wave[1], 4 }, { ids::table[1], 3 }, { ids::shape[1], 0.4f }, { ids::octave[1], 1 },
+            { ids::fine[1], 0 }, { ids::level[1], 0.35f }, { ids::cutoff, 4000 }, { ids::resonance, 0.05f }, { ids::keyTrack, 0.7f },
+            { ids::envAmount, 10 }, { ids::fDecay, 500 }, { ids::fSustain, 0.2f }, { ids::attack, 2 }, { ids::decay, 1200 },
+            { ids::sustain, 0.35f }, { ids::release, 400 }, { ids::velocity, 0.7f },
+            { ids::lfoTarget[0], 3 }, { ids::lfoRate[0], 4.5f }, { ids::lfoAmount[0], 0.15f },
+            { C::on, 1 }, { C::mix, 0.35f }, { R::on, 1 }, { R::mix, 0.2f }, { R::size, 0.4f } },
+          "Indie", "soft organ-ish keys with a wobble" },
+
+        { "Punk-friendly bass",
+          { { ids::wave[0], 1 }, { ids::shape[0], 0.15f }, { ids::octave[0], -1 }, { ids::wave[1], 0 }, { ids::octave[1], -1 }, { ids::fine[1], 5 },
+            { ids::level[1], 0.6f }, { ids::sub, 0.35f }, { ids::drive, 0.6f }, { ids::mode, 1 },
+            { ids::cutoff, 1200 }, { ids::resonance, 0.15f }, { ids::envAmount, 12 }, { ids::fDecay, 150 }, { ids::fSustain, 0.4f },
+            { ids::attack, 1 }, { ids::decay, 150 }, { ids::sustain, 0.9f }, { ids::release, 60 }, { C::on, 0 } },
+          "Punk", "driven square and saw that sits with guitars" },
+    };
+}
+
+// --- Page -------------------------------------------------------------------------------------------
+
+namespace
+{
+    juce::ComboBox* styledBox (juce::ComboBox* box)
+    {
+        box->setColour (juce::ComboBox::backgroundColourId, palette::panelRaised);
+        box->setColour (juce::ComboBox::outlineColourId, palette::outline);
+        box->setColour (juce::ComboBox::textColourId, palette::text);
+        box->setColour (juce::ComboBox::arrowColourId, palette::textDim);
+        return box;
+    }
+
+    // One cycle of an oscillator as it is set now, Shape and wavetable included.
+    class OscPicture : public juce::Component, private juce::Timer
+    {
+    public:
+        OscPicture (juce::AudioProcessorValueTreeState& s, int index, juce::Colour c) : state (s), osc (index), colour (c) { startTimerHz (15); }
+
+        void paint (juce::Graphics& g) override
+        {
+            auto v = [this] (const char* id) { return state.getRawParameterValue (id)->load(); };
+            const auto wave = (Wave) juce::roundToInt (v (SynthModule::ids::wave[osc]));
+            const int table = juce::roundToInt (v (SynthModule::ids::table[osc]));
+            const float shape = v (SynthModule::ids::shape[osc]), level = v (SynthModule::ids::level[osc]);
+            auto r = getLocalBounds().toFloat();
+            g.setColour (palette::background);
+            g.fillRoundedRectangle (r, 6.0f);
+            r = r.reduced (8.0f, 6.0f);
+            g.setColour (palette::outline);
+            g.drawHorizontalLine ((int) r.getCentreY(), r.getX(), r.getRight());
+            juce::Path p;
+            const auto& tables = Wavetables::get();
+            for (int i = 0; i <= 200; ++i)
+            {
+                const float ph = (float) i / 200.0f;
+                const float y = wave == Wave::table ? tables.sample (table, shape, std::min (ph, 0.9999f), 3) : basicWave (wave, std::fmod (ph, 1.0f), 0.0f, shape);
+                const juce::Point<float> pt (r.getX() + ph * r.getWidth(), r.getCentreY() - 0.45f * r.getHeight() * y);
+                i == 0 ? p.startNewSubPath (pt) : p.lineTo (pt);
+            }
+            g.setColour (colour.withAlpha (level > 0.001f ? 1.0f : 0.3f));
+            g.strokePath (p, juce::PathStrokeType (2.0f));
+        }
+
+    private:
+        void timerCallback() override { repaint(); }
+        juce::AudioProcessorValueTreeState& state;
+        int osc;
+        juce::Colour colour;
+    };
+
+    // A titled box on the page: a picture, a few lines of menus and switches, then its knobs.
+    class Section : public juce::Component
+    {
+    public:
+        Section (juce::AudioProcessorValueTreeState& s, const SynthModule& m, const juce::String& t, juce::Colour c)
+            : state (s), module (m), title (t), colour (c) {}
+
+        void knob (const char* id, const char* label)
+        {
+            addAndMakeVisible (knobs.add (new Knob (state, id, label, colour, module.getHelp (id))));
+        }
+        void choice (int line, const char* id, const juce::StringArray& items)
+        {
+            auto* box = styledBox (boxes.add (new juce::ComboBox()));
+            box->addItemList (items, 1);
+            box->setTooltip (module.getHelp (id));
+            boxAttachments.add (new juce::AudioProcessorValueTreeState::ComboBoxAttachment (state, id, *box));
+            add (line, box);
+        }
+        void toggle (int line, const char* id, const char* label)
+        {
+            auto* b = buttons.add (new OnOffButton (label));
+            b->setTooltip (module.getHelp (id));
+            buttonAttachments.add (new juce::AudioProcessorValueTreeState::ButtonAttachment (state, id, *b));
+            add (line, b);
+        }
+        void picture (std::unique_ptr<juce::Component> c, int height)
+        {
+            pic = std::move (c);
+            picHeight = height;
+            addAndMakeVisible (*pic);
+        }
+        int numLines() const { return (int) lines.size(); }
+        int pictureHeight() const { return pic != nullptr ? picHeight : 0; }
+        // Lines and picture this section shares with its row, so the knobs line up.
+        int rowLines = 0, rowPicture = 0;
+
+        void paint (juce::Graphics& g) override
+        {
+            auto r = getLocalBounds().toFloat();
+            g.setColour (palette::panelRaised.withAlpha (0.5f));
+            g.fillRoundedRectangle (r, 10.0f);
+            g.setColour (palette::outline);
+            g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
+            auto head = getLocalBounds().reduced (12, 8).removeFromTop (18);
+            g.setColour (colour);
+            g.fillRoundedRectangle (head.removeFromLeft (4).toFloat().reduced (0.0f, 2.0f), 2.0f);
+            head.removeFromLeft (8);
+            g.setColour (palette::text);
+            g.setFont (DieslLookAndFeel::font (12.5f, true));
+            g.drawText (title, head, juce::Justification::centredLeft);
+        }
+
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (10, 8);
+            r.removeFromTop (24);
+            if (rowPicture > 0)
+            {
+                auto p = r.removeFromTop (rowPicture);
+                if (pic != nullptr)
+                    pic->setBounds (p);
+                r.removeFromTop (8);
+            }
+            for (int l = 0; l < rowLines; ++l)
+            {
+                auto line = r.removeFromTop (28);
+                r.removeFromTop (6);
+                if (l >= (int) lines.size())
+                    continue;
+                const int count = (int) lines[(size_t) l].size();
+                const int w = (line.getWidth() - 6 * (count - 1)) / std::max (1, count);
+                for (auto* c : lines[(size_t) l])
+                {
+                    c->setBounds (line.removeFromLeft (w));
+                    line.removeFromLeft (6);
+                }
+            }
+            Knob::layoutRow (knobs, r);
+        }
+
+    private:
+        void add (int line, juce::Component* c)
+        {
+            if ((int) lines.size() <= line)
+                lines.resize ((size_t) line + 1);
+            lines[(size_t) line].push_back (c);
+            addAndMakeVisible (c);
+        }
+
+        juce::AudioProcessorValueTreeState& state;
+        const SynthModule& module;
+        juce::String title;
+        juce::Colour colour;
+        juce::OwnedArray<Knob> knobs;
+        juce::OwnedArray<juce::ComboBox> boxes;
+        juce::OwnedArray<OnOffButton> buttons;
+        juce::OwnedArray<juce::AudioProcessorValueTreeState::ComboBoxAttachment> boxAttachments;
+        juce::OwnedArray<juce::AudioProcessorValueTreeState::ButtonAttachment> buttonAttachments;
+        std::vector<std::vector<juce::Component*>> lines;
+        std::unique_ptr<juce::Component> pic;
+        int picHeight = 0;
+    };
+
+    // Three rows: the sources, the filter and envelopes, then modulation, voicing and the effects.
+    class SynthPage : public juce::Component
+    {
+    public:
+        SynthPage (juce::AudioProcessorValueTreeState& s, const SynthModule& m)
+        {
+            using I = SynthModule::ids;
+            const juce::Colour pink (SynthModule::info.colour), violet (0xff9b7bff), cyan (0xff4fd6e8), amber (0xfff5a524);
+            for (int o = 0; o < 2; ++o)
+            {
+                auto* osc = section (0, s, m, o == 0 ? "OSC 1" : "OSC 2", pink, 5);
+                osc->picture (std::make_unique<OscPicture> (s, o, pink), 56);
+                osc->choice (0, I::wave[o], SynthModule::waveNames());
+                osc->choice (0, I::table[o], Wavetables::names());
+                osc->knob (I::octave[o], "Octave");
+                osc->knob (I::semi[o], "Semi");
+                osc->knob (I::fine[o], "Fine");
+                osc->knob (I::shape[o], "Shape");
+                osc->knob (I::level[o], "Level");
+            }
+            auto* extra = section (0, s, m, "SUB / NOISE", pink, 2);
+            extra->knob (I::sub, "Sub");
+            extra->knob (I::noise, "Noise");
+
+            auto* filter = section (1, s, m, "FILTER", cyan, 5);
+            filter->choice (0, I::filterType, { "Low-pass", "High-pass", "Band-pass" });
+            filter->knob (I::cutoff, "Cutoff");
+            filter->knob (I::resonance, "Reso");
+            filter->knob (I::drive, "Drive");
+            filter->knob (I::keyTrack, "Key");
+            filter->knob (I::envAmount, "Env");
+            auto* fenv = section (1, s, m, "FILTER ENVELOPE", cyan, 4);
+            fenv->knob (I::fAttack, "Attack");
+            fenv->knob (I::fDecay, "Decay");
+            fenv->knob (I::fSustain, "Sustain");
+            fenv->knob (I::fRelease, "Release");
+            auto* amp = section (1, s, m, "AMP", amber, 6);
+            amp->knob (I::attack, "Attack");
+            amp->knob (I::decay, "Decay");
+            amp->knob (I::sustain, "Sustain");
+            amp->knob (I::release, "Release");
+            amp->knob (I::velocity, "Velocity");
+            amp->knob (I::volume, "Volume");
+
+            for (int i = 0; i < 2; ++i)
+            {
+                auto* lfo = section (2, s, m, i == 0 ? "LFO 1" : "LFO 2", violet, 3);
+                lfo->choice (0, I::lfoShape[i], { "Sine", "Triangle", "Square", "Random" });
+                lfo->choice (0, I::lfoTarget[i], { "Pitch", "Cutoff", "Shape", "Volume", "Pan" });
+                lfo->toggle (1, I::lfoSync[i], "SYNC");
+                lfo->choice (1, I::lfoDivision[i], SynthModule::lfoDivisionNames());
+                lfo->knob (I::lfoRate[i], "Rate");
+                lfo->knob (I::lfoAmount[i], "Amount");
+            }
+            auto* voice = section (2, s, m, "VOICES", violet, 4);
+            voice->choice (0, I::mode, { "Poly", "Mono", "Legato" });
+            voice->knob (I::unison, "Unison");
+            voice->knob (I::detune, "Detune");
+            voice->knob (I::width, "Width");
+            voice->knob (I::glide, "Glide");
+            auto* fx = section (2, s, m, "EFFECTS", juce::Colour (ReverbModule::info.colour), 5);
+            fx->toggle (0, ChorusModule::ids::on, "CHORUS");
+            fx->toggle (0, DelayModule::ids::on, "DELAY");
+            fx->toggle (0, ReverbModule::ids::on, "REVERB");
+            fx->choice (1, DelayModule::ids::division, DelayModule::divisionNames());
+            fx->knob (ChorusModule::ids::mix, "Chorus");
+            fx->knob (DelayModule::ids::feedback, "Repeats");
+            fx->knob (DelayModule::ids::mix, "Delay");
+            fx->knob (ReverbModule::ids::size, "Size");
+            fx->knob (ReverbModule::ids::mix, "Reverb");
+
+            for (auto& row : rows)
+            {
+                int lines = 0, picture = 0;
+                for (auto& [sec, weight] : row)
+                {
+                    lines = std::max (lines, sec->numLines());
+                    picture = std::max (picture, sec->pictureHeight());
+                }
+                for (auto& [sec, weight] : row)
+                {
+                    sec->rowLines = lines;
+                    sec->rowPicture = picture;
+                }
+            }
+        }
+
+        void resized() override
+        {
+            auto r = getLocalBounds();
+            int fixed = 0;
+            for (auto& row : rows)
+                fixed += height (row);
+            const int gap = std::max (8, (r.getHeight() - fixed) / 2);
+            for (auto& row : rows)
+            {
+                auto line = r.removeFromTop (height (row));
+                r.removeFromTop (gap);
+                int total = 0;
+                for (auto& [sec, weight] : row)
+                    total += weight;
+                const int room = line.getWidth() - 10 * ((int) row.size() - 1);
+                for (auto& [sec, weight] : row)
+                {
+                    sec->setBounds (line.removeFromLeft (room * weight / total));
+                    line.removeFromLeft (10);
+                }
+            }
+        }
+
+    private:
+        Section* section (int row, juce::AudioProcessorValueTreeState& s, const SynthModule& m, const char* title, juce::Colour c, int weight)
+        {
+            auto* sec = sections.add (new Section (s, m, title, c));
+            addAndMakeVisible (sec);
+            rows[(size_t) row].push_back ({ sec, weight });
+            return sec;
+        }
+        static int height (const std::vector<std::pair<Section*, int>>& row)
+        {
+            const auto* sec = row.front().first;
+            return 16 + 24 + (sec->rowPicture > 0 ? sec->rowPicture + 8 : 0) + sec->rowLines * 34 + Knob::rowHeight;
+        }
+
+        juce::OwnedArray<Section> sections;
+        std::array<std::vector<std::pair<Section*, int>>, 3> rows;
+    };
+} // namespace
+
+std::unique_ptr<juce::Component> SynthModule::createPage (juce::AudioProcessorValueTreeState& state)
+{
+    return std::make_unique<SynthPage> (state, *this);
+}
+
+} // namespace diesl

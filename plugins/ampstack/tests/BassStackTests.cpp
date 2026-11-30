@@ -4,32 +4,12 @@
 #include "shared/chain/ChainEditor.h"
 #include "shared/core/LibraryFolder.h"
 #include "shared/presets/BlockPresets.h"
+#include "shared/tests/AllocationCounter.h"
 #include "shared/tests/ModuleTestHelpers.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
-#include <cstdlib>
-#include <new>
 #include <numbers>
-
-// Counts heap allocations on the thread that asks for it, for the "no allocation in processBlock" check. Every
-// other allocation passes straight through to malloc.
-namespace
-{
-thread_local bool countAllocations = false;
-std::atomic<int> allocations { 0 };
-} // namespace
-
-void* operator new (std::size_t size)
-{
-    if (countAllocations)
-        ++allocations;
-    if (void* p = std::malloc (size == 0 ? 1 : size))
-        return p;
-    throw std::bad_alloc();
-}
-void operator delete (void* p) noexcept { std::free (p); }
-void operator delete (void* p, std::size_t) noexcept { std::free (p); }
 
 using namespace diesl;
 using namespace bassstack;

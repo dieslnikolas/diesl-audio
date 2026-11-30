@@ -28,7 +28,7 @@ struct KitItem
 inline const std::array<KitItem, 15>& soundKit()
 {
     auto space = [] (int i) {
-        const auto& s = openAirSpaces()[(size_t) i];
+        const auto& s = diesl::openAirSpaces()[(size_t) i];
         return KitItem { s.id, Library::Kind::cab, s.folder, s.title, s.usedFor, s.url, s.credit, true };
     };
     static const std::array<KitItem, 15> items { {

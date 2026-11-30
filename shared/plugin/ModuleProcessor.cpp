@@ -32,9 +32,12 @@ namespace
     }
 } // namespace
 
-// Main stereo in / out; a module that ducks gets a sidechain input too, off until the host routes it.
+// Main stereo in / out; a module that ducks gets a sidechain input too, off until the host routes it. An
+// instrument has a stereo output only.
 juce::AudioProcessor::BusesProperties ModuleProcessor::busesFor (const EffectModule& m)
 {
+    if (m.isInstrument())
+        return BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true);
     auto buses = BusesProperties()
                      .withInput ("Input", juce::AudioChannelSet::stereo(), true)
                      .withOutput ("Output", juce::AudioChannelSet::stereo(), true);
@@ -80,6 +83,8 @@ bool ModuleProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     const auto in = layouts.getMainInputChannelSet(), out = layouts.getMainOutputChannelSet();
     const bool inOk = in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo();
     const bool outOk = out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo();
+    if (module->isInstrument())
+        return outOk && in.isDisabled();
     bool sideOk = true;
     if (layouts.inputBuses.size() > 1)
     {
@@ -98,14 +103,14 @@ void ModuleProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     setLatencySamples (module->getLatencySamples());
 }
 
-void ModuleProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void ModuleProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     if (auto* head = getPlayHead())
         if (auto pos = head->getPosition())
             if (auto bpm = pos->getBpm(); bpm.hasValue())
                 module->setTempo (*bpm);
-    const int numIn = getMainBusNumInputChannels(), numOut = getMainBusNumOutputChannels();
+    const int numIn = module->isInstrument() ? 0 : getMainBusNumInputChannels(), numOut = getMainBusNumOutputChannels();
     // A mono input feeds both outputs.
     for (int c = numIn; c < numOut; ++c)
         if (numIn > 0)
@@ -115,10 +120,10 @@ void ModuleProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
     const int total = buffer.getNumSamples();
     for (int start = 0; start < total; start += maxBlock)
-        processChunk (buffer, start, std::min (maxBlock, total - start));
+        processChunk (buffer, midi, start, std::min (maxBlock, total - start));
 }
 
-void ModuleProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start, int n)
+void ModuleProcessor::processChunk (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, int start, int n)
 {
     const int channels = std::min (buffer.getNumChannels(), std::max (1, getMainBusNumOutputChannels()));
     storeMax (inputPeak, peakOf (buffer, channels, start, n));
@@ -143,7 +148,29 @@ void ModuleProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start,
                     if (const int index = getChannelIndexInProcessBlockBuffer (true, 1, c); index < buffer.getNumChannels())
                         key[keyChannels++] = buffer.getReadPointer (index, start);
         module->setSidechain (keyChannels > 0 ? key : nullptr, keyChannels);
-        module->process (ptrs, std::min (channels, 2), n);
+        if (module->isInstrument())
+        {
+            // Split at the MIDI events, so every note starts and stops on its own sample.
+            int done = 0;
+            auto run = [&] (int until) {
+                if (until <= done)
+                    return;
+                float* part[2] { ptrs[0] + done, ptrs[1] != nullptr ? ptrs[1] + done : nullptr };
+                module->process (part, std::min (channels, 2), until - done);
+                done = until;
+            };
+            for (const auto event : midi)
+            {
+                const int at = event.samplePosition - start;
+                if (at < 0 || at >= n)
+                    continue;
+                run (at);
+                module->handleMidi (event.getMessage());
+            }
+            run (n);
+        }
+        else
+            module->process (ptrs, std::min (channels, 2), n);
         module->setSidechain (nullptr, 0);
     }
     else
@@ -221,7 +248,8 @@ ModuleEditor::ModuleEditor (ModuleProcessor& p)
         };
         addAndMakeVisible (lowLatencyButton);
     }
-    addAndMakeVisible (inMeter);
+    if (! p.getModule().isInstrument())
+        addAndMakeVisible (inMeter);
     addAndMakeVisible (outMeter);
     addAndMakeVisible (presetBar);
     page = p.getModule().createPage (p.getState());
@@ -251,7 +279,8 @@ void ModuleEditor::paint (juce::Graphics& g)
     paintBrand (g, bar.removeFromLeft (300), juce::String (info.pluginName).fromFirstOccurrenceOf (" ", false, false), colour);
     g.setColour (palette::textDim);
     g.setFont (DieslLookAndFeel::font (11.5f, true));
-    g.drawText ("IN", meterLabels.withWidth (24), juce::Justification::centredLeft);
+    if (! processor.getModule().isInstrument())
+        g.drawText ("IN", meterLabels.withWidth (24), juce::Justification::centredLeft);
     g.drawText ("OUT", meterLabels.withTrimmedLeft (meterLabels.getWidth() / 2).withWidth (30), juce::Justification::centredLeft);
 
     // Panel, the same as a block's page in AmpStack: colour tab, name, description.
