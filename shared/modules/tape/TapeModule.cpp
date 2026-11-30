@@ -82,8 +82,11 @@ void TapeModule::reset()
     hissState[0] = hissState[1] = 0.0f;
     envelope = crackleLevel = surface = 0.0f;
     for (int c = 0; c < 2; ++c)
-        for (auto* f : { &lowCut[c], &highCut[c], &bump[c], &body[c], &soft[c], &monoSplit[c] })
+    {
+        for (auto* f : { &lowCut[c], &highCut[c], &monoSplit[c] })
             f->reset();
+        warmTone[c].reset();
+    }
     crackleTone.reset();
 }
 
@@ -101,21 +104,18 @@ void TapeModule::setFilters (float a, float w)
     {
         highCut[c].set (Biquad::Type::lowPass, rate, std::min (ageTop (a), rate * 0.45), 0.707);
         lowCut[c].set (Biquad::Type::highPass, rate, ageBottom (a), 0.707);
-        bump[c].set (Biquad::Type::peak, rate, 100.0, 0.9, 4.5 * w);
-        body[c].set (Biquad::Type::peak, rate, 280.0, 0.8, 1.5 * w);
-        soft[c].set (Biquad::Type::highShelf, rate, 7000.0, 0.7, -3.0 * w);
+        warmTone[c].set (rate, w);
     }
 }
 
 float TapeModule::responseDb (float w, float a, double f, double sr)
 {
-    Biquad lc, hc, b, bo, so;
+    Biquad lc, hc;
+    TapeWarmthTone tone;
     hc.set (Biquad::Type::lowPass, sr, std::min (ageTop (a), sr * 0.45), 0.707);
     lc.set (Biquad::Type::highPass, sr, ageBottom (a), 0.707);
-    b.set (Biquad::Type::peak, sr, 100.0, 0.9, 4.5 * w);
-    bo.set (Biquad::Type::peak, sr, 280.0, 0.8, 1.5 * w);
-    so.set (Biquad::Type::highShelf, sr, 7000.0, 0.7, -3.0 * w);
-    return (float) (lc.magnitudeDb (f, sr) + hc.magnitudeDb (f, sr) + b.magnitudeDb (f, sr) + bo.magnitudeDb (f, sr) + so.magnitudeDb (f, sr));
+    tone.set (sr, w);
+    return (float) (lc.magnitudeDb (f, sr) + hc.magnitudeDb (f, sr) + tone.magnitudeDb (f, sr));
 }
 
 void TapeModule::process (float* const* channels, int numChannels, int n)
@@ -126,8 +126,8 @@ void TapeModule::process (float* const* channels, int numChannels, int n)
     const int chans = std::min (numChannels, 2);
     const int size = (int) line[0].size();
     // Warmth pushes the tape a little too: some rounding even at Drive 0.
-    const float g = dbToGain (val (drive) + 3.0f * w);
-    const float asym = 0.12f * w;
+    const float g = dbToGain (val (drive) + tapeWarmthDriveDb (w));
+    const float asym = tapeWarmthAsym (w);
     const float out = dbToGain (val (output));
     const float wowDepth = val (wow), flutterDepth = val (flutter);
     const float hissLevel = val (hiss) > 0.001f ? dbToGain (-80.0f + 42.0f * val (hiss)) : 0.0f;
@@ -187,6 +187,8 @@ void TapeModule::process (float* const* channels, int numChannels, int n)
         float pos = (float) write - delay;
         while (pos < 0.0f)
             pos += (float) size;
+        if (pos >= (float) size) // a hair below zero plus size can round up to size
+            pos -= (float) size;
         const int i0 = (int) pos;
         const float frac = pos - (float) i0;
         const int i1 = (i0 + 1) % size;
@@ -195,9 +197,7 @@ void TapeModule::process (float* const* channels, int numChannels, int n)
         for (int c = 0; c < chans; ++c)
         {
             // Soft tape saturation, a little asymmetric (even harmonics), normalised so quiet sounds keep their level.
-            const float x = channels[c][i] * squeezeGain;
-            const float xs = x + asym * x * x;
-            line[c][(size_t) write] = g > 1.0001f ? std::tanh (g * xs) / g : xs;
+            line[c][(size_t) write] = tapeSaturate (channels[c][i] * squeezeGain, g, asym);
             float y = line[c][(size_t) i0] + frac * (line[c][(size_t) i1] - line[c][(size_t) i0]);
             if (hissLevel > 0.0f)
             {
@@ -205,7 +205,7 @@ void TapeModule::process (float* const* channels, int numChannels, int n)
                 y += hissLevel * hissState[c];
             }
             y += vinyl;
-            y = soft[c].processSample (body[c].processSample (bump[c].processSample (y)));
+            y = warmTone[c].processSample (y);
             ys[c] = highCut[c].processSample (lowCut[c].processSample (y)); // the deep lows go too: removes the DC of the asymmetry
         }
         // Mono lows, as cut into a record: below about 150 Hz both sides move towards their sum.

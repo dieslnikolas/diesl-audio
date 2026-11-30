@@ -1,0 +1,131 @@
+#pragma once
+
+#include "SynthEngine.h"
+#include "shared/core/EffectModule.h"
+#include "shared/modules/chorus/ChorusModule.h"
+#include "shared/modules/delay/DelayModule.h"
+#include "shared/modules/reverb/ReverbModule.h"
+
+#include <vector>
+
+namespace diesl
+{
+
+// Diesl Synth: a small synth of our own for pads, leads and bass (Serum stays the big one). Two oscillators (saw,
+// square, triangle, sine or one of four wavetables) with sub and noise, one filter with drive, two envelopes, two
+// LFOs, unison, 8 voices or mono with glide, then the shared Chorus, Delay and Reverb. An instrument: MIDI in,
+// stereo out; the presets carry the effects with them.
+class SynthModule : public EffectModule
+{
+public:
+    struct ids
+    {
+        static constexpr auto on = "syn_on";
+        // Oscillators: syn_o1_* and syn_o2_*.
+        static constexpr const char* wave[2] { "syn_o1_wave", "syn_o2_wave" };
+        static constexpr const char* table[2] { "syn_o1_table", "syn_o2_table" };
+        static constexpr const char* shape[2] { "syn_o1_shape", "syn_o2_shape" };
+        static constexpr const char* octave[2] { "syn_o1_oct", "syn_o2_oct" };
+        static constexpr const char* semi[2] { "syn_o1_semi", "syn_o2_semi" };
+        static constexpr const char* fine[2] { "syn_o1_fine", "syn_o2_fine" };
+        static constexpr const char* level[2] { "syn_o1_level", "syn_o2_level" };
+        static constexpr auto sub = "syn_sub";
+        static constexpr auto noise = "syn_noise";
+        // Filter and its envelope.
+        static constexpr auto filterType = "syn_flt_type";
+        static constexpr auto cutoff = "syn_cutoff";
+        static constexpr auto resonance = "syn_reso";
+        static constexpr auto drive = "syn_drive";
+        static constexpr auto keyTrack = "syn_keytrack";
+        static constexpr auto envAmount = "syn_fenv";
+        static constexpr auto fAttack = "syn_fa";
+        static constexpr auto fDecay = "syn_fd";
+        static constexpr auto fSustain = "syn_fs";
+        static constexpr auto fRelease = "syn_fr";
+        // Loudness envelope and output.
+        static constexpr auto attack = "syn_a";
+        static constexpr auto decay = "syn_d";
+        static constexpr auto sustain = "syn_s";
+        static constexpr auto release = "syn_r";
+        static constexpr auto velocity = "syn_velocity";
+        static constexpr auto volume = "syn_volume";
+        // LFOs: syn_l1_* and syn_l2_*.
+        static constexpr const char* lfoShape[2] { "syn_l1_shape", "syn_l2_shape" };
+        static constexpr const char* lfoTarget[2] { "syn_l1_dest", "syn_l2_dest" };
+        static constexpr const char* lfoRate[2] { "syn_l1_rate", "syn_l2_rate" };
+        static constexpr const char* lfoSync[2] { "syn_l1_sync", "syn_l2_sync" };
+        static constexpr const char* lfoDivision[2] { "syn_l1_div", "syn_l2_div" };
+        static constexpr const char* lfoAmount[2] { "syn_l1_amount", "syn_l2_amount" };
+        // Voicing.
+        static constexpr auto mode = "syn_mode";
+        static constexpr auto unison = "syn_unison";
+        static constexpr auto detune = "syn_detune";
+        static constexpr auto width = "syn_width";
+        static constexpr auto glide = "syn_glide";
+    };
+    static const ModuleInfo info;
+
+    static const juce::StringArray& waveNames();
+    static const juce::StringArray& lfoDivisionNames();
+    static constexpr float lfoDivisionBeats[] = { 16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 1.5f, 0.75f, 2.0f / 3.0f, 1.0f / 3.0f };
+
+    SynthModule();
+
+    const ModuleInfo& getInfo() const override { return info; }
+    void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout&) const override;
+    juce::String getHelp (const juce::String& paramId) const override;
+    static juce::String help (const juce::String& paramId);
+
+    void attach (juce::AudioProcessorValueTreeState&) override;
+    void prepare (double sampleRate, int maxBlock, int numChannels) override;
+    void reset() override;
+    void process (float* const* channels, int numChannels, int numSamples) override;
+    std::unique_ptr<juce::Component> createPage (juce::AudioProcessorValueTreeState&) override;
+    std::vector<FactoryBlockPreset> getFactoryPresets() const override { return factoryPresets(); }
+    static std::vector<FactoryBlockPreset> factoryPresets();
+    // The synth's own parameters and the effects', so a preset carries its chorus, echo and room.
+    juce::StringArray getPresetParameterIds() const override;
+
+    bool isInstrument() const override { return true; }
+    void handleMidi (const juce::MidiMessage& m) override
+    {
+        engine.setMode ((synth::VoiceMode) juce::roundToInt (val (mode)));
+        engine.handleMidi (m);
+    }
+
+    void setTempo (double bpm) override;
+    double getTailSeconds() const override { return 15.0 + delay.getTailSeconds(); }
+    juce::Point<int> getEditorSize() const override { return { 1280, 820 }; }
+    size_t getMemoryEstimate (double rate) const override;
+    void saveExtraState (juce::XmlElement& xml) const override { reverb.saveExtraState (xml); }
+    void loadExtraState (const juce::XmlElement& xml) override { reverb.loadExtraState (xml); }
+
+    // The knobs as the engine takes them (message or audio thread; reads the parameters).
+    synth::Settings readSettings() const;
+    const synth::Engine& getEngine() const { return engine; }
+
+private:
+    synth::Engine engine;
+    ChorusModule chorus;
+    DelayModule delay;
+    ReverbModule reverb;
+    std::vector<float> scratch;
+    double tempo = 120.0;
+
+    struct Osc
+    {
+        std::atomic<float>* wave = nullptr, *table = nullptr, *shape = nullptr, *octave = nullptr, *semi = nullptr, *fine = nullptr,
+                          *level = nullptr;
+    } osc[2];
+    struct Lfo
+    {
+        std::atomic<float>* shape = nullptr, *target = nullptr, *rate = nullptr, *sync = nullptr, *division = nullptr, *amount = nullptr;
+    } lfo[2];
+    std::atomic<float>* sub = nullptr, *noise = nullptr, *filterType = nullptr, *cutoff = nullptr, *resonance = nullptr, *drive = nullptr,
+                      *keyTrack = nullptr, *envAmount = nullptr, *fAttack = nullptr, *fDecay = nullptr, *fSustain = nullptr,
+                      *fRelease = nullptr, *attack = nullptr, *decay = nullptr, *sustain = nullptr, *release = nullptr,
+                      *velocity = nullptr, *volume = nullptr, *mode = nullptr, *unison = nullptr, *detune = nullptr, *width = nullptr,
+                      *glide = nullptr;
+};
+
+} // namespace diesl

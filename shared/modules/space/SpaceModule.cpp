@@ -21,7 +21,7 @@ void SpaceModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLa
     addFloat (layout, ids::range, "Space Range", Range (1.0f, 24.0f), 9.0f, formatDb);
     addFloat (layout, ids::speed, "Space Speed", skewed (20.0f, 1000.0f, 150.0f), 150.0f, formatMs);
     addFloat (layout, ids::low, "Space Low", skewed (20.0f, 2000.0f, 200.0f), 40.0f, formatHz);
-    addFloat (layout, ids::high, "Space High", skewed (500.0f, 20000.0f, 5000.0f), 16000.0f, formatHz);
+    addFloat (layout, ids::high, "Space High", skewed (100.0f, 20000.0f, 5000.0f), 16000.0f, formatHz);
 }
 
 juce::String SpaceModule::help (const juce::String& id)

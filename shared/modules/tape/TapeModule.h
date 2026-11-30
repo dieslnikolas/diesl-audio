@@ -1,6 +1,6 @@
 #pragma once
 
-#include "shared/core/Biquad.h"
+#include "TapeDsp.h"
 #include "shared/core/EffectModule.h"
 
 #include <vector>
@@ -75,7 +75,8 @@ private:
     int driftCounter = 0;
     uint32_t seed = 0x2468ace1u;
     float lastAge = -1.0f, lastWarmth = -1.0f;
-    Biquad lowCut[2], highCut[2], bump[2], body[2], soft[2];
+    Biquad lowCut[2], highCut[2];
+    TapeWarmthTone warmTone[2];
     Biquad crackleTone, monoSplit[2];
     float envelope = 0.0f, crackleLevel = 0.0f, crackleDecay = 0.0f, surface = 0.0f;
     std::atomic<float>* drive = nullptr, *wow = nullptr, *flutter = nullptr, *hiss = nullptr, *age = nullptr, *output = nullptr,
