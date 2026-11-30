@@ -796,3 +796,14 @@ TEST ("space reverb: wet level sits next to the algorithmic reverb at the same M
     INFO ("tail: space " << db (space) << " dB, algorithmic " << db (synthetic) << " dB");
     CHECK_NEAR (db (space), db (synthetic), 3.0);
 }
+
+TEST ("delay line: a read just past the wrap stays inside the buffer")
+{
+    // 960 samples written, a delay a hair over 960: the position is a tiny bit below zero, and adding the
+    // size rounds it up to the size itself. That is sample 0, not the float after the buffer.
+    DelayLine d;
+    d.resize (9608);
+    for (int i = 0; i < 960; ++i)
+        d.push ((float) (i + 1));
+    CHECK_NEAR (d.read (std::nextafter (960.0f, 1000.0f)), 1.0f, 1.0e-3);
+}

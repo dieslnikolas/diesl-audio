@@ -1,5 +1,6 @@
 #include "TestFramework.h"
 #include "shared/modules/comp/CompModule.h"
+#include "shared/modules/drumbus/DrumBusModule.h"
 #include "shared/modules/eq/EqModule.h"
 #include "shared/modules/gate/GateModule.h"
 #include "shared/presets/BlockPresetBar.h"
@@ -83,7 +84,8 @@ TEST ("block presets: every shipped module preset is in range and matches once l
     const auto root = freshRoot();
     for (auto make : { +[]() -> std::unique_ptr<EffectModule> { return std::make_unique<GateModule>(); },
                        +[]() -> std::unique_ptr<EffectModule> { return std::make_unique<CompModule>(); },
-                       +[]() -> std::unique_ptr<EffectModule> { return std::make_unique<EqModule>(); } })
+                       +[]() -> std::unique_ptr<EffectModule> { return std::make_unique<EqModule>(); },
+                       +[]() -> std::unique_ptr<EffectModule> { return std::make_unique<DrumBusModule>(); } })
     {
         ModuleProcessor p (make());
         auto& s = p.getState();

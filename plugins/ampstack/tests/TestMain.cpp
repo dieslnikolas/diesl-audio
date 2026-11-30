@@ -25,25 +25,17 @@ void fail (const char* file, int line, const std::string& message)
 
 int main (int argc, char** argv)
 {
-    // Each run gets its own temp folder: the tests write fixed names there, and runs from several checkouts at once
-    // would overwrite each other's files.
-    const auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                         .getChildFile ("ampstack-tests-" + juce::String (juce::Time::currentTimeMillis()) + "-"
-                                        + juce::String (juce::Random::getSystemRandom().nextInt (1000000)));
-    tmp.createDirectory();
-    // Removed at exit, after the plugins' static settings have saved themselves into it.
-    static juce::String tmpPath = tmp.getFullPathName();
-    std::atexit ([] { juce::File (tmpPath).deleteRecursively(); });
-
-    // Keep presets and settings out of the user's real ones.
-    const auto home = tmp.getChildFile ("ampstack-tests");
+    // Keep presets, settings and temp files out of the user's real ones and out of other runs going in parallel.
+    static const auto home = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("ampstack-tests", {}, false);
     home.createDirectory();
+    // Registered first, so it runs last: after the settings singletons that still save on the way out.
+    std::atexit ([] { home.deleteRecursively(); });
    #if JUCE_WINDOWS
-    _putenv_s ("TMP", tmp.getFullPathName().toRawUTF8());
     _putenv_s ("AMPSTACK_HOME", home.getFullPathName().toRawUTF8());
+    _putenv_s ("TMP", home.getFullPathName().toRawUTF8());
    #else
-    setenv ("TMPDIR", tmp.getFullPathName().toRawUTF8(), 1);
     setenv ("AMPSTACK_HOME", home.getFullPathName().toRawUTF8(), 1);
+    setenv ("TMPDIR", home.getFullPathName().toRawUTF8(), 1);
    #endif
 
     // AMPSTACK_KIT_FROM=<library> links its Amps / Pedals / Cabs / Spaces into the test home (read-only use), so the

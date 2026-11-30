@@ -7,6 +7,7 @@ Everything here builds and runs natively on Linux, no Wine or yabridge.
 |---|---|
 | `plugins/ampstack/` | **AmpStack** - guitar rig plugin (NAM amp, IR cab, gate, comp, EQ, pitch, doubler) |
 | `plugins/voxstack/` | **VoxStack** - the vocal chain, built from the same modules |
+| `plugins/bassstack/` | **BassStack** - the bass rig (DI blend, NAM bass amp, cab, comp, drive, octave) |
 | `plugins/modules/` | **Diesl Gate**, **Comp**, **EQ**, **De-esser**, **Pitch**, **Doubler**, **Delay**, **Reverb** - the blocks as plugins of their own |
 | `shared/` | Code shared by all plugins: effect modules, DSP helpers, look and feel, widgets |
 | `reaper/scripts/` | Reaper scripts (none yet) |
@@ -90,6 +91,20 @@ VoxStack's window works like AmpStack's: the same header (presets by purpose wit
 CPU / RAM / LAT with a per-block latency breakdown, the Low latency bolt, the tuner on T, IN / OUT with the LIMIT
 pill, the main menu with What's new), Tab through the blocks.
 
+## BassStack
+
+![BassStack](docs/screenshots/bassstack-AMP.png)
+
+A bass rig next to AmpStack and VoxStack (VST3, standalone `bassstack`), the same chain window: **Gate -> Octave
+(Pitch) -> Compressor -> Bass Drive -> Bass Amp -> EQ -> Output -> Limiter**. The **Bass Drive** drives only the
+sound above its Crossover (Linkwitz-Riley split), so the low end stays clean under the grit. The **Bass Amp** plays a
+NAM bass amp capture (`Music/AmpStack/Amps/Bass`) and a bass cab IR (`Cabs/Bass`), and blends the clean DI from
+before the Drive back in parallel (DI Blend), with its own Low cut and High cut on the amp side so the lows can come
+from the DI alone; the DI is delayed by the capture's latency, which is reported. Presets for punk rock, indie,
+ambient and synthwave plus Fingers DI and Slap; the Compressor has Bass fingers / pick / slap presets, the EQ Punk
+pick bite, Indie round and Synthwave sub. The captures and the cab (Ampeg SVT-CL, SansAmp Bass Driver, Ampeg 8x10)
+are optional rows of AmpStack's Sound kit, free on TONE3000 and never shipped; without them the Amp plays the DI.
+
 **Tune** has a one-octave keyboard: click keys to allow or forbid notes (the Scale becomes Custom), the note you sing
 glows; **Auto key** listens to the voice and sets Key and Scale by itself. **Diesl Key** names the key of whatever plays
 through it (put it on the master). Its **Song key** follows the detection (Follow) or is picked by hand; it is a
@@ -118,6 +133,21 @@ lo-fi tape (drive, wow and flutter, hiss, age; Studio reel to Worn cassette).
 (Guitars), 9/10 (Vox), the rest on 1/2. It shows each group's spectrum, level and share, names the worst clash, mixes
 the groups with a knob each and ends in the master limiter. In Reaper: the master track with 10 channels, and each
 group bus's master send moved from 1/2 to its pair, or the group counts twice.
+
+**Diesl Drum Bus** is the drum bus in one plugin, for any drums: a transient shaper (Attack and Sustain +/-, it
+follows the shape of a hit, not its level), Low (kick weight, less box, no rumble) and Sub, parallel Smash (the
+Comp's FET) with Mix, Tape's Warmth with Drive, and a soft clipper; Punch turns more of it up at once. Presets Punk
+room smash, Indie tight, Lo-fi squash, Synthwave 80s bus, Ambient soft. Diesl Drums uses the same module on its kit
+bus.
+
+**Diesl Synth** is the one instrument: a small synth for pads, leads and bass (Serum stays the big one). Two
+oscillators (band-limited saw, square with pulse width, triangle, sine, or a **wavetable**: Analog, Vowel, Sweep,
+Organ, moved through with Shape) plus sub and noise, one filter (low-, high- or band-pass with drive and key
+tracking), two envelopes, two LFOs (free or synced), unison up to 4 with detune and width, 8 voices or Mono / Legato
+with glide, then the shared Chorus, Delay and Reverb. Presets: Init, Synthwave lead, Synthwave bass, Ambient pad,
+Glass drift, Indie keys, Punk-friendly bass; they carry the effects with them.
+
+![Diesl Synth](docs/screenshots/Diesl-Synth.png)
 
 The **De-esser** is a new module (and the Diesl De-esser plugin): split-band, it turns only the hiss above Frequency
 down while an S is over the threshold, by at most Range; Listen plays what it takes away.
@@ -202,7 +232,7 @@ All four plugins pass [pluginval](https://github.com/Tracktion/pluginval) at str
 ## Builds
 
 `.github/workflows/build.yml` builds every plugin on Linux, Windows (MSVC) and macOS (universal arm64 + x86_64):
-VST3 everywhere, standalone apps for AmpStack and VoxStack, AU on macOS (LV2 dropped 2026-11-26). Each run also runs the test suite and pluginval (VST3,
+VST3 everywhere, standalone apps for AmpStack, VoxStack and BassStack, AU on macOS (LV2 dropped 2026-11-26). Each run also runs the test suite and pluginval (VST3,
 strictness 8). It does not run on every push (private repo, macOS minutes count ten times):
 
 - **By hand**: Actions > Build > Run workflow, or `gh workflow run build.yml --ref <branch>`.
