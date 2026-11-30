@@ -187,6 +187,8 @@ void TapeModule::process (float* const* channels, int numChannels, int n)
         float pos = (float) write - delay;
         while (pos < 0.0f)
             pos += (float) size;
+        if (pos >= (float) size) // a hair below zero plus size can round up to size
+            pos -= (float) size;
         const int i0 = (int) pos;
         const float frac = pos - (float) i0;
         const int i1 = (i0 + 1) % size;

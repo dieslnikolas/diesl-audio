@@ -120,6 +120,15 @@ Comp's FET) with Mix, Tape's Warmth with Drive, and a soft clipper; Punch turns 
 room smash, Indie tight, Lo-fi squash, Synthwave 80s bus, Ambient soft. Diesl Drums uses the same module on its kit
 bus.
 
+**Diesl Synth** is the one instrument: a small synth for pads, leads and bass (Serum stays the big one). Two
+oscillators (band-limited saw, square with pulse width, triangle, sine, or a **wavetable**: Analog, Vowel, Sweep,
+Organ, moved through with Shape) plus sub and noise, one filter (low-, high- or band-pass with drive and key
+tracking), two envelopes, two LFOs (free or synced), unison up to 4 with detune and width, 8 voices or Mono / Legato
+with glide, then the shared Chorus, Delay and Reverb. Presets: Init, Synthwave lead, Synthwave bass, Ambient pad,
+Glass drift, Indie keys, Punk-friendly bass; they carry the effects with them.
+
+![Diesl Synth](docs/screenshots/Diesl-Synth.png)
+
 The **De-esser** is a new module (and the Diesl De-esser plugin): split-band, it turns only the hiss above Frequency
 down while an S is over the threshold, by at most Range; Listen plays what it takes away.
 
