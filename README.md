@@ -211,7 +211,9 @@ Needs CMake, Ninja and a C++20 compiler, plus the usual JUCE Linux packages (ALS
 ```sh
 git clone --recurse-submodules --shallow-submodules <repo>
 cd diesl-audio
-scripts/deploy.sh          # build, run the tests, install to ~/.vst3, ~/.lv2 and ~/.local/bin (ampstack, diesl-eq, ...)
+scripts/deploy.sh          # build, run the tests, install to ~/.vst3 and ~/.local/bin (ampstack, voxstack, bassstack)
+scripts/deploy.sh voxstack diesleq   # only these plugins (the tests always run)
+scripts/deploy.sh --release          # with link-time optimisation (slow)
 scripts/deploy.sh --check  # show what is installed
 ```
 
