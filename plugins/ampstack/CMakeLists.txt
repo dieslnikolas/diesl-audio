@@ -5,6 +5,7 @@ set(AMPSTACK_SOURCES
   src/PresetManager.cpp
   src/Library.cpp
   src/Tone3000.cpp
+  src/Storage.cpp
   src/dsp/NamAmp.cpp
   src/ui/ChainStrip.cpp
   src/ui/ModulePanel.cpp
@@ -69,7 +70,7 @@ endforeach()
 if(DIESL_BUILD_TESTS)
   juce_add_console_app(AmpStackTests PRODUCT_NAME "ampstack-tests")
   target_sources(AmpStackTests PRIVATE ${AMPSTACK_SOURCES} ${DIESL_SHARED_PLUGIN_SOURCES} ${DIESL_SHARED_TEST_SOURCES} ${DIESL_CHAIN_SOURCES} ${DIESL_SYNTH_SOURCES}
-    tests/TestMain.cpp tests/DspTests.cpp tests/PluginTests.cpp tests/PitchRender.cpp tests/VoxStackTests.cpp tests/Tone3000Tests.cpp tests/BassStackTests.cpp ${BASSSTACK_SOURCES})
+    tests/TestMain.cpp tests/DspTests.cpp tests/PluginTests.cpp tests/PitchRender.cpp tests/VoxStackTests.cpp tests/Tone3000Tests.cpp tests/StorageTests.cpp tests/BassStackTests.cpp ${BASSSTACK_SOURCES})
   target_include_directories(AmpStackTests PRIVATE src tests "${CMAKE_SOURCE_DIR}/plugins/voxstack/src" "${CMAKE_SOURCE_DIR}/plugins/bassstack/src" "${CMAKE_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
   target_compile_definitions(AmpStackTests PRIVATE ${AMPSTACK_DEFINITIONS}
     JUCE_MODAL_LOOPS_PERMITTED=1
