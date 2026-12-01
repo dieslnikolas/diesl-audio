@@ -1,5 +1,6 @@
 # Shared Diesl code: DSP helpers, widgets and the effect modules that are both AmpStack blocks and plugins
-# of their own. Compiled into each target that uses it (JUCE's per-target config makes a library awkward).
+# of their own. The module plugins share one compiled copy (diesl_module_code below); the stacks and the tests
+# compile their own, since their JUCE config differs.
 
 set(DIESL_SHARED_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
@@ -107,11 +108,27 @@ function(diesl_add_module_plugin target)
     "juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new diesl::ModuleProcessor (std::make_unique<${ARG_MODULE}>()); }\n")
   configure_file("${_entry}.in" "${_entry}" COPYONLY)
 
-  target_sources(${target} PRIVATE ${DIESL_SHARED_SOURCES} ${DIESL_SHARED_PLUGIN_SOURCES} ${ARG_SOURCES} "${_entry}")
+  target_sources(${target} PRIVATE ${ARG_SOURCES} "${_entry}")
   target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}")
   target_compile_definitions(${target} PUBLIC ${DIESL_COMMON_DEFINITIONS} JUCE_MODAL_LOOPS_PERMITTED=0)
   target_compile_options(${target} PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS} ${DIESL_MSVC_FLAGS})
   target_link_libraries(${target}
     PRIVATE ${DIESL_JUCE_MODULES}
     PUBLIC juce::juce_recommended_config_flags ${DIESL_LTO_FLAGS})
+
+  # The shared code is compiled once for all the module plugins (it was 20x, #36). The first plugin is the
+  # reference for the flags: the same JUCE config, minus its own JucePlugin_* identity and JuceLibraryCode folder.
+  # The shared code does not use JucePlugin_*; the JUCE headers only test JucePlugin_Enable_ARA and
+  # JucePlugin_Build_Standalone, which are 0 in every module plugin and read as 0 when undefined.
+  if(NOT TARGET diesl_module_code)
+    add_library(diesl_module_code OBJECT ${DIESL_SHARED_SOURCES} ${DIESL_SHARED_PLUGIN_SOURCES})
+    target_compile_definitions(diesl_module_code PRIVATE
+      "$<FILTER:$<TARGET_PROPERTY:${target},COMPILE_DEFINITIONS>,EXCLUDE,^JucePlugin_>")
+    target_include_directories(diesl_module_code PRIVATE
+      "$<FILTER:$<TARGET_PROPERTY:${target},INCLUDE_DIRECTORIES>,EXCLUDE,JuceLibraryCode$>")
+    target_compile_options(diesl_module_code PRIVATE "$<TARGET_PROPERTY:${target},COMPILE_OPTIONS>")
+    set_target_properties(diesl_module_code PROPERTIES
+      C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+  endif()
+  target_link_libraries(${target} PRIVATE diesl_module_code)
 endfunction()

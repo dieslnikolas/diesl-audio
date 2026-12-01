@@ -45,6 +45,14 @@ if(DIESL_LTO)
   set(DIESL_LTO_FLAGS juce::juce_recommended_lto_flags)
 endif()
 
+# ccache when it is installed (CI passes its own launcher): a rebuild after a branch switch or in a fresh clone
+# then mostly comes from the cache.
+find_program(DIESL_CCACHE ccache)
+if(DIESL_CCACHE AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
+  set(CMAKE_C_COMPILER_LAUNCHER "${DIESL_CCACHE}")
+  set(CMAKE_CXX_COMPILER_LAUNCHER "${DIESL_CCACHE}")
+endif()
+
 set(DIESL_EXTERNAL "${CMAKE_CURRENT_SOURCE_DIR}/external")
 
 add_subdirectory(external/juce)
