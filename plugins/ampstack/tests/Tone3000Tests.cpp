@@ -202,20 +202,26 @@ TEST ("tone3000: the Sound kit's Download opens the window on its tone, the file
     int opened = 0;
     juce::File folder;
     kit.onOpenTone = [&] (int id, const juce::File& f) { opened = id; folder = f; };
-    // The JCM800 row: its Download button (the first TONE3000 row with that title is the second row).
+    // The JCM800 row: its Download button (one per kit row, in the kit's order).
+    int jcm = 0;
+    while (juce::String (soundKit()[(size_t) jcm].id) != "jcm800")
+        ++jcm;
+    const auto& item = soundKit()[(size_t) jcm];
     int row = 0;
     for (auto* child : kit.getChildren())
-        if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText() == "Download" && row++ == 1)
+        if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText() == "Download" && row++ == jcm)
             b->onClick();
-    CHECK (opened == 34593);
-    CHECK (folder == Library::dataDirectory().getChildFile ("Amps/Marshall JCM800"));
+    const int jcmTone = t3k::toneIdFromUrl (item.url);
+    CHECK (jcmTone > 0);
+    CHECK (opened == jcmTone);
+    CHECK (folder == Library::dataDirectory().getChildFile (item.folder));
 
     // Not signed in: the window says how to get there and makes no network call.
     Tone3000Panel panel (p);
     CHECK (! panel.getClient().isSignedIn());
     panel.openTone (opened, folder);
     CHECK (panel.isOpen());
-    CHECK (panel.getSelected().id == 34593);
+    CHECK (panel.getSelected().id == jcmTone);
     CHECK (panel.getStatus().containsIgnoreCase ("sign in"));
     CHECK (panel.targetFolder() == folder);
     // Another tone keeps its own library folder.
