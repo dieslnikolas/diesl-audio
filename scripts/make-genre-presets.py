@@ -25,41 +25,51 @@ DEFAULTS = {
     "bass_on": 0, "bass_level": -6, "bass_tone": 400, "bass_drive": 0.3, "guitar_level": 0,
 }
 
-# The factory presets are built on the free sound kit (see src/SoundKit.h): amp-head captures without a
-# cabinet plus cabinet IRs, both referenced inside the library as "@<folder>|<keyword in the file name>".
-# The old channel names map onto the kit: the JCM800 capture is one high-gain setting, so the lower
-# "channels" are that capture with less input gain; the cleaner British sounds come from the AC30 pack.
-AC30, JCM, EVH = "@Amps/Vox AC30|", "@Amps/Marshall JCM800|", "@Amps/EVH 5150 III|"
-ORANGE = "@Amps/Orange Rockerverb|"
+# The factory presets are built on the free sound kit (see src/SoundKit.h and docs/sound-kit.md): amp-head
+# captures without a cabinet, a drive pedal and cabinet IRs, all referenced inside the library as
+# "@<folder>|<keyword in the file name>". The captures are gain ladders, so a preset picks its gain by the file.
+AC30 = "@Amps/Vox AC30|"
+DELUXE = "@Amps/Fender Deluxe Reverb|"
+PLEXI = "@Amps/Marshall 1959 Plexi|"
+JCM = "@Amps/Marshall JCM800 2203|"
+ORANGE = "@Amps/Orange Rockerverb MK3|"
+PEAVEY = "@Amps/Peavey 6505+|"
+# Drive 0: the clean boost that tightens a high-gain amp.
+TS9 = "@Pedals/Ibanez TS9|drive 0 tone 7"
 BASSMAN = "@Cabs/Fender Bassman 2x12|sm57 - cap edge"
 GREENBACK = "@Cabs/Marshall 4x12 Greenback|sm57 1.75in"
-V30 = "@Cabs/Mesa 4x12 V30|v30 sm57 1"
+V30 = "@Cabs/Mesa OS 4x12 V30|mesa_os_4x12"
 # Guitar bodies for the acoustic sim, written by AmpStack itself (src/dsp/AcousticBody.h).
 DREADNOUGHT = "@Cabs/Diesl Acoustic Body|dreadnought body"
 PARLOR = "@Cabs/Diesl Acoustic Body|parlor body"
 # The acoustic simulator capture (sound kit, optional download).
 AC3 = "@Amps/Acoustic Sim Zoom AC-3 (full rig)|"
 
-def jcm(ch):
-    if ch == "CLEAN":
-        return (AC30 + "historic chime", GREENBACK, {"amp_input": -6})
-    if ch == "EDGE":
-        return (AC30 + "edge of breakup", GREENBACK, {})
-    gain = {"CRUNCH": -6, "HOT": -2, "LEAD": 2, "HI GAIN": 4}[ch]
-    return (JCM, GREENBACK, {"amp_input": gain})
+def deluxe(step):
+    # Fender Deluxe Reverb 1965 through the Bassman's Jensens: CLEANEST, CLEAN, EDGY, HOT, ... ("CLEAN - Fender ...").
+    return (DELUXE + f"{step.lower()} - fender", BASSMAN, {})
 
-def evh(ch, ts9=False):
-    flavour = "mid forward" if ts9 else "balanced"
-    return (EVH + f"{ch.lower()} {flavour}", V30, {})
+def ac30(step, cab=GREENBACK):
+    # AC30S1 pack: "pedal clean", "historic chime", "edge of breakup", "hair clip", ...
+    return (AC30 + step, cab, {})
 
-def orange(ch):
-    # Rockerverb amp head captures: "Crunchy" and "Nasty" channels, through the V30 4x12 like an Orange PPC412.
-    return (ORANGE + ("crunchy" if ch == "CRUNCH" else "nasty"), V30, {})
+def plexi(setting):
+    # Marshall 1959BJA: "low 2" ... "low 10", "high 2" ... "high 10", "super bowl" (Billie Joe's settings).
+    return (PLEXI + setting, GREENBACK, {})
 
-def twin(ch):
-    # Clean sounds come from the AC30 pack's lowest gain steps through the Bassman 2x12: the Twin capture in
-    # the first kit broke up too early for a clean. WARM = one step more gain.
-    return (AC30 + ("historic chime" if ch == "WARM" else "pedal clean"), BASSMAN, {})
+def jcm(gain):
+    # JCM800 2203 at master 6, gain 1-10 ("... MV6 G7 - AZG").
+    return (JCM + f"mv6 g{gain} -", GREENBACK, {})
+
+def orange(channel):
+    # Rockerverb MK3: "clean", "crunch g5", "rock g6", "higain g7", through the V30 4x12 like an Orange PPC412.
+    return (ORANGE + channel, V30, {})
+
+def peavey(gain, voice="midforward"):
+    # 6505+ lead channel, "midforward" or "scooped", gain 1-10 ("APP-6505Plus-MidForward-Gain-07").
+    return (PEAVEY + f"{voice}-gain-{gain:02d}", V30, {})
+
+ts9 = dict(pedal=TS9, pedal_on=1)
 
 room = dict(rev_on=1, rev_size=0.3, rev_decay=0.8, rev_predelay=10, rev_tone=5000, rev_mix=0.15)
 hall = dict(rev_on=1, rev_size=0.7, rev_decay=2.4, rev_predelay=30, rev_tone=6000, rev_mix=0.25)
@@ -75,81 +85,81 @@ def real_space(space, **values):
     return dict(rev_on=1, rev_mode=1, rev_size=0.5, rev_decay=10, space=space, **values)
 
 PRESETS = {
-    "Pop Punk - Green Day Crunch": (jcm("HOT"), dict(
+    "Pop Punk - Green Day Crunch": (plexi("super bowl"), dict(
         gate_threshold=-55, gate_release=45, eq_lowcut=90, eq_low=1, eq_mid1=-2, eq_mid1_freq=400,
         eq_mid2=1.5, eq_mid2_freq=2200, eq_highcut=9500, **tight_double)),
-    "Pop Punk - Modern Wall": (evh("Blue", ts9=True), dict(
+    "Pop Punk - Modern Wall": (peavey(5), dict(**ts9,
         gate_threshold=-52, gate_release=35, eq_lowcut=100, eq_low=1.5, eq_mid1=-3, eq_mid1_freq=500,
         eq_mid2=1, eq_mid2_freq=2500, eq_highcut=9000, **tight_double)),
-    "Pop Punk - Orange Crunch": (orange("CRUNCH"), dict(
+    "Pop Punk - Orange Crunch": (orange("crunch g5"), dict(
         gate_threshold=-56, gate_release=40, eq_lowcut=95, eq_low=1, eq_mid1=-1.5, eq_mid1_freq=500,
         eq_mid2=2, eq_mid2_freq=1800, eq_highcut=9500, **tight_double)),
-    "Pop Punk - Orange Wall": (orange("NASTY"), dict(
+    "Pop Punk - Orange Wall": (orange("higain g7"), dict(
         gate_threshold=-52, gate_release=35, eq_lowcut=100, eq_low=1.5, eq_mid1=-2.5, eq_mid1_freq=450,
         eq_mid2=1.5, eq_mid2_freq=2200, eq_highcut=9000, **tight_double)),
-    "Alternative - Grunge": (jcm("HI GAIN"), dict(
+    "Alternative - Grunge": (jcm(8), dict(
         gate_threshold=-55, eq_lowcut=80, eq_low=2, eq_mid1=-3.5, eq_mid1_freq=600, eq_mid2=0.5, eq_mid2_freq=1800,
         eq_highcut=8000, dbl_on=1, dbl_mix=0.8, dbl_spread=18, dbl_humanize=0.6)),
-    "Alternative - Big Riff": (evh("Red", ts9=True), dict(
+    "Alternative - Big Riff": (peavey(4), dict(
         gate_threshold=-55, gate_release=40, eq_lowcut=90, eq_mid1=-2, eq_mid1_freq=450, eq_mid2=2, eq_mid2_freq=1400,
         eq_highcut=8500, **tight_double)),
-    "Blues - Warm Clean": (twin("WARM"), dict(
+    "Blues - Warm Clean": (deluxe("CLEAN"), dict(
         gate_threshold=-72, comp_on=1, comp_threshold=-28, comp_ratio=2.5, comp_attack=15, comp_release=180,
         comp_makeup=4, eq_low=-1, eq_mid1=1.5, eq_mid1_freq=700, eq_highcut=7500, **room, **slap)),
-    "Blues - Edge of Breakup": (jcm("EDGE"), dict(
-        gate_threshold=-68, amp_input=-3, eq_lowcut=80, eq_mid1=2, eq_mid1_freq=800, eq_high=-1, eq_highcut=8000, **room)),
-    "Crunch - Classic Rock": (jcm("CRUNCH"), dict(
+    "Blues - Edge of Breakup": (deluxe("EDGY"), dict(
+        gate_threshold=-68, eq_lowcut=80, eq_mid1=2, eq_mid1_freq=800, eq_high=-1, eq_highcut=8000, **room)),
+    "Crunch - Classic Rock": (plexi("high 6"), dict(
         gate_threshold=-62, eq_lowcut=80, eq_mid1=2, eq_mid1_freq=650, eq_mid2=1, eq_mid2_freq=2000, eq_highcut=9000,
         dbl_on=1, dbl_mix=0.5, dbl_spread=20, **room)),
-    "Brit Pop - Jangle Crunch": (jcm("CLEAN"), dict(
-        gate_threshold=-65, amp_input=6, comp_on=1, comp_threshold=-26, comp_ratio=3, comp_attack=10, comp_makeup=4,
+    "Brit Pop - Jangle Crunch": (ac30("historic chime"), dict(
+        gate_threshold=-65, comp_on=1, comp_threshold=-26, comp_ratio=3, comp_attack=10, comp_makeup=4,
         eq_lowcut=100, eq_low=-2, eq_mid2=3, eq_mid2_freq=2500, eq_high=2, eq_highcut=11000,
         dbl_on=1, dbl_mix=0.6, dbl_width=0.8, dbl_spread=22, **hall)),
-    "Indie - Jangly Clean": (twin("BRIGHT"), dict(
+    "Indie - Jangly Clean": (ac30("pedal clean", BASSMAN), dict(
         gate_threshold=-70, comp_on=1, comp_threshold=-30, comp_ratio=4, comp_attack=3, comp_release=150, comp_makeup=7,
         eq_lowcut=110, eq_low=-1.5, eq_high=2, eq_highcut=12000, dbl_on=1, dbl_mix=0.5, dbl_spread=24, dbl_humanize=0.6, **hall, **dotted)),
-    "Indie - Garage Crunch": (jcm("EDGE"), dict(
-        gate_threshold=-62, amp_input=4, eq_lowcut=120, eq_low=-1, eq_mid2=3, eq_mid2_freq=1600, eq_highcut=8000,
+    "Indie - Garage Crunch": (plexi("low 8"), dict(
+        gate_threshold=-62, eq_lowcut=120, eq_low=-1, eq_mid2=3, eq_mid2_freq=1600, eq_highcut=8000,
         dbl_on=1, dbl_mix=0.7, dbl_spread=14, **room)),
     # Rough starting points in the style of known tones, built from the gear on disk.
-    "Metal - Gojira-ish Tight": (evh("Red", ts9=True), dict(
+    "Metal - Gojira-ish Tight": (peavey(7), dict(**ts9,
         gate_threshold=-50, gate_release=25, eq_lowcut=100, eq_low=1, eq_mid1=-1.5, eq_mid1_freq=400,
         eq_mid2=2, eq_mid2_freq=1200, eq_highcut=8000, **tight_double)),
-    "Blues - Mayer-ish Clean": (twin("CLEAN"), dict(
+    "Blues - Mayer-ish Clean": (deluxe("CLEANEST"), dict(
         gate_threshold=-75, comp_on=1, comp_threshold=-26, comp_ratio=3, comp_attack=12, comp_release=200,
         comp_makeup=5, eq_lowcut=80, eq_low=1, eq_mid1=1, eq_mid1_freq=350, eq_high=-1.5, eq_highcut=7000, **hall, **slap)),
-    "Pop Punk - Blink-ish": (jcm("HI GAIN"), dict(
+    "Pop Punk - Blink-ish": (jcm(9), dict(
         gate_threshold=-55, gate_release=40, eq_lowcut=95, eq_low=1.5, eq_mid1=-4, eq_mid1_freq=500,
         eq_mid2=1, eq_mid2_freq=2500, eq_highcut=9000, **tight_double)),
     # Pairs for real double tracking: record the part twice, pan one take left and one right.
     # Different amps and complementary mids keep the two sides apart; the doubler stays off. Lows and highs
     # match between L and R (within about 3 dB per band on the test DI), or the image leans to one side.
-    "Pair - Pop Punk L": (jcm("HOT"), dict(
+    "Pair - Pop Punk L": (jcm(7), dict(
         gate_threshold=-55, gate_release=40, eq_lowcut=90, eq_low=1.5, eq_mid1=-2, eq_mid1_freq=450, eq_mid2=2, eq_mid2_freq=1000,
         eq_highcut=9000)),
-    "Pair - Pop Punk R": (orange("NASTY"), dict(
+    "Pair - Pop Punk R": (orange("higain g7"), dict(
         gate_threshold=-55, gate_release=40, eq_lowcut=130, eq_low=-3, eq_mid1=-5, eq_mid1_freq=280, eq_mid2=2, eq_mid2_freq=2200,
         eq_highcut=9500)),
-    "Pair - Alternative L": (jcm("HI GAIN"), dict(
+    "Pair - Alternative L": (jcm(9), dict(
         gate_threshold=-55, eq_lowcut=85, eq_low=2.5, eq_mid1=-3, eq_mid1_freq=550, eq_mid2=1.5, eq_mid2_freq=900,
         eq_highcut=8000)),
-    "Pair - Alternative R": (evh("Red", ts9=True), dict(
+    "Pair - Alternative R": (peavey(4), dict(
         gate_threshold=-55, eq_lowcut=120, eq_low=-3.5, eq_mid1=-2, eq_mid1_freq=450, eq_mid2=2, eq_mid2_freq=1800, eq_highcut=8500)),
-    "Pair - Metal L": (evh("Red", ts9=True), dict(
+    "Pair - Metal L": (peavey(7), dict(**ts9,
         gate_threshold=-50, gate_release=25, eq_lowcut=100, eq_mid1=-1.5, eq_mid1_freq=400, eq_mid2=2, eq_mid2_freq=1100,
         eq_highcut=8000)),
-    "Pair - Metal R": (evh("Blue", ts9=True), dict(
+    "Pair - Metal R": (peavey(7, "scooped"), dict(**ts9,
         gate_threshold=-50, gate_release=25, eq_lowcut=105, eq_mid1=-2, eq_mid1_freq=500, eq_mid2=2, eq_mid2_freq=1700,
         eq_highcut=8500)),
-    "Pair - Crunch L": (jcm("CRUNCH"), dict(
+    "Pair - Crunch L": (plexi("high 6"), dict(
         gate_threshold=-62, eq_lowcut=80, eq_mid1=2, eq_mid1_freq=650, eq_highcut=9000)),
-    "Pair - Crunch R": (jcm("EDGE"), dict(
-        gate_threshold=-62, amp_input=3, eq_lowcut=90, eq_mid2=2, eq_mid2_freq=1600, eq_highcut=9500)),
-    "Pair - Indie Jangle L": (twin("BRIGHT"), dict(
+    "Pair - Crunch R": (jcm(4), dict(
+        gate_threshold=-62, eq_lowcut=90, eq_mid2=2, eq_mid2_freq=1600, eq_highcut=9500)),
+    "Pair - Indie Jangle L": (ac30("pedal clean", BASSMAN), dict(
         gate_threshold=-70, comp_on=1, comp_threshold=-30, comp_ratio=4, comp_attack=3, comp_makeup=7,
         eq_lowcut=110, eq_mid2=1.5, eq_mid2_freq=1200, eq_high=2, eq_highcut=12000)),
-    "Pair - Indie Jangle R": (jcm("CLEAN"), dict(
-        gate_threshold=-68, amp_input=5, comp_on=1, comp_threshold=-28, comp_ratio=3, comp_attack=5, comp_makeup=5,
+    "Pair - Indie Jangle R": (ac30("historic chime"), dict(
+        gate_threshold=-68, amp_input=-1, comp_on=1, comp_threshold=-28, comp_ratio=3, comp_attack=5, comp_makeup=5,
         eq_lowcut=110, eq_low=-1.5, eq_mid2=2.5, eq_mid2_freq=2600, eq_highcut=9000)),
     # Acoustic and bass: no amp, dynamics and EQ only (the template's FX sends add the space).
     "Acoustic - Natural": (None, dict(
@@ -184,15 +194,15 @@ PRESETS = {
         amp_on=0, gate_threshold=-62, gate_release=40, pitch_on=1, shift_semitones=-12, shift_mix=1, pitch_tone=500,
         comp_on=1, comp_threshold=-20, comp_ratio=3, comp_attack=10, comp_makeup=3,
         eq_lowcut=30, eq_highcut=8000)),
-    "Ambient - Cathedral Clean": (twin("CLEAN"), dict(
+    "Ambient - Cathedral Clean": (deluxe("CLEANEST"), dict(
         gate_threshold=-75, comp_on=1, comp_threshold=-28, comp_ratio=3, comp_attack=15, comp_release=200, comp_makeup=4,
         eq_lowcut=100, eq_low=-1, eq_high=1, eq_highcut=10000, dbl_on=1, dbl_mix=0.4, dbl_width=0.8, dbl_spread=20,
         **dotted, **real_space(MINSTER, rev_predelay=40, rev_tone=4500, rev_lowcut=300, rev_highcut=8000, rev_mix=0.35))),
-    "Indie - Stairwell Jangle": (jcm("CLEAN"), dict(
-        gate_threshold=-68, amp_input=4, comp_on=1, comp_threshold=-26, comp_ratio=3, comp_attack=8, comp_makeup=4,
+    "Indie - Stairwell Jangle": (ac30("historic chime"), dict(
+        gate_threshold=-68, amp_input=-2, comp_on=1, comp_threshold=-26, comp_ratio=3, comp_attack=8, comp_makeup=4,
         eq_lowcut=110, eq_low=-1.5, eq_mid2=2, eq_mid2_freq=2500, eq_highcut=10000,
         **real_space(STAIRWAY, rev_predelay=10, rev_tone=7000, rev_lowcut=250, rev_highcut=10000, rev_mix=0.2))),
-    "Lead - Singing Marshall": (jcm("LEAD"), dict(
+    "Lead - Singing Marshall": (plexi("high 10"), dict(
         gate_threshold=-60, comp_on=1, comp_threshold=-22, comp_ratio=3, comp_attack=20, comp_makeup=3,
         eq_lowcut=90, eq_mid1=2, eq_mid1_freq=800, eq_highcut=8500, **hall, **dotted)),
 }
@@ -251,7 +261,8 @@ for name, (model, overrides) in PRESETS.items():
             overrides["amp_output"] = round(gain - out, 1)
     impulse = ""
     space = overrides.get("space", "")
-    overrides = {k: v for k, v in overrides.items() if k != "space"}
+    pedal = overrides.get("pedal", "")
+    overrides = {k: v for k, v in overrides.items() if k not in ("space", "pedal")}
     if isinstance(model, tuple):
         model, impulse, rig = model
         # the preset's own amp_input adds to the channel's gain offset
@@ -264,11 +275,11 @@ for name, (model, overrides) in PRESETS.items():
     if unknown:
         raise SystemExit(f"{name}: unknown parameters {unknown}")
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', "",
-             f'<AmpStack model={quoteattr(model or "")} impulse={quoteattr(impulse)}'
-             + (f' space={quoteattr(space)}' if space else "") + ">"]
+             f'<AmpStack model={quoteattr(model or "")}' + (f' pedal={quoteattr(pedal)}' if pedal else "")
+             + f' impulse={quoteattr(impulse)}' + (f' space={quoteattr(space)}' if space else "") + ">"]
     lines += [f'  <PARAM id="{k}" value="{float(v)}"/>' for k, v in sorted(values.items())]
     lines.append("</AmpStack>\n")
     for d in targets(name):
         d.mkdir(parents=True, exist_ok=True)
         (d / f"{name}.ampstack").write_text("\n".join(lines))
-    print("wrote", name, "->", model or "(no amp)", impulse)
+    print("wrote", name, "->", model or "(no amp)", pedal, impulse)

@@ -1,0 +1,101 @@
+# Sound kit: research and picks
+
+The factory presets are built on free downloads from [TONE3000](https://www.tone3000.com): amp-head captures
+(gear type *amp*, no cabinet inside), one drive pedal and cabinet IR packs, kept **separate** so the Cab block
+does the speaker (full rigs come later, #18). `plugins/ampstack/src/SoundKit.h` lists them, the Sound kit panel
+links each download page, and `scripts/make-genre-presets.py` points the presets at files inside them by a
+keyword from the file name.
+
+Research done on 2026-11-28 (#21) on the site's own search sorted by *downloads, all time*, gear filter
+amp / pedal / cab. Numbers are downloads / favourites on that day.
+
+## Licence
+
+Everything below is licence **T3K** unless marked otherwise. The TONE3000 terms say tones may not be packaged,
+bundled or redistributed through other channels, and the API terms forbid preloading catalog content or
+bundling it with a product without written permission. So AmpStack never ships the files: each user downloads
+them (free account) and drops them onto the kit row. The presets only hold a reference (`@<folder>|<keyword>`).
+Shipping a ready-made kit would need written permission from every creator and from TONE3000.
+
+Only two candidates are CC BY (Klon Centaur Silver 2599, Two-Rock Studio Signature 5599). Whether the
+redistribution clause of the terms still applies to them is not settled; they are not in the kit.
+
+## In the kit
+
+| Row | Pick | dl / fav | Why | Genres |
+|---|---|---|---|---|
+| Fender clean | [Fender Deluxe Reverb 1965 Hyper Accuracy](https://www.tone3000.com/tones/fender-deluxe-reverb-1965-hyper-accuracy-6289) (augctor) | 18,463 / 518 | An eleven-step ladder from CLEANEST to CRANCKED: real cleans that stay clean, then edge of breakup. Replaces the AC30 low-gain steps the cleans used before | blues / Mayer clean, indie, ambient |
+| Vox AC30 | [Vox AC30S1 head-only 10-pack](https://www.tone3000.com/tones/ac30s1-head-only-10-pack-eq-neutral-55221) (kept) | 563 / 20 | Ten clearly named gain steps, chime to crunch. The top AC30 ([AC30 CH Hyper Accuracy+](https://www.tone3000.com/tones/vox-ac30-ch-hyper-accuracy-31267), 55,362 / 1,321) has 96 files named by knob settings: the next step once someone listens through it | brit pop, indie |
+| Marshall Plexi | [Marshall 1959BJA](https://www.tone3000.com/tones/marshall-1959bja-76884) (rjcproductions) | 25,193 / 920 | The top plexi, LOW and HIGH inputs at 2-10, plus "Super Bowl settings" (Billie Joe Armstrong's signature head) | pop punk (Green Day), crunch, classic rock, lead |
+| Marshall JCM800 | [Marshall JCM 800 2203](https://www.tone3000.com/tones/marshall-jcm-800-2203-1071) (arthm) | 67,973 / 1,520 | The most downloaded Marshall head, a gain ladder G1-G10. Replaces the single-file 2203 (195 / 4). The uploader credits Alexander Ribakov for the captures | pop punk (Blink), alternative, grunge, crunch |
+| Orange | [Orange Rockerverb MK3 v2 (Canov+Arnold)](https://www.tone3000.com/tones/orange-rockerverb-mk3-v2-canov-arnold-1844) (servusjon) | 7,200 / 251 | Clean, Crunch, Rock and Higain captures (some with a TS808 or TI boost in front). Replaces Rockerverb 50 Standard (573 / 39) | pop punk, alternative, stoner |
+| 5150 | [6505+ Gain Range Pack (High Gain)](https://www.tone3000.com/tones/6505-gain-range-pack-high-gain-29230) (ampspedalspickups) | 22,345 / 629 | Scooped and Mid Forward voicings at gain 1-10 each: tight rhythm with headroom to pick from. Replaces the EVH 5150 III head-only pack (1,732 / 59) | metal (Gojira), modern pop punk, alternative |
+| Drive pedal | [Ibanez TS9 Tube Screamer](https://www.tone3000.com/tones/ibanez-ts9-tube-screamer-36827) (studioampcaptures) | 55,435 / 1,876 | The most downloaded pedal; Drive 0 is the classic clean boost that tightens a high-gain amp | metal, pop punk, blues lead |
+| Jensen 2x12 | [1966 Fender Bassman 2x12, Jensen C12NA](https://www.tone3000.com/tones/1966-fender-bassman-cabinet-jensen-c12na-speaker-56792) (kept) | 3,520 / 138 | Still the best real Jensen 2x12 pack (42 files, five mics, four positions) | Fender and AC30 cleans |
+| Greenback 4x12 | [Celestion Greenback, Marshall 1960TV 4x12, SM57](https://www.tone3000.com/tones/celestion-greenback-marshall-1960tv-4x12-sm57-45022) (kept) | 18,617 / 507 | The Marshall cab for the plexi, JCM800 and AC30 crunch | crunch, pop punk, brit pop |
+| V30 4x12 | [Mesa OS 4x12 IR](https://www.tone3000.com/tones/mesa-os-4x12-ir-1612) (scottcorgan) | 87,247 / 1,775 | The most downloaded cab IR: one file, SM57 at the cap edge blended with an M160, already mix ready. Replaces Mesa OS V30 multi-mic (26,019 / 493) | metal, pop punk, alternative, Orange |
+
+### Mic positions
+
+- **Bassman 2x12:** `SM57 - Cap Edge`, as before.
+- **Greenback 4x12:** `SM57 1.75in`, as before.
+- **Mesa OS 4x12:** a single, already blended file, no choice to make.
+
+These come from the earlier listening rounds. The new amps have not been played through them yet: a listening
+pass after the download may move a preset to another file in the same pack (see "Next" below).
+
+## Candidates that did not make it (yet)
+
+Each would be one more row; the kit panel holds about 16 rows, and these overlap the picks above.
+
+- **Fender:** [Fender Twin Pack](https://www.tone3000.com/tones/fender-twin-pack-246) (37,781 / 993, only two
+  bright files), [Fender Bassman 50 (0.5.2)](https://www.tone3000.com/tones/fender-bassman-50-0-5-2-1882)
+  (30,987 / 942, 144 files), [1964 Princeton](https://www.tone3000.com/tones/1964-fender-princeton-46872) (2,164 / 86).
+- **Vox:** [AC30 CH Hyper Accuracy+](https://www.tone3000.com/tones/vox-ac30-ch-hyper-accuracy-31267) (see above),
+  [AC30TB BR Crunch BAL DI](https://www.tone3000.com/tones/vox-ac30tb-br-crunch-bal-di-1776) (5,782 / 251, one crunch).
+- **Plexi:** [Emil Rohbe 67' Plexi](https://www.tone3000.com/tones/emil-rohbe-67-plexi-1030) (3,941 / 205).
+- **JCM800:** [JCM800 Zakk Wylde Signature](https://www.tone3000.com/tones/jcm800-zakk-wylde-signature-1869) (19,825 / 635).
+- **Orange:** [Dual Terror (0.5.2)](https://www.tone3000.com/tones/orange-dual-terror-0-5-2-1836) (17,408 / 510),
+  [OR50 updated](https://www.tone3000.com/tones/orange-or50-updated-29158) (6,280 / 145).
+- **Mesa Rectifier:** [Mesa Dual Rectifier 2025](https://www.tone3000.com/tones/mesa-dual-rectifier-2025-45026)
+  (62,776 / 1,672, but described as a *preamp* capture), [Mesa Boogie Dual Rectifier](https://www.tone3000.com/tones/mesa-boogie-dual-rectifier-1868)
+  (blast77, 15,296 / 513, three files). The next metal row if the 6505+ is not enough.
+- **Mesa Mark:** [Mark IIC+](https://www.tone3000.com/tones/mesa-boogie-mark-iic-41228) (21,626 / 503, file names
+  say "Combo", head-only not confirmed), [Mark V 18dBu](https://www.tone3000.com/tones/mesa-boogie-mark-v-18dbu-57410) (11,249 / 300).
+- **5150:** [EVH 5150 III Stealth](https://www.tone3000.com/tones/app-evh-5150iii-stealth-100w-28245) (13,425 / 421),
+  [Peavey 6505 (0.5.2)](https://www.tone3000.com/tones/peavey-6505-0-5-2-2014) (13,886 / 512, 190 files).
+- **Bogner / Friedman:** [Bogner Uberschall](https://www.tone3000.com/tones/bogner-uberschall-ubernam-pack-1628)
+  (16,637 / 508), [Friedman JA Teaser](https://www.tone3000.com/tones/friedman-jose-arredondo-teaser-hyper-accuracy-52652)
+  (6,299 / 293), [Dirty Shirley Mini](https://www.tone3000.com/tones/dirty-shirley-mini-20w-tube-head-692) (3,579 / 235).
+- **Dumble-style:** [Dumble ODS #102 Ford Hyper Accuracy+](https://www.tone3000.com/tones/dumble-ods-102-ford-hyper-accuracy-30435)
+  (52,224 / 1,355, 83 files), [Two-Rock SSS Clean BAL DI](https://www.tone3000.com/tones/two-rock-sss-clean-bal-di-4658)
+  (11,036 / 419, file named "CAB", head-only not confirmed), [Two-Rock Studio Signature (DI)](https://www.tone3000.com/tones/two-rock-studio-signature-di-a1-conversion-5599)
+  (CC BY, 2,025 / 81). The first one to add for the Mayer clean.
+- **Pedals:** [TS808 Japan reissue](https://www.tone3000.com/tones/ibanez-ts808-japan-reissue-2003-30104) (18,423 / 693),
+  [Klon Centaur Silver](https://www.tone3000.com/tones/klon-centaur-silver-2599) (CC BY, 11,321 / 380, one file),
+  [Behringer Centaur](https://www.tone3000.com/tones/behringer-centaur-overdrive-klon-31368) (8,335 / 299),
+  [ProCo Rat](https://www.tone3000.com/tones/proco-rat-26704) (26,262 / 789), [Pro Co RAT 2](https://www.tone3000.com/tones/pro-co-rat-2-45294) (10,468 / 399),
+  [EHX Op-Amp Big Muff](https://www.tone3000.com/tones/electro-harmonix-op-amp-big-muff-37818) (14,649 / 621),
+  [RR Red Fuzz](https://www.tone3000.com/tones/rr-red-fuzz-46529) (13,023 / 379, germanium Fuzz Face).
+  Once the pedal block holds several slots (#4) a Klon, a Rat and a fuzz are the next rows.
+- **V30 4x12:** [Celestion V30, 2002 Mesa 4x12, SM57](https://www.tone3000.com/tones/celestion-vintage-30-2002-mesa-boogie-4x12-sm57-45023)
+  (58,134 / 1,351, 168 files by speaker and distance), [Mesa Oversized 4x12 V30](https://www.tone3000.com/tones/mesa-oversized-4x12-v30-84863)
+  (86,054 / 1,428), [Marshall 4x12 V30](https://www.tone3000.com/tones/marshall-4x12-v30-ir-2129) (66,510 / 1,229, MD421 + R121 blends).
+- **Greenback 4x12:** [UK Greenback, 1960TV, M201](https://www.tone3000.com/tones/uk-greenback-marshall-1960tv-4x12-m201-75087)
+  (44,953 / 1,232, 72 files, same author as the kit's SM57 pack), ['71 Marshall Fullstack G12M/G12H](https://www.tone3000.com/tones/71-marshall-fullstack-g12m-g12h-greenback-xr-ir-pack-79862) (16,429 / 509).
+- **Alnico Blue 2x12:** [Vox AC30 Mix Ready](https://www.tone3000.com/tones/vox-ac30-mix-ready-27468) (50,071 / 694,
+  "VOX AC30 BLUE 1/2"), ['64 Vox AC30 Blue Alnicos 2x12](https://www.tone3000.com/tones/64-vox-ac30-blue-alnicos-2x12-xr-ir-pack-79866)
+  (10,637 / 294). The next cab row, for the AC30 presets.
+- **Fender cabs:** the [Deluxe Reverb Mix Ready](https://www.tone3000.com/tones/fender-deluxe-reverb-mix-ready-27465)
+  1x12 (104,109 / 1,188, Oxford speaker) and the [1971 Twin Reverb Oxford 12T6-10](https://www.tone3000.com/tones/1971-fender-twin-reverb-oxford-12t6-10-6046)
+  pack (21,825 / 380) are the most downloaded, but not Jensens.
+
+## Next
+
+1. Download the new rows (the kit panel says which) and play every factory preset through them. Where a pick does
+   not work, move the preset to another file in the same pack (the mic position too).
+2. Re-level (#2). The presets on the AC30, the acoustic sim and the bass were levelled on 2026-11-28. The ones on
+   the new captures still have their output at 0 dB until they are measured. With the kit downloaded:
+   `AMPSTACK_KIT_FROM=~/Music/AmpStack build/plugins/ampstack/AmpStackTests_artefacts/Release/AmpStackTests > levels.txt`,
+   then `scripts/make-genre-presets.py --levels levels.txt --relative`, then the same again for the presets that
+   hit the limiter.

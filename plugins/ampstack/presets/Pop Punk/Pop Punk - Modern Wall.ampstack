@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AmpStack model="@Amps/EVH 5150 III|blue mid forward" impulse="@Cabs/Mesa 4x12 V30|v30 sm57 1">
+<AmpStack model="@Amps/Peavey 6505+|midforward-gain-05" pedal="@Pedals/Ibanez TS9|drive 0 tone 7" impulse="@Cabs/Mesa OS 4x12 V30|mesa_os_4x12">
   <PARAM id="amp_input" value="0.0"/>
   <PARAM id="amp_normalise" value="1.0"/>
   <PARAM id="amp_on" value="1.0"/>
@@ -51,9 +51,9 @@
   <PARAM id="oct_down" value="0.7"/>
   <PARAM id="oct_dry" value="1.0"/>
   <PARAM id="oct_up" value="0.0"/>
-  <PARAM id="out_gain" value="10.5"/>
+  <PARAM id="out_gain" value="0.0"/>
   <PARAM id="pedal_input" value="0.0"/>
-  <PARAM id="pedal_on" value="0.0"/>
+  <PARAM id="pedal_on" value="1.0"/>
   <PARAM id="pedal_output" value="0.0"/>
   <PARAM id="pitch_mode" value="1.0"/>
   <PARAM id="pitch_on" value="0.0"/>

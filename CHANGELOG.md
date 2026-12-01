@@ -57,6 +57,14 @@
 
 ## 2026-11-28
 
+- **New sound kit** (AmpStack, #21): the factory presets moved to the most downloaded head-only captures on
+  TONE3000 - Fender Deluxe Reverb 1965 for the cleans and blues, Marshall 1959BJA plexi (with Billie Joe's "Super
+  Bowl" settings for Green Day), Marshall JCM800 2203 as a gain ladder for pop punk and grunge, Orange Rockerverb MK3,
+  Peavey 6505+ for metal and the modern wall, an Ibanez TS9 as the boost in front of it, and the most downloaded
+  Mesa 4x12 V30 IR. The AC30 pack, the Bassman 2x12 and the Greenback 4x12 stay. Why each one, what else was
+  considered and the licence: `docs/sound-kit.md`. The new items need a download (the Sound kit panel lists them:
+  10 items to get); the old folders stay where they are and are no longer used.
+- **Sound kit panel** fits more rows: when they get tight, a row shows its title and details on one line.
 - **TONE3000 groundwork** (#9): AmpStack can talk to the TONE3000 API (sign-in, browse, download into the library);
   the window that uses it comes next. Building on Linux now needs the libcurl headers.
 - **Pedalboard in the PEDAL block** (AmpStack, #4): three pedal slots in series (boost, drive, fuzz), each with its
