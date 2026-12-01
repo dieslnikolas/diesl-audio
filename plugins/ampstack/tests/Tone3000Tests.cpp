@@ -202,20 +202,20 @@ TEST ("tone3000: the Sound kit's Download opens the window on its tone, the file
     int opened = 0;
     juce::File folder;
     kit.onOpenTone = [&] (int id, const juce::File& f) { opened = id; folder = f; };
-    // The JCM800 row: its Download button (the first TONE3000 row with that title is the second row).
+    // The JCM800 row: its Download button (the fourth row, after the Deluxe, the AC30 and the Plexi).
     int row = 0;
     for (auto* child : kit.getChildren())
-        if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText() == "Download" && row++ == 1)
+        if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText() == "Download" && row++ == 3)
             b->onClick();
-    CHECK (opened == 34593);
-    CHECK (folder == Library::dataDirectory().getChildFile ("Amps/Marshall JCM800"));
+    CHECK (opened == 1071);
+    CHECK (folder == Library::dataDirectory().getChildFile ("Amps/Marshall JCM800 2203"));
 
     // Not signed in: the window says how to get there and makes no network call.
     Tone3000Panel panel (p);
     CHECK (! panel.getClient().isSignedIn());
     panel.openTone (opened, folder);
     CHECK (panel.isOpen());
-    CHECK (panel.getSelected().id == 34593);
+    CHECK (panel.getSelected().id == 1071);
     CHECK (panel.getStatus().containsIgnoreCase ("sign in"));
     CHECK (panel.targetFolder() == folder);
     // Another tone keeps its own library folder.
