@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-02
+
+- **Diesl Synth: 33 new presets**, simple and ready to use in a song: 11 **Ambient** (Warm pad, Dark drone, Shimmer
+  swell, Breathing choir, Slow strings, Sine bells, Frozen air, Organ haze, Soft echo pluck, Sub drone, Evolving
+  glass), 11 **Synthwave** (Outrun bass, Night drive lead, Juno pad, Brass stab, Neon pluck, Retro sub bass, Hero
+  lead, Poly sweep, Saw chords, Dream keys, Square arp) and 11 **Lo-fi** (Dusty keys, Tremolo piano, Wobbly pad,
+  Cassette lead, Muffled chords, Soft bass, Bedroom pluck, Warped organ, Vinyl choir, Toy box, Night keys). Every
+  preset except Init is levelled to the same loudness (within 3 dB), so switching does not jump; the older ones were
+  levelled too.
+
 ## 2026-12-01
 
 - **Website** (#37): the plugins' website link (About, header) points to https://diesl.cz now. The LV2 URIs keep

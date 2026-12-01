@@ -356,8 +356,15 @@ TEST ("synth: every preset loads and plays at a sane level")
     ModuleProcessor p (std::make_unique<SynthModule>());
     BlockPresets presets (p.getState(), BlockPresetSpec::forModule (p.getModule()), presetRoot());
     CHECK (presets.getSpec().folder == "Synth");
-    for (const char* name : { "Init", "Synthwave lead", "Synthwave bass", "Ambient pad", "Glass drift", "Indie keys", "Punk-friendly bass" })
+    for (const char* name : { "Init", "Synthwave lead", "Synthwave bass", "Ambient pad", "Glass drift", "Indie keys", "Punk-friendly bass",
+                              "Outrun bass", "Juno pad", "Warm pad", "Dark drone", "Dusty keys", "Soft bass" })
         CHECK (presets.getFactoryNames().contains (name));
+    // At least ten ready-to-use sounds for each style the synth is for.
+    for (const char* source : { "Ambient", "Synthwave", "Lo-fi" })
+    {
+        INFO (source);
+        CHECK_GT (presets.getFactoryNames (source).size(), 9);
+    }
     // The effects travel with the presets.
     CHECK (presets.getParameterIds().contains (ReverbModule::ids::on));
     CHECK (presets.getParameterIds().contains (DelayModule::ids::division));
@@ -374,12 +381,20 @@ TEST ("synth: every preset loads and plays at a sane level")
         std::vector<float> l ((size_t) n), r ((size_t) n);
         // A chord, held for two and a half seconds (the pad needs its time to swell).
         play (p, l, r, { { 0, on (48) }, { 0, on (52) }, { 0, on (55) }, { 120000, off (48) }, { 120000, off (52) }, { 120000, off (55) } });
-        const float level = db (rms (l.data() + 72000, 48000)), top = std::max (peak (l, 0, n), peak (r, 0, n));
+        // The loudest 400 ms: a pad's held chord, a pluck's first notes.
+        float loudest = 0.0f;
+        for (int i = 0; i + 19200 <= n; i += 4800)
+            loudest = std::max (loudest, rms (l.data() + i, 19200));
+        const float level = db (loudest), top = std::max (peak (l, 0, n), peak (r, 0, n));
         INFO (name << ": " << level << " dB RMS, peak " << db (top) << " dB");
         CHECK (finite (l.data(), n) && finite (r.data(), n));
-        CHECK_GT (level, -36.0f);
-        CHECK_LT (level, -6.0f);
-        CHECK_LT (top, 1.0f);
+        // Levelled: switching presets does not jump in loudness (Init is the raw starting point, not levelled).
+        if (name != "Init")
+        {
+            CHECK_GT (level, -23.0f);
+            CHECK_LT (level, -17.0f);
+        }
+        CHECK_LT (top, 0.9f);
     }
 }
 
