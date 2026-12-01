@@ -50,6 +50,11 @@ Library::Kind kindFor (const Tone& tone);
 juce::File folderFor (const Tone& tone);
 // Only an https address on tone3000.com (or a subdomain) gets the sign-in token.
 bool isTone3000Url (const juce::String& url);
+// What the window shows for a tone's gear ("full-rig" -> "Full rig") and licence ("t3k" -> "T3K licence: ...").
+juce::String gearLabel (const juce::String& gear);
+juce::String licenceLabel (const juce::String& licence);
+// The model Try downloads and plays: the first "standard" size (the full NAM model), else the first one; -1 if none.
+int pickModel (const juce::Array<Model>& models);
 // A name that is safe as a file or folder name on every system.
 juce::String safeName (const juce::String& name);
 // The file a model is saved as inside folder, kept apart from the other models' files there.

@@ -13,6 +13,7 @@ set(AMPSTACK_SOURCES
   src/ui/HeaderBar.cpp
   src/ui/TunerPanel.cpp
   src/ui/KitPanel.cpp
+  src/ui/Tone3000Panel.cpp
   ${DIESL_SHARED_SOURCES})
 
 # The changelog is compiled in for the "What's new" window. Written as a byte array, because MSVC caps a

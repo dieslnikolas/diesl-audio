@@ -6,6 +6,10 @@
   compiling it 20 times. A clean build of them went from 465 s to 338 s, and a change in a core header such as
   `EffectModule.h` rebuilds them in 11 s instead of 108 s. ccache is used when it is installed. AGENTS.md says which
   `scripts/deploy.sh` command to use when.
+- **TONE3000 window** (AmpStack, #9): sign in once with your free TONE3000 account, browse Trending or search, and
+  see a tone's creator, gear, licence in plain words and its models. **Try** downloads one model and plays it right
+  away, **Download** fetches every model into the library. The Sound kit's Download opens the window on its tone and
+  the files land in that row's folder. Without a built-in key it asks for the key of your own TONE3000 API app.
 
 ## 2026-11-29
 

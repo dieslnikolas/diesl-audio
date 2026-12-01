@@ -135,6 +135,42 @@ bool isTone3000Url (const juce::String& url)
     return u.getScheme() == "https" && ! host.containsChar ('@') && (host == "tone3000.com" || host.endsWith (".tone3000.com"));
 }
 
+juce::String gearLabel (const juce::String& gear)
+{
+    const auto g = gear.trim().toLowerCase();
+    if (g == "amp") return "Amp";
+    if (g == "full-rig") return "Full rig";
+    if (g == "pedal") return "Pedal";
+    if (g == "outboard") return "Outboard";
+    if (g == "ir" || g == "cab") return "Cabinet IR";
+    if (g == "space") return "Space";
+    const auto words = g.replaceCharacters ("-_", "  ").trim();
+    return words.substring (0, 1).toUpperCase() + words.substring (1);
+}
+
+juce::String licenceLabel (const juce::String& licence)
+{
+    const auto l = licence.trim().toLowerCase();
+    if (l.isEmpty())
+        return "licence not given";
+    if (l == "t3k")
+        return "T3K licence: play it, do not pass the files on";
+    if (l == "cc0")
+        return "CC0 (public domain)";
+    if (l.startsWith ("cc-"))
+        return "CC " + l.substring (3).toUpperCase() + ": credit " + juce::String (l.contains ("nc") ? "the creator, no commercial use"
+                                                                                                    : "the creator");
+    return l.toUpperCase();
+}
+
+int pickModel (const juce::Array<Model>& models)
+{
+    for (int i = 0; i < models.size(); ++i)
+        if (models.getReference (i).size.equalsIgnoreCase ("standard"))
+            return i;
+    return models.isEmpty() ? -1 : 0;
+}
+
 juce::String safeName (const juce::String& name)
 {
     auto s = juce::File::createLegalFileName (name.replaceCharacters ("/\\", "--")).trim();

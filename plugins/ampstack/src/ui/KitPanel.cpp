@@ -1,5 +1,6 @@
 #include "KitPanel.h"
 
+#include "../Tone3000.h"
 #include "../dsp/NamAmp.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -31,8 +32,13 @@ KitPanel::KitPanel (AmpStackProcessor& p) : processor (p)
                                       "Free under CC BY 4.0, no sign-in: drag the .wav onto this row.");
         }
         else
-            row->download.setTooltip ("Opens the free download on tone3000.com. Sign in (free), press Download, then put the files into the folder.");
-        row->download.onClick = [url = juce::String (item.url)] { juce::URL (url).launchInDefaultBrowser(); };
+            row->download.setTooltip ("Opens this tone in the TONE3000 window: sign in once (free), press Download, and the files land in this row's folder.");
+        row->download.onClick = [this, url = juce::String (item.url), folder = juce::String (item.folder)] {
+            if (const int id = t3k::toneIdFromUrl (url); id > 0 && onOpenTone)
+                onOpenTone (id, Library::dataDirectory().getChildFile (folder));
+            else
+                juce::URL (url).launchInDefaultBrowser();
+        };
         row->folder.setTooltip ("Opens the folder where these files belong. A downloaded .zip can go in as it is.");
         row->folder.onClick = [folder = juce::String (item.folder)] {
             const auto dir = Library::dataDirectory().getChildFile (folder);
@@ -302,8 +308,8 @@ void KitPanel::paint (juce::Graphics& g)
           "Optional: the spaces at the bottom are real rooms for the Reverb's Real space mode (OpenAIR, CC BY 4.0)."
         : "The factory presets use these free amps and cabinets (" + juce::String (ready) + " of " + juce::String (required)
               + " in place)" + (next >= 0 ? ". Next: " + juce::String (rows[next]->item->title) : juce::String()) + ".\n"
-              "1. Download page: sign in on TONE3000 (free) and press Download.   2. Drag the zip or files onto the row "
-              "(or Open folder and put them in).   3. The mark turns green by itself.";
+              "1. Download: sign in to TONE3000 once (free), the files land in the right folder.   "
+              "2. Or get them in the browser and drag them onto the row.   3. The mark turns green by itself.";
     g.drawFittedText (steps, area.removeFromTop (64), juce::Justification::topLeft, 3);
 
     if (dragRow == -1)
