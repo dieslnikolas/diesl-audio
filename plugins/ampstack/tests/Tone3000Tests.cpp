@@ -209,6 +209,7 @@ TEST ("tone3000: the Sound kit's Download opens the window on its tone, the file
     const auto& item = soundKit()[(size_t) jcm800];
     const int toneId = t3k::toneIdFromUrl (item.url);
     CHECK (toneId == 1071);
+    CHECK (juce::String (item.folder) == "Amps/Marshall JCM800 2203");
     int row = 0;
     for (auto* child : kit.getChildren())
         if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText() == "Download" && row++ == jcm800)
