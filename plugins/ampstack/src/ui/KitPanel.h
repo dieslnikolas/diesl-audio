@@ -11,7 +11,8 @@ namespace ampstack
 // once its files are in place, a button to the download page and one to the folder they belong in.
 // Watches the folders while open (zips are unpacked), and reloads the current preset once all is there.
 // Downloads can be dropped straight onto the window: onto a row they go into that item's folder, anywhere
-// else into the folder their name points to. The next missing item is highlighted.
+// else into the folder their name points to. The next missing item is highlighted. The rows scroll once the kit
+// holds more of them than fit (the header and the Done bar stay put).
 class KitPanel : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
@@ -33,6 +34,8 @@ public:
     void filesDropped (const juce::StringArray& files, int x, int y) override;
     // Copies the files into the kit folders; row (or -1: judged by name). Returns what happened, for the window.
     juce::String addFiles (const juce::StringArray& files, int row);
+    // Scrolls the list so the row is in view (the next missing one when the panel opens).
+    void showRow (int row);
 
 private:
     struct Row
@@ -44,7 +47,16 @@ private:
         juce::String result; // what the last check found
     };
 
+    // The scrolled part: the rows with their buttons, painted by the panel.
+    struct RowList : juce::Component
+    {
+        explicit RowList (KitPanel& p) : panel (p) {}
+        void paint (juce::Graphics& g) override { panel.paintRows (g); }
+        KitPanel& panel;
+    };
+
     void timerCallback() override;
+    void paintRows (juce::Graphics&);
     void refresh();
     // Really tries the files: every capture must load, every IR must read, and every preset that uses this
     // folder must find its file by keyword.
@@ -52,6 +64,8 @@ private:
 
     AmpStackProcessor& processor;
     juce::OwnedArray<Row> rows;
+    RowList rowList { *this };
+    juce::Viewport viewport;
     juce::TextButton closeButton { "Done" }, recheckAll { "Recheck all" };
     OnOffButton showAtStart { "Show at start while something is missing" };
     bool wasComplete = false;
@@ -59,7 +73,7 @@ private:
     juce::String dropMessage;  // result of the last drop
     bool dropProblem = false;
 
-    int rowAt (int y) const;
+    int rowAt (int y) const; // y in the panel's coordinates
     int rowHeight() const;
     int nextMissing() const;
 };

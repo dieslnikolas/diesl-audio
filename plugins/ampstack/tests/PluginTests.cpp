@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "shared/plugin/ModuleProcessor.h"
 #include "SoundKit.h"
+#include "Tone3000.h"
 #include "ui/KitPanel.h"
 #include "shared/ui/UnsavedPanel.h"
 #include "shared/core/Spectrum.h"
@@ -1015,6 +1016,7 @@ TEST ("sound kit: dropped downloads land in the right folder")
     CHECK (byName ("APP-6505Plus-Scooped-Gain-05.nam") == "6505");
     CHECK (byName ("Orange Rockerverb MK3 - Clean.wav") == "none");    // an IR is never an amp
     CHECK (byName ("Acoustic.nam") == "ac3");                          // the acoustic simulator capture
+    CHECK (byName ("AC30 CH Hyper Accuracy - Vox.nam") == "ac30");     // an AC30 capture still goes to the amp
 
     AmpStackProcessor p;
     KitPanel panel (p);
@@ -1932,6 +1934,14 @@ TEST ("editor: opens, renders, survives switching every module")
             juce::FileOutputStream ks (kitShot);
             juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), ks);
         }
+        {
+            // Scrolled to the end: the last rows sit above the Done bar.
+            e->getKit().showRow ((int) soundKit().size() - 1);
+            const auto kitShot = juce::File (shotDir).getChildFile ("ampstack-SOUNDKIT-END.png");
+            kitShot.deleteFile();
+            juce::FileOutputStream ks (kitShot);
+            juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), ks);
+        }
         e->setKitOpen (false);
         {
             UnsavedPanel question;
@@ -2360,6 +2370,38 @@ TEST ("reverb: a missing space is reported and its reference survives saving")
     set (p, ids::revMode, 1.0f);
     auto out = run (p, 256, 4800);
     CHECK (finite (out.getReadPointer (0), 4800));
+}
+
+TEST ("sound kit: the list scrolls, every row can be reached and none hides under the Done bar")
+{
+    AmpStackProcessor p;
+    KitPanel panel (p);
+    panel.setBounds (0, 0, 1248, 640); // about the editor's kit area
+    juce::Viewport* viewport = nullptr;
+    juce::TextButton* done = nullptr;
+    for (auto* child : panel.getChildren())
+    {
+        if (auto* v = dynamic_cast<juce::Viewport*> (child))
+            viewport = v;
+        if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText() == "Done")
+            done = b;
+    }
+    CHECK (viewport != nullptr && done != nullptr);
+    if (viewport == nullptr || done == nullptr)
+        return;
+    CHECK_LT (viewport->getBottom(), done->getY());
+    CHECK_GT (viewport->getViewedComponent()->getHeight(), viewport->getHeight()); // more rows than fit: it scrolls
+
+    // The last row comes into view and its buttons stay inside the shown part of the list.
+    panel.showRow ((int) soundKit().size() - 1);
+    const auto* list = viewport->getViewedComponent();
+    CHECK (list->getChildren().size() == (int) soundKit().size() * 3);
+    const auto last = list->getChildren().getLast()->getBounds();
+    const int shownTop = viewport->getViewPositionY(), shownBottom = shownTop + viewport->getMaximumVisibleHeight();
+    CHECK (last.getY() >= shownTop);
+    CHECK (last.getBottom() <= shownBottom);
+    panel.showRow (0);
+    CHECK (viewport->getViewPositionY() == 0);
 }
 
 TEST ("sound kit: the OpenAIR spaces are optional rows with credits")
