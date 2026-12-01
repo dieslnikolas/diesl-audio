@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-02
+
+- **Diesl Space: Source picker.** Next to the sidechain (3/4, still the default) Space can make room for another Diesl
+  plugin picked by its track's name, with no send to route. That plugin shares only how loud it is in each band, and
+  Space dips this track there; while it is silent or removed, nothing dips. The pick is saved with the plugin. For
+  this, every Diesl plugin now shows itself to the others in the shared registry (track name, output level, 16 band
+  levels).
+
 ## 2026-12-01
 
 - **Website** (#37): the plugins' website link (About, header) points to https://diesl.cz now. The LV2 URIs keep

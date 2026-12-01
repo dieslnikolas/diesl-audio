@@ -31,7 +31,7 @@ class InstanceRegistry
 {
 public:
     static constexpr int slots = 64;
-    static constexpr int bands = 16; // log-spaced 20 Hz - 20 kHz, the bands of SpectrumAnalyser<bands>
+    static constexpr int bands = 16; // log-spaced 20 Hz - 20 kHz, the bands of SpectrumAnalyser<bands>; dBFS each
     static constexpr int nameBytes = 32, pluginBytes = 16;
     static constexpr std::uint32_t aliveMs = 2000, staleMs = 30000;
     static constexpr std::uint32_t magic = 0x44524731; // "DRG1"
@@ -255,6 +255,19 @@ public:
         const auto& s = table->slot[slotIndex];
         return ref (s.owner).load (std::memory_order_acquire) != 0
             && clock() - ref (s.beat).load (std::memory_order_acquire) < aliveMs;
+    }
+
+    // Real-time safe: one alive instance's level and spectrum (`bands` values, or nullptr); false when it is not alive.
+    bool read (int slotIndex, float& levelDb, float* spectrumDb) const
+    {
+        if (! isAlive (slotIndex))
+            return false;
+        const auto& s = table->slot[slotIndex];
+        levelDb = std::bit_cast<float> (ref (s.level).load (std::memory_order_relaxed));
+        if (spectrumDb != nullptr)
+            for (int b = 0; b < bands; ++b)
+                spectrumDb[b] = std::bit_cast<float> (ref (s.spectrum[b]).load (std::memory_order_relaxed));
+        return true;
     }
 
     // Message thread (makes Strings): the instances alive now, except `exceptSlot` (pass your own).

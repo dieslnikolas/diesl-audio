@@ -1,5 +1,6 @@
 #include "SpaceModule.h"
 
+#include "shared/core/BandMeter.h"
 #include "shared/ui/ModulePage.h"
 
 #include <map>
@@ -9,7 +10,7 @@ namespace diesl
 
 const ModuleInfo SpaceModule::info {
     "Space", "SPACE", "Diesl Space",
-    "Makes room for another track: dips this one where the source on the sidechain (3/4) plays right now.",
+    "Makes room for another track: dips this one where the source (sidechain 3/4, or a Diesl plugin) plays right now.",
     ids::on, 0xff4fc3a1
 };
 
@@ -27,8 +28,8 @@ void SpaceModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLa
 juce::String SpaceModule::help (const juce::String& id)
 {
     static const std::map<juce::String, juce::String> texts {
-        { ids::amount, "How much room to make. The track dips only where the source on the sidechain (channels 3/4) plays, and "
-                       "only while it plays; 0 % leaves it alone." },
+        { ids::amount, "How much room to make. The track dips only where the source (the sidechain on channels 3/4, or the "
+                       "Diesl plugin picked as Source) plays, and only while it plays; 0 % leaves it alone." },
         { ids::range, "The deepest dip at full Amount. 6-9 dB is plenty for guitars under a vocal; more for a pad or a bass." },
         { ids::speed, "How fast a dip lets go after the source stops. Short follows every syllable or kick, long is smoother." },
         { ids::low, "Below this the track never dips (keep the guitars' body, or the bass's sub under the kick)." },
@@ -54,9 +55,67 @@ void SpaceModule::prepare (double sampleRate, int, int)
     dsp.prepare (sampleRate);
 }
 
+void SpaceModule::setInstanceRegistry (InstanceRegistry& r, int own)
+{
+    registry = &r;
+    ownSlot = own;
+    refreshSource();
+}
+
+void SpaceModule::saveExtraState (juce::XmlElement& xml) const
+{
+    if (sourceName.isNotEmpty())
+        xml.setAttribute ("spaceSource", sourceName);
+}
+
+void SpaceModule::loadExtraState (const juce::XmlElement& xml)
+{
+    setSource (xml.getStringAttribute ("spaceSource"));
+}
+
+void SpaceModule::setSource (const juce::String& instanceName)
+{
+    sourceName = instanceName;
+    fromInstance.store (instanceName.isNotEmpty(), std::memory_order_relaxed);
+    refreshSource();
+}
+
+std::vector<InstanceRegistry::Info> SpaceModule::listSources() const
+{
+    return registry != nullptr ? registry->list (ownSlot) : std::vector<InstanceRegistry::Info>();
+}
+
+void SpaceModule::refreshSource()
+{
+    int slot = -1;
+    if (sourceName.isNotEmpty())
+        for (const auto& i : listSources())
+            if (i.name == sourceName)
+            {
+                slot = i.slot;
+                break;
+            }
+    sourceSlot.store (slot, std::memory_order_relaxed);
+}
+
 void SpaceModule::process (float* const* channels, int numChannels, int n)
 {
     const SpaceDsp::Settings settings { val (amount), val (range), val (speed), val (low), val (high) };
+    if (fromInstance.load (std::memory_order_relaxed))
+    {
+        // Another instance's band levels. Not found, silent or gone: nothing to duck against, every dip lets go.
+        float levelDb = -100.0f, loudest = -200.0f;
+        const bool found = registry != nullptr && registry->read (sourceSlot.load (std::memory_order_relaxed), levelDb, sourceBands);
+        const SpaceDsp::ExternalBands ext { sourceBands, InstanceRegistry::bands, BandMeter::bandHz (0), BandMeter::bandHz (InstanceRegistry::bands - 1) };
+        dsp.process (channels, numChannels, n, nullptr, 0, settings, found ? &ext : nullptr);
+        if (found)
+            for (float db : sourceBands)
+                loudest = std::max (loudest, db);
+        silentSamples = loudest > -70.0f ? 0 : std::min (silentSamples + n, 1 << 30);
+        sourceHeard.store (silentSamples < (int) (2.0 * rate), std::memory_order_relaxed);
+        return;
+    }
+
     const bool hasKey = key != nullptr && keyChannels > 0;
     dsp.process (channels, numChannels, n, hasKey ? key : nullptr, hasKey ? keyChannels : 0, settings);
 
@@ -84,7 +143,7 @@ namespace
     public:
         SpacePicture (SpaceModule& m, juce::AudioProcessorValueTreeState& s, juce::Colour c) : module (m), state (s), colour (c)
         {
-            setTooltip ("Bars: how loud the source on the sidechain is in each band right now. Curve: how far this track "
+            setTooltip ("Bars: how loud the source is in each band right now. Curve: how far this track "
                         "dips there. Shaded: outside Low and High, where it never dips.");
             startTimerHz (30);
         }
@@ -181,9 +240,12 @@ namespace
             {
                 g.setColour (palette::textDim);
                 g.setFont (DieslLookAndFeel::font (13.0f));
-                g.drawFittedText ("No source on the sidechain. Send the vocal (or the kick) to this plugin's channels 3/4:\n"
-                                  "in Reaper, a send from that track to this one, into channels 3/4.",
-                                  plot.reduced (20.0f, 0.0f).toNearestInt(), juce::Justification::centred, 3);
+                const auto hint = module.getSource().isNotEmpty()
+                                      ? "\"" + module.getSource() + "\" is silent or not running. Nothing dips until it plays."
+                                      : juce::String ("No source on the sidechain. Send the vocal (or the kick) to this plugin's channels 3/4:\n"
+                                                      "in Reaper, a send from that track to this one, into channels 3/4.\n"
+                                                      "Or pick another Diesl plugin as the Source above.");
+                g.drawFittedText (hint, plot.reduced (20.0f, 0.0f).toNearestInt(), juce::Justification::centred, 3);
             }
         }
 
@@ -193,11 +255,82 @@ namespace
         juce::AudioProcessorValueTreeState& state;
         juce::Colour colour;
     };
+
+    // Source: the sidechain, or another Diesl instance by its name (the track it sits on).
+    class SourcePicker : public juce::Component, private juce::Timer
+    {
+    public:
+        explicit SourcePicker (SpaceModule& m) : module (m)
+        {
+            box.setColour (juce::ComboBox::backgroundColourId, palette::panelRaised);
+            box.setColour (juce::ComboBox::outlineColourId, palette::outline);
+            box.setColour (juce::ComboBox::textColourId, palette::text);
+            box.setColour (juce::ComboBox::arrowColourId, palette::textDim);
+            box.setTooltip ("What this track makes room for: the sidechain (a send into channels 3/4), or another Diesl plugin "
+                            "by its track's name. That plugin sends no audio, only how loud it is in each band.");
+            box.onChange = [this] {
+                const int id = box.getSelectedId();
+                if (id > 0)
+                    module.setSource (id == 1 ? juce::String() : names[id - 2]);
+            };
+            addAndMakeVisible (box);
+            rebuild();
+            startTimer (1000);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            g.setColour (palette::textDim);
+            g.setFont (DieslLookAndFeel::font (11.5f, true));
+            g.drawText ("SOURCE", getLocalBounds().removeFromLeft (70), juce::Justification::centredLeft);
+        }
+
+        void resized() override { box.setBounds (getLocalBounds().withTrimmedLeft (70).removeFromLeft (320)); }
+
+    private:
+        void timerCallback() override
+        {
+            if (! box.isPopupActive())
+                rebuild();
+        }
+
+        void rebuild()
+        {
+            juce::StringArray now, texts;
+            for (const auto& i : module.listSources())
+                if (i.name.isNotEmpty() && ! now.contains (i.name))
+                {
+                    now.add (i.name);
+                    texts.add (i.name == i.plugin ? i.name : i.name + "  (" + i.plugin + ")");
+                }
+            const auto& picked = module.getSource();
+            if (picked.isNotEmpty() && ! now.contains (picked))
+            {
+                now.add (picked);
+                texts.add (picked + "  (not playing)");
+            }
+            if (now != names || texts != shown || box.getNumItems() == 0)
+            {
+                names = now;
+                shown = texts;
+                box.clear (juce::dontSendNotification);
+                box.addItem ("Sidechain (3/4)", 1);
+                for (int i = 0; i < texts.size(); ++i)
+                    box.addItem (texts[i], i + 2);
+            }
+            box.setSelectedId (picked.isEmpty() ? 1 : names.indexOf (picked) + 2, juce::dontSendNotification);
+        }
+
+        SpaceModule& module;
+        juce::ComboBox box;
+        juce::StringArray names, shown;
+    };
 } // namespace
 
 std::unique_ptr<juce::Component> SpaceModule::createPage (juce::AudioProcessorValueTreeState& state)
 {
     auto page = std::make_unique<ModulePage> (state, *this);
+    page->addPicture (std::make_unique<SourcePicker> (*this), 34);
     page->addPicture (std::make_unique<SpacePicture> (*this, state, juce::Colour (info.colour)), -1);
     page->addKnob (ids::amount, "Amount");
     page->addKnob (ids::range, "Range");

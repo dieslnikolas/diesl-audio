@@ -1,6 +1,8 @@
 #pragma once
 
+#include "shared/core/BandMeter.h"
 #include "shared/core/EffectModule.h"
+#include "shared/core/InstanceRegistry.h"
 #include "shared/presets/BlockPresetBar.h"
 #include "shared/ui/LookAndFeel.h"
 #include "shared/ui/Widgets.h"
@@ -11,10 +13,14 @@ namespace diesl
 // Wraps one EffectModule into a plugin of its own (Diesl Gate, Diesl Comp, Diesl EQ): the module's
 // parameters and page, plus a small header with the name, on/off and in / out meters. An instrument module
 // (Diesl Synth) gets MIDI in and no audio input instead.
-class ModuleProcessor : public juce::AudioProcessor
+//
+// Every instance shows itself in the InstanceRegistry (the track's name, its output level and band levels), so other
+// Diesl plugins can listen to it (Diesl Space's Source).
+class ModuleProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
-    explicit ModuleProcessor (std::unique_ptr<EffectModule> module);
+    explicit ModuleProcessor (std::unique_ptr<EffectModule> module, InstanceRegistry& registry = InstanceRegistry::shared());
+    ~ModuleProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -29,6 +35,7 @@ public:
     bool acceptsMidi() const override { return module->isInstrument(); }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return module->getTailSeconds(); }
+    void updateTrackProperties (const TrackProperties&) override;
 
     // The block presets (factory and your own) as host presets, so a host or a script can pick one by name (the
     // Nikous Mix template does). Program 0 is "no preset".
@@ -55,9 +62,14 @@ private:
     std::unique_ptr<BlockPresets> programs; // made on first use (it reads and writes the preset folders)
     static BusesProperties busesFor (const EffectModule&);
     void processChunk (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, int start, int n);
+    void timerCallback() override;
 
     std::unique_ptr<EffectModule> module;
     juce::AudioProcessorValueTreeState state;
+    InstanceRegistry& registry;
+    std::unique_ptr<InstanceRegistry::Handle> published;
+    int publishedSlot = -1;
+    BandMeter bandMeter;
     int maxBlock = 0;
     bool wasOn = false, lowLatency = false;
 

@@ -46,12 +46,40 @@ juce::AudioProcessor::BusesProperties ModuleProcessor::busesFor (const EffectMod
     return buses;
 }
 
-ModuleProcessor::ModuleProcessor (std::unique_ptr<EffectModule> m)
+ModuleProcessor::ModuleProcessor (std::unique_ptr<EffectModule> m, InstanceRegistry& r)
     : juce::AudioProcessor (busesFor (*m)),
       module (std::move (m)),
-      state (*this, nullptr, stateType (*module), layoutFor (*module))
+      state (*this, nullptr, stateType (*module), layoutFor (*module)),
+      registry (r)
 {
     module->attach (state);
+    // Until the host tells the track's name, the plugin's.
+    published = registry.claim (getName(), getName());
+    publishedSlot = published->getSlot();
+    module->setInstanceRegistry (registry, publishedSlot);
+    startTimer (1000);
+}
+
+ModuleProcessor::~ModuleProcessor()
+{
+    stopTimer();
+    published.reset();
+}
+
+void ModuleProcessor::updateTrackProperties (const TrackProperties& properties)
+{
+    published->setName (properties.name.has_value() && properties.name->isNotEmpty() ? *properties.name : getName());
+}
+
+void ModuleProcessor::timerCallback()
+{
+    // Beats while the host does not play; a slot lost to another instance (after a long stall) is claimed again.
+    published->keepAlive();
+    if (published->getSlot() != publishedSlot)
+    {
+        publishedSlot = published->getSlot();
+        module->setInstanceRegistry (registry, publishedSlot);
+    }
 }
 
 BlockPresets& ModuleProcessor::hostPresets()
@@ -98,6 +126,7 @@ bool ModuleProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 void ModuleProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     maxBlock = std::max (samplesPerBlock, 32);
+    bandMeter.prepare (sampleRate);
     module->prepare (sampleRate, maxBlock, std::max (1, getTotalNumOutputChannels()));
     module->reset();
     wasOn = module->isOn();
@@ -122,6 +151,13 @@ void ModuleProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     const int total = buffer.getNumSamples();
     for (int start = 0; start < total; start += maxBlock)
         processChunk (buffer, midi, start, std::min (maxBlock, total - start));
+
+    // What the others see: the output's level and band levels.
+    const int channels = std::min ({ buffer.getNumChannels(), std::max (1, numOut), 2 });
+    bandMeter.process (buffer.getArrayOfReadPointers(), channels, total);
+    float bands[BandMeter::bands];
+    bandMeter.read (bands);
+    published->publish (gainToDb (peakOf (buffer, channels, 0, total)), bands);
 }
 
 void ModuleProcessor::processChunk (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, int start, int n)

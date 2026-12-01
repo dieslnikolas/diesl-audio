@@ -7,6 +7,8 @@
 namespace diesl
 {
 
+class InstanceRegistry;
+
 struct ModuleInfo
 {
     const char* name;        // "Noise Gate"
@@ -70,6 +72,9 @@ public:
     // How many channels that input has at most (Diesl Mix takes four stereo group buses on 3-10).
     static constexpr int maxSidechainChannels = 8;
     virtual int getSidechainChannels() const { return 2; }
+    // The registry the Diesl plugin publishes this instance in, and its own slot there (-1: none), for a module that
+    // listens to other instances (Diesl Space). Message thread; called again when the slot changes.
+    virtual void setInstanceRegistry (InstanceRegistry&, int /*ownSlot*/) {}
 
     // An instrument (Diesl Synth): MIDI in, no audio in; process() gets cleared channels to play into. MIDI events
     // arrive through handleMidi() between process() calls, at their sample position.
