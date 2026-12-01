@@ -22,6 +22,7 @@ public:
     void selectModule (Module m);
     void setTunerOpen (bool open);
     void setKitOpen (bool open) { kit.setOpen (open); }
+    KitPanel& getKit() { return kit; }
     Tone3000Panel& getTone3000() { return tone3000; }
     void setLibraryOpen (bool open, bool animate);
 
