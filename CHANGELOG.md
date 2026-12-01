@@ -4,7 +4,7 @@
 
 - **Shared registry groundwork**: Diesl plugins can now see each other inside one host (name, group tag, level,
   a 16-band spectrum) and send each other commands (gain, bypass), without locks on the audio thread. No plugin uses
-  it yet; Diesl Mix listening to tagged tracks instead of group buses comes next.
+  it yet; Diesl Mix listening to tagged tracks instead of group buses comes next. On macOS the table lives in `/tmp`, so every plugin finds the same one.
 
 ## 2026-11-29
 

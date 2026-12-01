@@ -59,9 +59,20 @@ public:
     // The shared table of this user, in the temp folder.
     static InstanceRegistry& shared()
     {
-        static InstanceRegistry r (juce::File::getSpecialLocation (juce::File::tempDirectory)
-                                       .getChildFile ("diesl-registry-v" + juce::String (version) + "-" + juce::SystemStats::getLogonName()));
+        static InstanceRegistry r (sharedFolder().getChildFile ("diesl-registry-v" + juce::String (version) + "-"
+                                                                + juce::SystemStats::getLogonName()));
         return r;
+    }
+
+    // A folder every plugin binary resolves the same way. On macOS JUCE's tempDirectory is
+    // ~/Library/Caches/<name of the calling binary>, so each plugin would get its own table.
+    static juce::File sharedFolder()
+    {
+       #if JUCE_MAC
+        return juce::File ("/tmp");
+       #else
+        return juce::File::getSpecialLocation (juce::File::tempDirectory);
+       #endif
     }
 
     // Maps (and if needed creates) the table in `file`. An empty File keeps it in memory.

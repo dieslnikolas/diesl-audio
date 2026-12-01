@@ -156,3 +156,12 @@ TEST ("registry: without a file it still works inside one binary")
     // The real one, in the (per-run) temp folder.
     CHECK (InstanceRegistry::shared().isShared());
 }
+
+TEST ("registry: the shared folder does not depend on the plugin binary")
+{
+    // JUCE's tempDirectory on macOS is a per-binary cache folder; the registry must not land there.
+    const auto folder = InstanceRegistry::sharedFolder();
+    CHECK (folder.isDirectory());
+    const auto binary = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+    CHECK (! folder.getFullPathName().containsIgnoreCase (binary.getFileNameWithoutExtension()));
+}
