@@ -57,6 +57,7 @@ set(DIESL_SHARED_TEST_SOURCES
   "${DIESL_SHARED_DIR}/plugin/ModuleTests.cpp"
   "${DIESL_SHARED_DIR}/modules/synth/SynthTests.cpp"
   "${DIESL_SHARED_DIR}/presets/BlockPresetTests.cpp"
+  "${DIESL_SHARED_DIR}/core/InstanceRegistryTests.cpp"
   "${DIESL_SHARED_DIR}/tests/AllocationCounter.cpp")
 
 set(DIESL_COMMON_DEFINITIONS

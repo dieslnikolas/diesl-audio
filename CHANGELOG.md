@@ -10,6 +10,9 @@
   see a tone's creator, gear, licence in plain words and its models. **Try** downloads one model and plays it right
   away, **Download** fetches every model into the library. The Sound kit's Download opens the window on its tone and
   the files land in that row's folder. Without a built-in key it asks for the key of your own TONE3000 API app.
+- **Shared registry groundwork**: Diesl plugins can now see each other inside one host (name, group tag, level,
+  a 16-band spectrum) and send each other commands (gain, bypass), without locks on the audio thread. No plugin uses
+  it yet; Diesl Mix listening to tagged tracks instead of group buses comes next. On macOS the table lives in `/tmp`, so every plugin finds the same one.
 
 ## 2026-11-29
 
