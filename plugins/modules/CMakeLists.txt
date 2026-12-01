@@ -37,6 +37,9 @@ diesl_add_module_plugin(DieslTape NAME "Diesl Tape" MODULE diesl::TapeModule HEA
 # The whole mix on the master (#25): group buses on 3-10, their levels, spectra and clashes, gains, limiter.
 diesl_add_module_plugin(DieslMix NAME "Diesl Mix" MODULE diesl::MixModule HEADER modules/mix/MixModule.h
                         CODE Dmix CATEGORIES Fx Analyzer)
+# Makes room for another track (#24): ducks this one where the sidechain source plays.
+diesl_add_module_plugin(DieslSpace NAME "Diesl Space" MODULE diesl::SpaceModule HEADER modules/space/SpaceModule.h
+                        CODE Dspc CATEGORIES Fx EQ)
 # The drum bus: also the kit bus of Diesl Drums.
 diesl_add_module_plugin(DieslDrumBus NAME "Diesl Drum Bus" MODULE diesl::DrumBusModule HEADER modules/drumbus/DrumBusModule.h
                         CODE Ddbs CATEGORIES Fx Dynamics)

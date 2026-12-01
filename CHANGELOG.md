@@ -33,6 +33,13 @@
 - **Bass presets**: Compressor Bass fingers, Bass pick, Bass slap; EQ Punk pick bite, Indie round, Synthwave sub.
 - **Sound kit**: optional bass rows - Ampeg SVT-CL and SansAmp Bass Driver captures (under `Amps/Bass`) and Ampeg
   8x10 cab IRs (`Cabs/Bass`), free on TONE3000 (T3K licence, downloaded, never shipped).
+- **Diesl Space** (new plugin, #24): makes room for another track, like Trackspacer. Send the vocal (or the kick) to
+  its sidechain, channels 3/4; wherever that source is loud right now, this track (the guitar bus, the bass) dips at
+  those frequencies, only as much as the source asks for, and comes back between the phrases. One **Amount** knob,
+  plus Range (the deepest dip), Speed and Low / High (bands outside never dip). The picture shows the source per band
+  and the dip as a curve, or how to route the source when none is heard. Presets Guitars under vocal, Keys and synths
+  under vocal, Music under voice-over, Bass under kick, Reverb under vocal, Gentle room. Its own plugin, so Diesl EQ
+  stays a plain EQ.
 - **Diesl Drum Bus** (new plugin): the drum bus in one place, for your own recordings, Serum or any drum plugin.
   A transient shaper (Attack and Sustain, louder or softer; it follows the shape of a hit, not its level, so ghost
   notes and accents get the same and a steady sound does not move), Low for the kick (with less box and no rumble)

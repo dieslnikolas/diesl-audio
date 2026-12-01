@@ -49,6 +49,7 @@ plugins=(
     "DieslBitcrush|Diesl Bitcrush|plugins/modules/DieslBitcrush_artefacts/Release|"
     "DieslTape|Diesl Tape|plugins/modules/DieslTape_artefacts/Release|"
     "DieslMix|Diesl Mix|plugins/modules/DieslMix_artefacts/Release|"
+    "DieslSpace|Diesl Space|plugins/modules/DieslSpace_artefacts/Release|"
     "DieslDrumBus|Diesl Drum Bus|plugins/modules/DieslDrumBus_artefacts/Release|"
     "DieslSynth|Diesl Synth|plugins/modules/DieslSynth_artefacts/Release|"
 )

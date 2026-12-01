@@ -28,6 +28,7 @@ set(DIESL_SHARED_SOURCES
   "${DIESL_SHARED_DIR}/modules/bitcrush/BitcrushModule.cpp"
   "${DIESL_SHARED_DIR}/modules/tape/TapeModule.cpp"
   "${DIESL_SHARED_DIR}/modules/mix/MixModule.cpp"
+  "${DIESL_SHARED_DIR}/modules/space/SpaceModule.cpp"
   "${DIESL_SHARED_DIR}/modules/drumbus/DrumBusModule.cpp")
 
 # Diesl Synth, the one instrument: only in its own plugin (and the tests), not in every target.
@@ -53,6 +54,7 @@ set(DIESL_SHARED_TEST_SOURCES
   "${DIESL_SHARED_DIR}/modules/key/KeyTests.cpp"
   "${DIESL_SHARED_DIR}/modules/LofiTests.cpp"
   "${DIESL_SHARED_DIR}/modules/mix/MixTests.cpp"
+  "${DIESL_SHARED_DIR}/modules/space/SpaceTests.cpp"
   "${DIESL_SHARED_DIR}/modules/drumbus/DrumBusTests.cpp"
   "${DIESL_SHARED_DIR}/plugin/ModuleTests.cpp"
   "${DIESL_SHARED_DIR}/modules/synth/SynthTests.cpp"

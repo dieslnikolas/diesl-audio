@@ -17,6 +17,7 @@
 #include "shared/modules/bitcrush/BitcrushModule.h"
 #include "shared/modules/tape/TapeModule.h"
 #include "shared/modules/mix/MixModule.h"
+#include "shared/modules/space/SpaceModule.h"
 #include "shared/modules/drumbus/DrumBusModule.h"
 #include "shared/tests/ModuleTestHelpers.h"
 
@@ -47,6 +48,7 @@ std::vector<std::function<std::unique_ptr<EffectModule>()>> allModules()
              [] { return std::make_unique<BitcrushModule>(); },
              [] { return std::make_unique<TapeModule>(); },
              [] { return std::make_unique<MixModule>(); },
+             [] { return std::make_unique<SpaceModule>(); },
              [] { return std::make_unique<DrumBusModule>(); } };
 }
 } // namespace
