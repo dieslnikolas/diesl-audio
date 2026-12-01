@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shared/core/Biquad.h"
 #include "shared/core/DspMath.h"
 #include "shared/core/Limiter.h"
 #include "shared/core/SignalTap.h"
@@ -27,8 +28,101 @@ struct MixLanes
     }
 };
 
-// The master end of Diesl Mix: the group buses summed into the main input with a gain each, then the lookahead
-// master limiter.
+// The tone moves of Diesl Mix, stereo: a gentle tilt around 1 kHz (half the amount up on one side, half down on the
+// other, so +6 dB is about +3 dB at the top and -3 dB at the bottom) and one dip, a bell cut where two groups clash.
+// Flat (no tilt, no dip) it is skipped and passes the signal untouched. Real-time safe after prepare().
+class MixTone
+{
+public:
+    static constexpr double pivotHz = 1000.0, tiltQ = 0.5, dipQ = 1.4;
+
+    void prepare (double sr)
+    {
+        sampleRate = sr;
+        reset();
+    }
+
+    void reset()
+    {
+        for (auto* f : { &low, &high, &dip })
+            for (auto& b : *f)
+                b.reset();
+        tiltDb = dipDb = 0.0f;
+        tilting = dipping = false;
+    }
+
+    // The curve; the filters are recalculated only when it changed. dipDb <= 0 (0: no dip).
+    void set (float tilt, float hz, float depthDb)
+    {
+        tilt = std::abs (tilt) < 0.01f ? 0.0f : tilt;
+        depthDb = depthDb > -0.01f ? 0.0f : depthDb;
+        if (tilt != tiltDb)
+        {
+            if (tilt == 0.0f)
+                for (auto* f : { &low, &high })
+                    for (auto& b : *f)
+                        b.reset();
+            tiltDb = tilt;
+            tilting = tilt != 0.0f;
+            for (int c = 0; c < 2; ++c)
+            {
+                low[(size_t) c].set (Biquad::Type::lowShelf, sampleRate, pivotHz, tiltQ, -0.5 * tilt);
+                high[(size_t) c].set (Biquad::Type::highShelf, sampleRate, pivotHz, tiltQ, 0.5 * tilt);
+            }
+        }
+        if (depthDb != dipDb || (dipping && hz != dipHz))
+        {
+            if (depthDb == 0.0f)
+                for (auto& b : dip)
+                    b.reset();
+            dipDb = depthDb;
+            dipHz = hz;
+            dipping = depthDb != 0.0f;
+            for (auto& b : dip)
+                b.set (Biquad::Type::peak, sampleRate, hz, dipQ, depthDb);
+        }
+    }
+
+    bool isFlat() const { return ! tilting && ! dipping; }
+
+    // right may be nullptr (mono).
+    void process (float* left, float* right, int n)
+    {
+        for (int c = 0; c < 2; ++c)
+        {
+            float* d = c == 0 ? left : right;
+            if (d == nullptr)
+                continue;
+            if (tilting)
+            {
+                low[(size_t) c].process (d, n);
+                high[(size_t) c].process (d, n);
+            }
+            if (dipping)
+                dip[(size_t) c].process (d, n);
+        }
+    }
+
+    // What the curve does at a frequency, dB (for the tests and the page).
+    double magnitudeDb (double hz) const
+    {
+        double db = 0.0;
+        if (tilting)
+            db += low[0].magnitudeDb (hz, sampleRate) + high[0].magnitudeDb (hz, sampleRate);
+        if (dipping)
+            db += dip[0].magnitudeDb (hz, sampleRate);
+        return db;
+    }
+
+private:
+    double sampleRate = 48000.0;
+    std::array<Biquad, 2> low, high, dip;
+    float tiltDb = 0.0f, dipHz = 1000.0f, dipDb = 0.0f;
+    bool tilting = false, dipping = false;
+};
+
+// The master end of Diesl Mix: the group buses summed into the main input with a gain and a tone (tilt, and the dip on
+// one of them) each, then the tilt of the whole mix and the lookahead master limiter.
 // Meters and spectrum taps per lane for the page. Real-time safe after prepare().
 class MixBus
 {
@@ -36,6 +130,11 @@ public:
     struct Settings
     {
         std::array<float, MixLanes::groups> groupDb {};
+        std::array<float, MixLanes::groups> groupTiltDb {};
+        float tiltDb = 0.0f;       // the whole mix, after the sum
+        int dipGroup = 2;          // which group the dip cuts (0-3)
+        float dipHz = 1000.0f;
+        float dipDb = 0.0f;        // <= 0, 0: no dip
         float inputDb = 0.0f;      // into the limiter
         float ceilingDb = -1.0f;
         float releaseMs = 60.0f;
@@ -44,6 +143,11 @@ public:
     void prepare (double sr, int maxBlock)
     {
         scratch.assign ((size_t) std::max (maxBlock, 1), 0.0f);
+        groupLeft.assign (scratch.size(), 0.0f);
+        groupRight.assign (scratch.size(), 0.0f);
+        for (auto& t : tones)
+            t.prepare (sr);
+        masterTone.prepare (sr);
         limiter.prepare (sr);
         gainCoeff = timeCoeff (20.0f, sr);
         meterCoeff = timeCoeff (300.0f, sr);
@@ -53,6 +157,9 @@ public:
     void reset()
     {
         limiter.reset();
+        for (auto& t : tones)
+            t.reset();
+        masterTone.reset();
         gains.fill (-1.0f); // jumps to the target at the next block
         inputGain = -1.0f;
         meanSquare.fill (0.0f);
@@ -89,6 +196,8 @@ public:
             const int c = 2 * g;
             const float* gl = c < groupChannels ? groups[c] : nullptr;
             const float* gr = c + 1 < groupChannels ? groups[c + 1] : gl;
+            auto& tone = tones[(size_t) g];
+            tone.set (s.groupTiltDb[(size_t) g], s.dipHz, g == s.dipGroup ? s.dipDb : 0.0f);
             const float target = dbToGain (s.groupDb[(size_t) g]);
             float& gain = gains[(size_t) g];
             if (gain < 0.0f)
@@ -98,6 +207,14 @@ public:
                 gain = target;
                 measureSilence (g + 1, n);
                 continue;
+            }
+            if (! tone.isFlat())
+            {
+                std::copy (gl, gl + n, groupLeft.begin());
+                std::copy (gr, gr + n, groupRight.begin());
+                tone.process (groupLeft.data(), groupRight.data(), n);
+                gl = groupLeft.data();
+                gr = groupRight.data();
             }
             const float start = gain;
             for (int i = 0; i < n; ++i)
@@ -113,6 +230,10 @@ public:
                     right[i] += k * gr[i];
             }
         }
+
+        masterTone.set (s.tiltDb, s.dipHz, 0.0f);
+        if (! masterTone.isFlat())
+            masterTone.process (left, right, n);
 
         const float inTarget = dbToGain (s.inputDb);
         if (inputGain < 0.0f)
@@ -144,7 +265,7 @@ public:
     std::atomic<float> outLevelDb { -100.0f }, outPeak { 0.0f };
     // How many group channels the host fed in the last block (0: nothing routed to 3-10).
     std::atomic<int> groupChannelsSeen { 0 };
-    // Each lane in mono, after its gain, for the page's spectra (pushed only while the page watches).
+    // Each lane in mono, after its gain and tone, for the page's spectra (pushed only while the page watches).
     std::array<SignalTap, MixLanes::count> taps;
 
 private:
@@ -183,7 +304,9 @@ private:
         levelDb[(size_t) lane].store (gainToDb (std::sqrt (meanSquare[(size_t) lane])), std::memory_order_relaxed);
     }
 
-    std::vector<float> scratch;
+    std::vector<float> scratch, groupLeft, groupRight;
+    std::array<MixTone, MixLanes::groups> tones;
+    MixTone masterTone;
     LookaheadLimiter limiter;
     float gainCoeff = 0.0f, meterCoeff = 0.0f, inputGain = -1.0f, outMeanSquare = 0.0f;
     std::array<float, MixLanes::groups> gains {};
@@ -200,6 +323,16 @@ struct MixClashes
     std::array<float, Bands> amount {};
     std::array<int, Bands> first {}, second {};
     int worstBand = -1;
+
+    // The group (0-3) that should give way in a band: the quieter of the two, unless that is the Rest (which has no dip),
+    // then the louder. -1 when the band does not clash.
+    int groupToDip (int band) const
+    {
+        if (band < 0 || band >= Bands || second[(size_t) band] < 0)
+            return -1;
+        const int lane = second[(size_t) band] > 0 ? second[(size_t) band] : first[(size_t) band];
+        return lane - 1;
+    }
 
     static MixClashes find (const std::array<std::array<float, Bands>, MixLanes::count>& db, const std::array<bool, MixLanes::count>& present,
                             float closeDb = 12.0f, float rangeDb = 30.0f)

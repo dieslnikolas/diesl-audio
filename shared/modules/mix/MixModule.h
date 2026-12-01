@@ -8,8 +8,9 @@ namespace diesl
 
 // Diesl Mix (#25): one plugin on the master that shows the whole mix per group and steers it there, so the mastering
 // chain can go. The group buses come in on its group input (3/4 Drums, 5/6 Bass, 7/8 Guitars, 9/10 Vox), the rest of
-// the song on 1/2. The groups reach the master only through here: each has a gain, and the plugin sums them. After
-// the sum the master limiter (Input sets how loud, Ceiling the top).
+// the song on 1/2. The groups reach the master only through here: each has a gain and a tilt (brighter or
+// darker), one of them can be dipped where it clashes with another, and the plugin sums them. After the sum a tilt of
+// the whole mix and the master limiter (Input sets how loud, Ceiling the top).
 // The page shows each group's level, share and spectrum, and where two groups fight for the same frequencies.
 class MixModule : public EffectModule
 {
@@ -21,10 +22,20 @@ public:
         static constexpr auto bass = "mix_bass";
         static constexpr auto guitars = "mix_guitars";
         static constexpr auto vox = "mix_vox";
+        static constexpr auto drumsTilt = "mix_drums_tilt";
+        static constexpr auto bassTilt = "mix_bass_tilt";
+        static constexpr auto guitarsTilt = "mix_guitars_tilt";
+        static constexpr auto voxTilt = "mix_vox_tilt";
+        static constexpr auto tilt = "mix_tilt";
+        static constexpr auto dipGroup = "mix_dip";
+        static constexpr auto dipFreq = "mix_dip_freq";
+        static constexpr auto dipDepth = "mix_dip_depth";
         static constexpr auto input = "mix_input";
         static constexpr auto ceiling = "mix_ceiling";
     };
     static const ModuleInfo info;
+    // The dip's group menu (Drums, Bass, Guitars, Vox).
+    static juce::StringArray dipGroupNames();
     // The colour of each lane on the page (Rest, Drums, Bass, Guitars, Vox).
     static juce::Colour laneColour (int lane);
 
@@ -54,7 +65,8 @@ private:
     const float* const* groups = nullptr;
     int groupChannels = 0;
     std::atomic<float>* input = nullptr, *ceiling = nullptr;
-    std::array<std::atomic<float>*, MixLanes::groups> gains {};
+    std::atomic<float>* tilt = nullptr, *dipGroup = nullptr, *dipFreq = nullptr, *dipDepth = nullptr;
+    std::array<std::atomic<float>*, MixLanes::groups> gains {}, tilts {};
 };
 
 } // namespace diesl

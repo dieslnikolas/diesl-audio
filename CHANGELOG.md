@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-01
+
+- **Diesl Mix: tilt and dip.** Each group has a **tilt** (around 1 kHz: up is brighter, down is darker), and the whole
+  mix one more before the limiter. A **dip** cuts one group (pick it in the menu) at one frequency, so the group it
+  clashes with comes through there; **Dip the clash** points it at the worst clash the page found (the group that
+  should give way, at its frequency, 3 dB deep) and the spectrum shows it as a dashed line. New preset Vocal space.
+
 ## 2026-11-29
 
 - **Diesl Mix** (new plugin, #25): one plugin on the master that shows the whole mix per group. Route the group buses
