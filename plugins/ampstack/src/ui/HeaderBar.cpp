@@ -223,7 +223,7 @@ void HeaderBar::showMainMenu()
     menu.addItem (40, "Sound kit: get the amps and cabinets for the presets...");
     menu.addSeparator();
     juce::PopupMenu links;
-    links.addItem (30, "Get more amp and pedal captures (TONE3000)...");
+    links.addItem (30, "Get more amp and pedal captures (TONE3000)");
     links.addItem (31, "Open the AmpStack library folder");
     links.addItem (32, "AmpStack on GitHub");
     menu.addSubMenu ("Get sounds and links", links);
@@ -251,12 +251,7 @@ void HeaderBar::showMainMenu()
                 break;
             case 13: processor.setLowLatency (! processor.isLowLatency()); break;
             case 40: if (onOpenKit) onOpenKit(); break;
-            case 30:
-                if (onOpenTone3000)
-                    onOpenTone3000();
-                else
-                    juce::URL ("https://www.tone3000.com").launchInDefaultBrowser();
-                break;
+            case 30: juce::URL ("https://www.tone3000.com").launchInDefaultBrowser(); break;
             case 31: Library::dataDirectory().startAsProcess(); break;
             case 32: juce::URL ("https://github.com/dieslnikolas/diesl-audio").launchInDefaultBrowser(); break;
             case 20: showText ("What's new", ampstackChangelog()); break;

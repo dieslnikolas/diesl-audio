@@ -2,14 +2,10 @@
 
 ## 2026-12-01
 
-- **TONE3000 window** (AmpStack, #9): get captures and IRs without leaving the plugin. Sign in once with your free
-  TONE3000 account (a code you confirm in the browser), then browse Trending, your Favourites and Downloads, or
-  search, filtered by gear. A tone shows its picture, creator, gear, licence in plain words (the T3K licence: play it,
-  do not pass the files on), its models and description. **Try** downloads one model and plays it in its block right
-  away, **Download** fetches every model into the library with the creator and licence next to them. The Sound kit's
-  Download now opens this window on its tone and the files land in that row's folder; the menu's TONE3000 link and
-  the library's "Get more" link open it too. Without a built-in key it asks for the publishable key of your own
-  TONE3000 API app.
+- **TONE3000 window** (AmpStack, #9): sign in once with your free TONE3000 account, browse Trending or search, and
+  see a tone's creator, gear, licence in plain words and its models. **Try** downloads one model and plays it right
+  away, **Download** fetches every model into the library. The Sound kit's Download opens the window on its tone and
+  the files land in that row's folder. Without a built-in key it asks for the key of your own TONE3000 API app.
 
 ## 2026-11-29
 

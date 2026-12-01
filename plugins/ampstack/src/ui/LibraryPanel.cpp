@@ -62,13 +62,7 @@ LibraryPanel::LibraryPanel (AmpStackProcessor& p) : processor (p), library (p.ge
     hideButton.onClick = [this] { if (onHide) onHide(); };
     getMoreLink.setColour (juce::HyperlinkButton::textColourId, palette::accent);
     getMoreLink.setFont (DieslLookAndFeel::font (14.5f, true), false);
-    getMoreLink.setTooltip ("Opens TONE3000: thousands of free amp, pedal and cabinet captures, downloaded straight into the library.");
-    getMoreLink.onClick = [this] {
-        if (onGetMore)
-            onGetMore();
-        else
-            juce::URL ("https://www.tone3000.com").launchInDefaultBrowser();
-    };
+    getMoreLink.setTooltip ("Opens tone3000.com: thousands of free amp, pedal and cabinet captures. Put the downloads into the library folder.");
     addChildComponent (getMoreLink);
     ampsTab.setTooltip ("Amp captures (.nam): the main sound of your guitar");
     pedalsTab.setTooltip ("Pedal captures (.nam): drive, fuzz or boost in front of the amp");

@@ -21,7 +21,6 @@ public:
     // Called when the "Show the library panel" setting changes.
     std::function<void()> onLibraryToggled;
     std::function<void()> onOpenKit;
-    std::function<void()> onOpenTone3000;
     ~HeaderBar() override;
 
     void paint (juce::Graphics&) override;

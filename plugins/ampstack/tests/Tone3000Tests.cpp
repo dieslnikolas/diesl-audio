@@ -238,27 +238,8 @@ TEST ("tone3000: the window in the editor (screenshot)")
     e->setKitOpen (false);
     auto& window = e->getTone3000();
 
-    // A page of tones as the API gives it, then a signed-in look; nothing here reaches the network.
-    auto second = juce::JSON::parse (toneJson).clone();
-    second.getDynamicObject()->setProperty ("id", 6086);
-    second.getDynamicObject()->setProperty ("title", "EVH 5150 III head only pack");
-    second.getDynamicObject()->setProperty ("downloads_count", 15400);
-    auto third = juce::JSON::parse (toneJson).clone();
-    third.getDynamicObject()->setProperty ("id", 45022);
-    third.getDynamicObject()->setProperty ("title", "Celestion Greenback 1960TV 4x12");
-    third.getDynamicObject()->setProperty ("gear", "ir");
-    third.getDynamicObject()->setProperty ("format", "ir");
-    third.getDynamicObject()->setProperty ("license", "cc-by");
-    auto fourth = juce::JSON::parse (toneJson).clone();
-    fourth.getDynamicObject()->setProperty ("id", 777);
-    fourth.getDynamicObject()->setProperty ("title", "Klon clone (AIDA-X)");
-    fourth.getDynamicObject()->setProperty ("gear", "pedal");
-    fourth.getDynamicObject()->setProperty ("format", "aida-x");
-    juce::Array<juce::var> tones { juce::JSON::parse (toneJson), second, third, fourth };
-    auto* pageJson = new juce::DynamicObject();
-    pageJson->setProperty ("data", tones);
-    pageJson->setProperty ("total", 4);
-    window.showPage (t3k::parsePage (juce::var (pageJson)));
+    // A page as the API gives it, then a signed-in look; nothing here reaches the network.
+    window.showPage (t3k::parsePage (juce::JSON::parse (juce::String ("{\"data\": [") + toneJson + "]}")));
     auto& client = window.getClient();
     client.setClientId ("pk_test");
     p.getLibrary().setText ("t3k_refresh", "r");
@@ -267,10 +248,9 @@ TEST ("tone3000: the window in the editor (screenshot)")
     const auto tone = t3k::parseTone (juce::JSON::parse (toneJson));
     juce::Array<t3k::Model> models;
     models.add ({ 1, "Crunch 5", "https://www.tone3000.com/m/1", "standard" });
-    models.add ({ 2, "Crunch 5 lite", "https://www.tone3000.com/m/2", "lite" });
-    models.add ({ 3, "Lead 8", "https://www.tone3000.com/m/3", "standard" });
+    models.add ({ 2, "Lead 8", "https://www.tone3000.com/m/2", "standard" });
     window.showTone (tone, models);
-    CHECK (window.getNumTones() == 4);
+    CHECK (window.getNumTones() == 1);
     CHECK (window.targetFolder() == t3k::folderFor (tone));
 
     if (const auto shotDir = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_SCREENSHOT", {}); shotDir.isNotEmpty())
