@@ -26,13 +26,13 @@ struct KitItem
     bool optional = false;
 };
 
-inline const std::array<KitItem, 18>& soundKit()
+inline const std::array<KitItem, 20>& soundKit()
 {
     auto space = [] (int i) {
         const auto& s = diesl::openAirSpaces()[(size_t) i];
         return KitItem { s.id, Library::Kind::cab, s.folder, s.title, s.usedFor, s.url, s.credit, true };
     };
-    static const std::array<KitItem, 18> items { {
+    static const std::array<KitItem, 20> items { {
         { "deluxe", Library::Kind::amp, "Amps/Fender Deluxe Reverb", "Fender Deluxe Reverb 1965 (amp head)",
           "clean, blues, Mayer clean, ambient", "https://www.tone3000.com/tones/fender-deluxe-reverb-1965-hyper-accuracy-6289" },
         { "ac30", Library::Kind::amp, "Amps/Vox AC30", "Vox AC30S1 head-only 10-pack",
@@ -53,6 +53,12 @@ inline const std::array<KitItem, 18>& soundKit()
           "cabinet for the Marshalls and the AC30", "https://www.tone3000.com/tones/celestion-greenback-marshall-1960tv-4x12-sm57-45022" },
         { "v30", Library::Kind::cab, "Cabs/Mesa OS 4x12 V30", "Mesa Oversized 4x12, V30 (SM57 + M160)",
           "cabinet for the 6505, Orange and metal", "https://www.tone3000.com/tones/mesa-os-4x12-ir-1612" },
+        // One more amp and one more cab, each with its own preset; optional, the core presets do not need them.
+        { "dumble", Library::Kind::amp, "Amps/Dumble ODS 102 Ford", "Dumble ODS #102 Ford (amp head)",
+          "smooth overdrive, Mayer / Robben Ford blues", "https://www.tone3000.com/tones/dumble-ods-102-ford-hyper-accuracy-30435",
+          nullptr, true },
+        { "alnicoblue", Library::Kind::cab, "Cabs/Vox AC30 Alnico Blue 2x12", "Vox AC30 2x12, Alnico Blues (mix ready)",
+          "cabinet for the AC30 chime", "https://www.tone3000.com/tones/vox-ac30-mix-ready-27468", nullptr, true },
         // Electric made acoustic: a NAM capture of the Zoom AC-3 Acoustic Creator into a Boss Acoustic Singer, miked
         // (amp and speaker in the capture, so the Cab stays off). For the Acoustic - Sim presets; optional.
         { "ac3", Library::Kind::amp, "Amps/Acoustic Sim Zoom AC-3 (full rig)", "Zoom AC-3 into Boss Acoustic Singer (full rig)",
@@ -73,7 +79,8 @@ inline const std::array<KitItem, 18>& soundKit()
 
 // The kit item a downloaded file (or zip) belongs to, judged by its name; nullptr when no item or more than one
 // matches. Captures inside packs often do not name the amp (the AC30 pack: "02. Historic Chime ..."), so a drop
-// onto the item's own row is the sure way, this is the guess for a drop anywhere else.
+// onto the item's own row is the sure way, this is the guess for a drop anywhere else. An amp keyword on an IR (or
+// a cab keyword on a capture) does not count, so "VOX AC30 BLUE 1.wav" is the Alnico Blue cab, not the AC30 amp.
 inline const KitItem* kitItemForFile (const juce::File& file)
 {
     static const std::pair<const char*, juce::StringArray> keywords[] {
@@ -87,6 +94,8 @@ inline const KitItem* kitItemForFile (const juce::File& file)
         { "bassman", { "bassman", "c12na" } },
         { "greenback", { "greenback", "1960" } },
         { "v30", { "v30", "mesa", "vintage 30" } },
+        { "dumble", { "dumble" } },
+        { "alnicoblue", { "ac30 blue", "alnico", "mix ready", "mix-ready" } },
         { "ac3", { "acoustic", "ac-3", "zoom" } },
         { "svt", { "svt-cl", "svt cl" } },
         { "sansamp", { "sansamp" } },
@@ -97,13 +106,17 @@ inline const KitItem* kitItemForFile (const juce::File& file)
         { "minster", { "minster" } },
     };
     const auto name = file.getFileName().toLowerCase();
+    const auto ext = file.getFileExtension().toLowerCase();
+    const bool isIr = ext == ".wav" || ext == ".aif" || ext == ".aiff" || ext == ".flac";
+    const bool isCapture = ext == ".nam";
     const KitItem* found = nullptr;
     for (const auto& [id, words] : keywords)
         for (const auto& w : words)
             if (name.contains (w))
             {
                 for (const auto& item : soundKit())
-                    if (juce::String (item.id) == id)
+                    if (juce::String (item.id) == id
+                        && ! (isIr && item.kind != Library::Kind::cab) && ! (isCapture && item.kind == Library::Kind::cab))
                     {
                         if (found != nullptr && found != &item)
                             return nullptr;
@@ -111,14 +124,6 @@ inline const KitItem* kitItemForFile (const juce::File& file)
                     }
                 break;
             }
-    if (found == nullptr)
-        return nullptr;
-    // An amp keyword on an IR (or the other way round) is not this item.
-    const auto ext = file.getFileExtension().toLowerCase();
-    const bool isIr = ext == ".wav" || ext == ".aif" || ext == ".aiff" || ext == ".flac";
-    const bool isCapture = ext == ".nam";
-    if ((isIr && found->kind != Library::Kind::cab) || (isCapture && found->kind == Library::Kind::cab))
-        return nullptr;
     return found;
 }
 

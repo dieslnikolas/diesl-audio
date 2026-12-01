@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-02
+
+- **Sound kit scrolls** (AmpStack): the rows sit in a scroll area, so the kit can grow without the last rows hiding
+  under the Done bar. Opening the panel scrolls to the next missing item, and a drag near the list's edge scrolls it.
+- **Two more optional kit rows** (AmpStack): the Dumble ODS #102 Ford amp head and the Vox AC30 Mix Ready IRs
+  (the AC30's Alnico Blue 2x12), each with a preset: **Blues - Dumble Overdrive** and **Brit Pop - Alnico Chime**.
+  Why these two: `docs/sound-kit.md`. Their output is not levelled yet (needs the downloads).
+
 ## 2026-12-01
 
 - **Website** (#37): the plugins' website link (About, header) points to https://diesl.cz now. The LV2 URIs keep

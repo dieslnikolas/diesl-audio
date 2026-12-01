@@ -35,6 +35,20 @@ redistribution clause of the terms still applies to them is not settled; they ar
 | Greenback 4x12 | [Celestion Greenback, Marshall 1960TV 4x12, SM57](https://www.tone3000.com/tones/celestion-greenback-marshall-1960tv-4x12-sm57-45022) (kept) | 18,617 / 507 | The Marshall cab for the plexi, JCM800 and AC30 crunch | crunch, pop punk, brit pop |
 | V30 4x12 | [Mesa OS 4x12 IR](https://www.tone3000.com/tones/mesa-os-4x12-ir-1612) (scottcorgan) | 87,247 / 1,775 | The most downloaded cab IR: one file, SM57 at the cap edge blended with an M160, already mix ready. Replaces Mesa OS V30 multi-mic (26,019 / 493) | metal, pop punk, alternative, Orange |
 
+### Optional rows (2026-12-02)
+
+Two more rows, optional (the kit counts as complete without them), each with one factory preset. Numbers from
+the tone pages on 2026-12-02.
+
+| Row | Pick | dl / fav | Why | Preset |
+|---|---|---|---|---|
+| Dumble ODS | [Dumble ODS #102 Ford Hyper Accuracy+](https://www.tone3000.com/tones/dumble-ods-102-ford-hyper-accuracy-30435) (slamminmofo) | 53,090 / 1,373 | The most downloaded Dumble-style amp by far and an *Amp Head* capture: 83 files across the clean and OD channels, named by setting (`..._OD_FORD_S`, `..._CLN_MAIN_S`, `_XS` the lighter models). The Two-Rocks (11,036 and 2,025 downloads) are a long way behind, and the SSS file says "CAB" | **Blues - Dumble Overdrive**: `OD_FORD_S` (the Robben Ford setting) through the Jensen 2x12 |
+| Alnico Blue 2x12 | [Vox AC30 Mix Ready](https://www.tone3000.com/tones/vox-ac30-mix-ready-27468) (vulturized) | 50,301 / 698 | The AC30's own speakers (Celestion Alnico Blues), two already blended files ("VOX AC30 BLUE 1" and "2"). Five times the downloads of ['64 Vox AC30 Blue Alnicos 2x12](https://www.tone3000.com/tones/64-vox-ac30-blue-alnicos-2x12-xr-ir-pack-79866) | **Brit Pop - Alnico Chime**: the AC30S1 "historic chime" through `BLUE 1` |
+
+Both presets still have their output at 0 dB: they get levelled like the rest once the files are downloaded
+(see "Next"). A drop of `VOX AC30 BLUE 1.wav` anywhere on the panel lands in the cab row, not the AC30 amp row:
+`kitItemForFile` only counts amp keywords on captures and cab keywords on IRs.
+
 ### Mic positions
 
 - **Bassman 2x12:** `SM57 - Cap Edge`, as before.
@@ -46,7 +60,7 @@ pass after the download may move a preset to another file in the same pack (see 
 
 ## Candidates that did not make it (yet)
 
-Each would be one more row; the kit panel holds about 16 rows, and these overlap the picks above.
+Each would be one more row (the kit panel scrolls, so room is no longer the limit); these overlap the picks above.
 
 - **Fender:** [Fender Twin Pack](https://www.tone3000.com/tones/fender-twin-pack-246) (37,781 / 993, only two
   bright files), [Fender Bassman 50 (0.5.2)](https://www.tone3000.com/tones/fender-bassman-50-0-5-2-1882)
@@ -67,10 +81,9 @@ Each would be one more row; the kit panel holds about 16 rows, and these overlap
 - **Bogner / Friedman:** [Bogner Uberschall](https://www.tone3000.com/tones/bogner-uberschall-ubernam-pack-1628)
   (16,637 / 508), [Friedman JA Teaser](https://www.tone3000.com/tones/friedman-jose-arredondo-teaser-hyper-accuracy-52652)
   (6,299 / 293), [Dirty Shirley Mini](https://www.tone3000.com/tones/dirty-shirley-mini-20w-tube-head-692) (3,579 / 235).
-- **Dumble-style:** [Dumble ODS #102 Ford Hyper Accuracy+](https://www.tone3000.com/tones/dumble-ods-102-ford-hyper-accuracy-30435)
-  (52,224 / 1,355, 83 files), [Two-Rock SSS Clean BAL DI](https://www.tone3000.com/tones/two-rock-sss-clean-bal-di-4658)
+- **Dumble-style:** the Dumble ODS #102 Ford is now an optional row (above). Left: [Two-Rock SSS Clean BAL DI](https://www.tone3000.com/tones/two-rock-sss-clean-bal-di-4658)
   (11,036 / 419, file named "CAB", head-only not confirmed), [Two-Rock Studio Signature (DI)](https://www.tone3000.com/tones/two-rock-studio-signature-di-a1-conversion-5599)
-  (CC BY, 2,025 / 81). The first one to add for the Mayer clean.
+  (CC BY, 2,025 / 81).
 - **Pedals:** [TS808 Japan reissue](https://www.tone3000.com/tones/ibanez-ts808-japan-reissue-2003-30104) (18,423 / 693),
   [Klon Centaur Silver](https://www.tone3000.com/tones/klon-centaur-silver-2599) (CC BY, 11,321 / 380, one file),
   [Behringer Centaur](https://www.tone3000.com/tones/behringer-centaur-overdrive-klon-31368) (8,335 / 299),
@@ -83,9 +96,8 @@ Each would be one more row; the kit panel holds about 16 rows, and these overlap
   (86,054 / 1,428), [Marshall 4x12 V30](https://www.tone3000.com/tones/marshall-4x12-v30-ir-2129) (66,510 / 1,229, MD421 + R121 blends).
 - **Greenback 4x12:** [UK Greenback, 1960TV, M201](https://www.tone3000.com/tones/uk-greenback-marshall-1960tv-4x12-m201-75087)
   (44,953 / 1,232, 72 files, same author as the kit's SM57 pack), ['71 Marshall Fullstack G12M/G12H](https://www.tone3000.com/tones/71-marshall-fullstack-g12m-g12h-greenback-xr-ir-pack-79862) (16,429 / 509).
-- **Alnico Blue 2x12:** [Vox AC30 Mix Ready](https://www.tone3000.com/tones/vox-ac30-mix-ready-27468) (50,071 / 694,
-  "VOX AC30 BLUE 1/2"), ['64 Vox AC30 Blue Alnicos 2x12](https://www.tone3000.com/tones/64-vox-ac30-blue-alnicos-2x12-xr-ir-pack-79866)
-  (10,637 / 294). The next cab row, for the AC30 presets.
+- **Alnico Blue 2x12:** the Vox AC30 Mix Ready is now an optional row (above). Left: ['64 Vox AC30 Blue Alnicos 2x12](https://www.tone3000.com/tones/64-vox-ac30-blue-alnicos-2x12-xr-ir-pack-79866)
+  (10,637 / 294).
 - **Fender cabs:** the [Deluxe Reverb Mix Ready](https://www.tone3000.com/tones/fender-deluxe-reverb-mix-ready-27465)
   1x12 (104,109 / 1,188, Oxford speaker) and the [1971 Twin Reverb Oxford 12T6-10](https://www.tone3000.com/tones/1971-fender-twin-reverb-oxford-12t6-10-6046)
   pack (21,825 / 380) are the most downloaded, but not Jensens.
