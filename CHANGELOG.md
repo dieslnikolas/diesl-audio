@@ -51,6 +51,9 @@
 - **Fix: a rare NaN or click in Reverb, Doubler, Chorus and Tape.** A delay read that landed exactly on the wrap
   took the value just past the end of the buffer; once in a while that was garbage, and in the Reverb it stayed in
   the tail until the next reset (VoxStack's Backing vocals wide went silent this way).
+- **Drum machine / keys: no build** - a look at what exists on Linux and in Reaper (EZdrummer 3, Geonkick, RS5k,
+  Sitala, DrumGizmo, setBfree, sfizz, Pianoteq, ...) says the tools already cover it; the list and the reasons are in
+  `docs/research/drum-machine-keys.md`.
 
 ## 2026-11-28
 
