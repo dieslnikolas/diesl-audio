@@ -4,7 +4,7 @@ namespace ampstack
 {
 
 AmpStackEditor::AmpStackEditor (AmpStackProcessor& p)
-    : juce::AudioProcessorEditor (p), processor (p), header (p), chain (p), modulePanel (p), libraryPanel (p), tuner (p), kit (p)
+    : juce::AudioProcessorEditor (p), processor (p), header (p), chain (p), modulePanel (p), libraryPanel (p), tuner (p), kit (p), tone3000 (p)
 {
     setLookAndFeel (&lookAndFeel);
     juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
@@ -24,6 +24,11 @@ AmpStackEditor::AmpStackEditor (AmpStackProcessor& p)
     kit.onClose = [this] { kit.setOpen (false); };
     header.onOpenKit = [this] { kit.setOpen (true); };
     modulePanel.onOpenKit = [this] { kit.setOpen (true); };
+    addChildComponent (tone3000);
+    tone3000.onClose = [this] { tone3000.setOpen (false); };
+    kit.onOpenTone = [this] (int id, const juce::File& folder) { tone3000.openTone (id, folder); };
+    header.onOpenTone3000 = [this] { tone3000.setOpen (true); };
+    libraryPanel.onGetMore = [this] { tone3000.setOpen (true); };
     header.tunerButton.onClick = [this] { setTunerOpen (header.tunerButton.getToggleState()); };
     tuner.onClose = [this] { setTunerOpen (false); };
 
@@ -119,7 +124,7 @@ void AmpStackEditor::resized()
     // Lay out at the base size and scale, so the design stays pixel-identical at any window size.
     const float scale = (float) getWidth() / baseWidth;
     const auto t = juce::AffineTransform::scale (scale);
-    for (auto* c : std::initializer_list<juce::Component*> { &header, &chain, &modulePanel, &libraryPanel, &tuner, &kit, &libraryToggle })
+    for (auto* c : std::initializer_list<juce::Component*> { &header, &chain, &modulePanel, &libraryPanel, &tuner, &kit, &tone3000, &libraryToggle })
         c->setTransform (t);
     layoutPanels (false);
 }
@@ -130,6 +135,7 @@ void AmpStackEditor::layoutPanels (bool animate)
     header.setBounds (r.removeFromTop (72));
     tuner.setBounds (r.reduced (16, 8).withTrimmedBottom (8));
     kit.setBounds (r.reduced (16, 8).withTrimmedBottom (8));
+    tone3000.setBounds (r.reduced (16, 8).withTrimmedBottom (8));
     chain.setBounds (r.removeFromTop (110));
     r = r.reduced (16, 0).withTrimmedBottom (16);
     r.removeFromTop (8);

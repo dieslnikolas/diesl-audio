@@ -1,7 +1,10 @@
 #include "TestFramework.h"
 
+#include "PluginEditor.h"
 #include "SoundKit.h"
 #include "Tone3000.h"
+#include "ui/KitPanel.h"
+#include "ui/Tone3000Panel.h"
 
 using namespace ampstack;
 
@@ -168,4 +171,116 @@ TEST ("tone3000: a stopped or failed download still writes the manifest for the 
     CHECK (t3k::readManifest (folder).creator == "The Capturer");
     CHECK (juce::JSON::parse (folder.getChildFile (t3k::manifestName))["files"].size() == 1);
     folder.deleteRecursively();
+}
+
+TEST ("tone3000: gear and licence read as words, Try picks the standard model")
+{
+    CHECK (t3k::gearLabel ("amp") == "Amp" && t3k::gearLabel ("full-rig") == "Full rig" && t3k::gearLabel ("pedal") == "Pedal");
+    CHECK (t3k::gearLabel ("ir") == "Cabinet IR" && t3k::gearLabel ("cab") == "Cabinet IR" && t3k::gearLabel ("outboard") == "Outboard");
+    CHECK (t3k::gearLabel ("some-new_gear") == "Some new gear" && t3k::gearLabel ({}).isEmpty());
+
+    CHECK (t3k::licenceLabel ("t3k").contains ("do not pass the files on"));
+    CHECK (t3k::licenceLabel ("T3K ") == t3k::licenceLabel ("t3k"));
+    CHECK (t3k::licenceLabel ("cc0").startsWith ("CC0"));
+    CHECK (t3k::licenceLabel ("cc-by").startsWith ("CC BY:") && t3k::licenceLabel ("cc-by").contains ("credit the creator"));
+    CHECK (t3k::licenceLabel ("cc-by-nc-sa").startsWith ("CC BY-NC-SA") && t3k::licenceLabel ("cc-by-nc-sa").contains ("no commercial use"));
+    CHECK (t3k::licenceLabel ("mit") == "MIT");
+    CHECK (t3k::licenceLabel ({}) == "licence not given");
+
+    juce::Array<t3k::Model> models;
+    CHECK (t3k::pickModel (models) == -1);
+    models.add ({ 1, "Lite", "https://www.tone3000.com/m/1", "lite" });
+    CHECK (t3k::pickModel (models) == 0);
+    models.add ({ 2, "Full", "https://www.tone3000.com/m/2", "Standard" });
+    CHECK (t3k::pickModel (models) == 1);
+}
+
+TEST ("tone3000: the Sound kit's Download opens the window on its tone, the files go into the kit folder")
+{
+    AmpStackProcessor p;
+    KitPanel kit (p);
+    int opened = 0;
+    juce::File folder;
+    kit.onOpenTone = [&] (int id, const juce::File& f) { opened = id; folder = f; };
+    // The JCM800 row: its Download button (the first TONE3000 row with that title is the second row).
+    int row = 0;
+    for (auto* child : kit.getChildren())
+        if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText() == "Download" && row++ == 1)
+            b->onClick();
+    CHECK (opened == 34593);
+    CHECK (folder == Library::dataDirectory().getChildFile ("Amps/Marshall JCM800"));
+
+    // Not signed in: the window says how to get there and makes no network call.
+    Tone3000Panel panel (p);
+    CHECK (! panel.getClient().isSignedIn());
+    panel.openTone (opened, folder);
+    CHECK (panel.isOpen());
+    CHECK (panel.getSelected().id == 34593);
+    CHECK (panel.getStatus().containsIgnoreCase ("sign in"));
+    CHECK (panel.targetFolder() == folder);
+    // Another tone keeps its own library folder.
+    auto twin = t3k::parseTone (juce::JSON::parse (toneJson));
+    twin.id = 40000;
+    panel.showTone (twin, {});
+    CHECK (panel.targetFolder() == t3k::folderFor (twin));
+    panel.showPage (t3k::parsePage (juce::JSON::parse (juce::String ("{\"data\": [") + toneJson + "]}")));
+    CHECK (panel.getNumTones() == 1);
+}
+
+TEST ("tone3000: the window in the editor (screenshot)")
+{
+    AmpStackProcessor p;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    auto* e = dynamic_cast<AmpStackEditor*> (editor.get());
+    CHECK (e != nullptr);
+    if (e == nullptr)
+        return;
+    e->setKitOpen (false);
+    auto& window = e->getTone3000();
+
+    // A page of tones as the API gives it, then a signed-in look; nothing here reaches the network.
+    auto second = juce::JSON::parse (toneJson).clone();
+    second.getDynamicObject()->setProperty ("id", 6086);
+    second.getDynamicObject()->setProperty ("title", "EVH 5150 III head only pack");
+    second.getDynamicObject()->setProperty ("downloads_count", 15400);
+    auto third = juce::JSON::parse (toneJson).clone();
+    third.getDynamicObject()->setProperty ("id", 45022);
+    third.getDynamicObject()->setProperty ("title", "Celestion Greenback 1960TV 4x12");
+    third.getDynamicObject()->setProperty ("gear", "ir");
+    third.getDynamicObject()->setProperty ("format", "ir");
+    third.getDynamicObject()->setProperty ("license", "cc-by");
+    auto fourth = juce::JSON::parse (toneJson).clone();
+    fourth.getDynamicObject()->setProperty ("id", 777);
+    fourth.getDynamicObject()->setProperty ("title", "Klon clone (AIDA-X)");
+    fourth.getDynamicObject()->setProperty ("gear", "pedal");
+    fourth.getDynamicObject()->setProperty ("format", "aida-x");
+    juce::Array<juce::var> tones { juce::JSON::parse (toneJson), second, third, fourth };
+    auto* pageJson = new juce::DynamicObject();
+    pageJson->setProperty ("data", tones);
+    pageJson->setProperty ("total", 4);
+    window.showPage (t3k::parsePage (juce::var (pageJson)));
+    auto& client = window.getClient();
+    client.setClientId ("pk_test");
+    p.getLibrary().setText ("t3k_refresh", "r");
+    p.getLibrary().setText ("t3k_user", "Nikolas");
+    window.setOpen (true);
+    const auto tone = t3k::parseTone (juce::JSON::parse (toneJson));
+    juce::Array<t3k::Model> models;
+    models.add ({ 1, "Crunch 5", "https://www.tone3000.com/m/1", "standard" });
+    models.add ({ 2, "Crunch 5 lite", "https://www.tone3000.com/m/2", "lite" });
+    models.add ({ 3, "Lead 8", "https://www.tone3000.com/m/3", "standard" });
+    window.showTone (tone, models);
+    CHECK (window.getNumTones() == 4);
+    CHECK (window.targetFolder() == t3k::folderFor (tone));
+
+    if (const auto shotDir = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_SCREENSHOT", {}); shotDir.isNotEmpty())
+    {
+        const auto file = juce::File (shotDir).getChildFile ("ampstack-TONE3000.png");
+        file.deleteFile();
+        juce::FileOutputStream stream (file);
+        juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), stream);
+    }
+    window.setOpen (false);
+    client.signOut();
+    client.setClientId ({});
 }

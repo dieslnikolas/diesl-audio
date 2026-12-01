@@ -21,6 +21,8 @@ public:
     bool isOpen() const { return isVisible(); }
     bool isComplete() const;
     std::function<void()> onClose;
+    // Download on a TONE3000 row: the TONE3000 window on that tone, writing into the row's folder (unset: the browser).
+    std::function<void (int toneId, const juce::File& folder)> onOpenTone;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -36,7 +38,7 @@ private:
     struct Row
     {
         const KitItem* item;
-        juce::TextButton download { "Download page" }, folder { "Open folder" }, check { "Check" };
+        juce::TextButton download { "Download" }, folder { "Open folder" }, check { "Check" };
         int files = 0;
         enum class State { missing, unchecked, ok, problem } state = State::missing;
         juce::String result; // what the last check found
