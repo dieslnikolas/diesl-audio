@@ -131,7 +131,8 @@ lo-fi tape (drive, wow and flutter, hiss, age; Studio reel to Worn cassette).
 
 **Diesl Mix** (#25) goes on the master: the group buses come in on its channels 3/4 (Drums), 5/6 (Bass), 7/8
 (Guitars), 9/10 (Vox), the rest on 1/2. It shows each group's spectrum, level and share, names the worst clash, mixes
-the groups with a knob each and ends in the master limiter. In Reaper: the master track with 10 channels, and each
+the groups with a gain and a tilt each, dips one group where it clashes (Dip the clash aims it at the worst clash),
+tilts the whole mix and ends in the master limiter. In Reaper: the master track with 10 channels, and each
 group bus's master send moved from 1/2 to its pair, or the group counts twice.
 
 **Diesl Drum Bus** is the drum bus in one plugin, for any drums: a transient shaper (Attack and Sustain +/-, it

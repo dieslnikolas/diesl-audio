@@ -92,6 +92,100 @@ TEST ("mix: clashes are where two groups are about as loud, never in quiet tails
     CHECK (MixClashes<bands>::find (db, one).worstBand == -1);
 }
 
+TEST ("mix: a tilt lifts one end and lowers the other, around 1 kHz")
+{
+    MixTone t;
+    t.prepare (sr);
+    CHECK (t.isFlat());
+    t.set (6.0f, 1000.0f, 0.0f);
+    CHECK (! t.isFlat());
+    CHECK_NEAR (t.magnitudeDb (1000.0), 0.0, 0.1);
+    CHECK_NEAR (t.magnitudeDb (30.0), -3.0, 0.3);
+    CHECK_NEAR (t.magnitudeDb (16000.0), 3.0, 0.3);
+    CHECK_LT (t.magnitudeDb (200.0), -1.0);
+    CHECK_GT (t.magnitudeDb (5000.0), 1.0);
+    t.set (0.0f, 1000.0f, 0.0f);
+    CHECK (t.isFlat());
+
+    // The dip: a bell cut at its frequency, the rest left alone.
+    t.set (0.0f, 2500.0f, -6.0f);
+    CHECK_NEAR (t.magnitudeDb (2500.0), -6.0, 0.05);
+    CHECK_GT (t.magnitudeDb (250.0), -0.5);
+    CHECK_GT (t.magnitudeDb (15000.0), -0.5);
+}
+
+TEST ("mix: group tilts, the mix tilt and the dip change the sound where they should")
+{
+    const int n = 48000;
+    const auto zero = std::vector<float> ((size_t) n, 0.0f);
+    // Guitars (group 2) and vox (group 3) both play a low and a high tone; the main input a low and a high tone too.
+    std::vector<float> both ((size_t) n);
+    const auto lo = sine (150.0, sr, n, 0.1f), hi = sine (2500.0, sr, n, 0.1f);
+    for (size_t i = 0; i < both.size(); ++i)
+        both[i] = lo[i] + hi[i];
+
+    const auto render = [&] (const MixBus::Settings& s, bool main, int group)
+    {
+        MixBus bus;
+        bus.prepare (sr, 512);
+        std::vector<std::vector<float>> groups (8, zero);
+        if (group >= 0)
+            groups[(size_t) (2 * group)] = groups[(size_t) (2 * group + 1)] = both;
+        auto l = main ? both : zero, r = l;
+        runBus (bus, l, r, groups, s);
+        return std::pair { tone (l, 150.0, sr, 12000), tone (l, 2500.0, sr, 12000) };
+    };
+    MixBus::Settings flat;
+    flat.ceilingDb = 0.0f;
+    const auto [lo0, hi0] = render (flat, false, 2);
+    CHECK_NEAR (lo0, 0.1, 0.003);
+    CHECK_NEAR (hi0, 0.1, 0.003);
+
+    // Guitars tilted down: darker, the vox untouched.
+    auto s = flat;
+    s.groupTiltDb[2] = -6.0f;
+    const auto [loG, hiG] = render (s, false, 2);
+    CHECK_GT (gainToDb ((float) loG), gainToDb (0.1f) + 1.0f);
+    CHECK_LT (gainToDb ((float) hiG), gainToDb (0.1f) - 1.0f);
+    const auto [loV, hiV] = render (s, false, 3);
+    CHECK_NEAR (loV, 0.1, 0.003);
+    CHECK_NEAR (hiV, 0.1, 0.003);
+
+    // The dip on the guitars at 2.5 kHz: their high tone 6 dB down, the low one and the vox as they were.
+    s = flat;
+    s.dipGroup = 2;
+    s.dipHz = 2500.0f;
+    s.dipDb = -6.0f;
+    const auto [loD, hiD] = render (s, false, 2);
+    CHECK_NEAR (gainToDb ((float) hiD), gainToDb (0.1f) - 6.0f, 0.3);
+    CHECK_NEAR (loD, 0.1, 0.003);
+    const auto [loDv, hiDv] = render (s, false, 3);
+    CHECK_NEAR (hiDv, 0.1, 0.003);
+
+    // The mix tilt works on everything, the main input too.
+    s = flat;
+    s.tiltDb = 4.0f;
+    const auto [loM, hiM] = render (s, true, -1);
+    CHECK_LT (gainToDb ((float) loM), gainToDb (0.1f) - 0.7f);
+    CHECK_GT (gainToDb ((float) hiM), gainToDb (0.1f) + 0.7f);
+}
+
+TEST ("mix: the dip goes to the group that should give way")
+{
+    constexpr int bands = 4;
+    std::array<std::array<float, bands>, MixLanes::count> db {};
+    for (auto& lane : db)
+        lane.fill (-110.0f);
+    db[0] = { -22, -110, -110, -110 }; // the rest, just under the drums in band 0
+    db[1] = { -20, -110, -110, -110 };
+    db[3] = { -110, -20, -110, -110 }; // guitars over the vox in band 1
+    db[4] = { -110, -21, -110, -110 };
+    const auto c = MixClashes<bands>::find (db, { true, true, false, true, true });
+    CHECK (c.groupToDip (1) == 3); // the vox are the quieter: lane 4, group 3
+    CHECK (c.groupToDip (0) == 0); // the quieter is the rest, which has no dip: the drums give way
+    CHECK (c.groupToDip (-1) == -1);
+}
+
 TEST ("mix plugin: the group buses come in on channels 3-10")
 {
     ModuleProcessor p (std::make_unique<MixModule>());

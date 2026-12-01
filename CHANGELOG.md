@@ -13,6 +13,10 @@
 - **Shared registry groundwork**: Diesl plugins can now see each other inside one host (name, group tag, level,
   a 16-band spectrum) and send each other commands (gain, bypass), without locks on the audio thread. No plugin uses
   it yet; Diesl Mix listening to tagged tracks instead of group buses comes next. On macOS the table lives in `/tmp`, so every plugin finds the same one.
+- **Diesl Mix: tilt and dip.** Each group has a **tilt** (around 1 kHz: up is brighter, down is darker), and the whole
+  mix one more before the limiter. A **dip** cuts one group (pick it in the menu) at one frequency, so the group it
+  clashes with comes through there; **Dip the clash** points it at the worst clash the page found (the group that
+  should give way, at its frequency, 3 dB deep) and the spectrum shows it as a dashed line. New preset Vocal space.
 
 ## 2026-11-29
 
