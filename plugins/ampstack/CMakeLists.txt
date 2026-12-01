@@ -39,7 +39,7 @@ juce_add_plugin(AmpStack
   VERSION ${PROJECT_VERSION}
   PRODUCT_NAME "AmpStack"
   COMPANY_NAME "Diesl Audio"
-  COMPANY_WEBSITE "https://music.dieslnikolas.cz"
+  COMPANY_WEBSITE "https://diesl.cz"
   BUNDLE_ID "cz.dieslnikolas.ampstack"
   PLUGIN_MANUFACTURER_CODE Dsla
   PLUGIN_CODE Amps

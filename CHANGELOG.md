@@ -2,6 +2,8 @@
 
 ## 2026-12-01
 
+- **Website** (#37): the plugins' website link (About, header) points to https://diesl.cz now. The LV2 URIs keep
+  the old host, so LV2 hosts still see the same plugins.
 - **Faster builds** (#36, second step): the 20 Diesl plugins share one compiled copy of the shared code instead of
   compiling it 20 times. A clean build of them went from 465 s to 338 s, and a change in a core header such as
   `EffectModule.h` rebuilds them in 11 s instead of 108 s. ccache is used when it is installed. AGENTS.md says which

@@ -3,7 +3,7 @@ juce_add_plugin(VoxStack
   VERSION ${PROJECT_VERSION}
   PRODUCT_NAME "VoxStack"
   COMPANY_NAME "Diesl Audio"
-  COMPANY_WEBSITE "https://music.dieslnikolas.cz"
+  COMPANY_WEBSITE "https://diesl.cz"
   BUNDLE_ID "cz.dieslnikolas.voxstack"
   PLUGIN_MANUFACTURER_CODE Dsla
   PLUGIN_CODE Voxs

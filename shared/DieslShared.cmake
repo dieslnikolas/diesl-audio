@@ -92,7 +92,7 @@ function(diesl_add_module_plugin target)
     VERSION ${PROJECT_VERSION}
     PRODUCT_NAME "${ARG_NAME}"
     COMPANY_NAME "Diesl Audio"
-    COMPANY_WEBSITE "https://music.dieslnikolas.cz"
+    COMPANY_WEBSITE "https://diesl.cz"
     BUNDLE_ID "cz.dieslnikolas.${_lower}"
     PLUGIN_MANUFACTURER_CODE Dsla
     PLUGIN_CODE ${ARG_CODE}
