@@ -44,6 +44,10 @@ DREADNOUGHT = "@Cabs/Diesl Acoustic Body|dreadnought body"
 PARLOR = "@Cabs/Diesl Acoustic Body|parlor body"
 # The acoustic simulator capture (sound kit, optional download).
 AC3 = "@Amps/Acoustic Sim Zoom AC-3 (full rig)|"
+# Full rigs (#34, optional downloads): amp, cab and mic in one capture, so the Cab stays off.
+SUPER_REVERB = "@Amps/Fender Super Reverb 1965 (full rig)|bfsr"
+JCM_RIG = "@Amps/Marshall JCM800 V30 (full rig)|jcm800"
+RIG_5150 = "@Amps/Peavey 5150 Mesa 4x12 (full rig)|maxon mesa os sm57"
 
 def deluxe(step):
     # Fender Deluxe Reverb 1965 through the Bassman's Jensens: CLEANEST, CLEAN, EDGY, HOT, ... ("CLEAN - Fender ...").
@@ -202,6 +206,19 @@ PRESETS = {
         gate_threshold=-68, amp_input=-2, comp_on=1, comp_threshold=-26, comp_ratio=3, comp_attack=8, comp_makeup=4,
         eq_lowcut=110, eq_low=-1.5, eq_mid2=2, eq_mid2_freq=2500, eq_highcut=10000,
         **real_space(STAIRWAY, rev_predelay=10, rev_tone=7000, rev_lowcut=250, rev_highcut=10000, rev_mix=0.2))),
+    # Ready to play on a full rig: the capture brings its own cabinet and mic, the chain only trims around it.
+    # The Super Reverb capture sits at the edge of breakup; 4 dB less into it plays clean and breaks up when dug in.
+    "Blues - Full Rig Super Reverb": (SUPER_REVERB, dict(
+        gate_threshold=-72, amp_input=-4, comp_on=1, comp_threshold=-28, comp_ratio=2.5, comp_attack=15, comp_release=180,
+        comp_makeup=3, eq_lowcut=80, eq_mid1=1, eq_mid1_freq=700, eq_high=-1, eq_highcut=9000, **room)),
+    # The JCM800 capture is set low (gain 2): 6 dB more into it is the classic punk crunch.
+    "Pop Punk - Full Rig JCM800": (JCM_RIG, dict(
+        gate_threshold=-56, gate_release=40, amp_input=6, eq_lowcut=95, eq_low=1, eq_mid1=-2, eq_mid1_freq=450,
+        eq_mid2=1, eq_mid2_freq=2200, eq_highcut=9500, **tight_double)),
+    # 5150 with a Maxon OD808 in front, already tight and EQ'd for palm muting.
+    "Metal - Full Rig 5150": (RIG_5150, dict(
+        gate_threshold=-50, gate_release=25, eq_lowcut=100, eq_mid1=-1, eq_mid1_freq=400, eq_mid2=1, eq_mid2_freq=1500,
+        eq_highcut=8500, **tight_double)),
     "Lead - Singing Marshall": (plexi("high 10"), dict(
         gate_threshold=-60, comp_on=1, comp_threshold=-22, comp_ratio=3, comp_attack=20, comp_makeup=3,
         eq_lowcut=90, eq_mid1=2, eq_mid1_freq=800, eq_highcut=8500, **hall, **dotted)),

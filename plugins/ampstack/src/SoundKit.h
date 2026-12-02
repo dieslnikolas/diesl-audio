@@ -26,13 +26,13 @@ struct KitItem
     bool optional = false;
 };
 
-inline const std::array<KitItem, 18>& soundKit()
+inline const std::array<KitItem, 21>& soundKit()
 {
     auto space = [] (int i) {
         const auto& s = diesl::openAirSpaces()[(size_t) i];
         return KitItem { s.id, Library::Kind::cab, s.folder, s.title, s.usedFor, s.url, s.credit, true };
     };
-    static const std::array<KitItem, 18> items { {
+    static const std::array<KitItem, 21> items { {
         { "deluxe", Library::Kind::amp, "Amps/Fender Deluxe Reverb", "Fender Deluxe Reverb 1965 (amp head)",
           "clean, blues, Mayer clean, ambient", "https://www.tone3000.com/tones/fender-deluxe-reverb-1965-hyper-accuracy-6289" },
         { "ac30", Library::Kind::amp, "Amps/Vox AC30", "Vox AC30S1 head-only 10-pack",
@@ -57,6 +57,14 @@ inline const std::array<KitItem, 18>& soundKit()
         // (amp and speaker in the capture, so the Cab stays off). For the Acoustic - Sim presets; optional.
         { "ac3", Library::Kind::amp, "Amps/Acoustic Sim Zoom AC-3 (full rig)", "Zoom AC-3 into Boss Acoustic Singer (full rig)",
           "acoustic guitar from an electric", "https://www.tone3000.com/tones/acoustic-guitar-26817", nullptr, true },
+        // Full rigs (#34): amp, cabinet and mic in one capture, so the Cab stays off. Each one is the most downloaded
+        // full rig for its job (docs/sound-kit.md); optional, for the "Full Rig" presets.
+        { "superreverb", Library::Kind::amp, "Amps/Fender Super Reverb 1965 (full rig)", "Fender Super Reverb 1965, 4x10 (full rig)",
+          "clean, blues, edge of breakup", "https://www.tone3000.com/tones/fender-super-reverb-1965-edge-of-breakup-a2-88775", nullptr, true },
+        { "jcm800rig", Library::Kind::amp, "Amps/Marshall JCM800 V30 (full rig)", "Marshall JCM800 + 1960 4x12 V30 (full rig)",
+          "crunch, punk", "https://www.tone3000.com/tones/marshall-jcm800-v30-1960-87735", nullptr, true },
+        { "5150rig", Library::Kind::amp, "Amps/Peavey 5150 Mesa 4x12 (full rig)", "Peavey 5150 + Mesa OS 4x12 (full rig)",
+          "high gain, metal", "https://www.tone3000.com/tones/full-rig-peavey-5150-mesa-4x12-32868", nullptr, true },
         // BassStack's rig: bass amp captures (no cab inside) and bass cab IRs, under Amps/Bass and Cabs/Bass. Optional
         // here: AmpStack's presets do not use them.
         { "svt", Library::Kind::amp, "Amps/Bass/Ampeg SVT-CL", "Ampeg SVT-CL bass head (no cab)",
@@ -73,7 +81,9 @@ inline const std::array<KitItem, 18>& soundKit()
 
 // The kit item a downloaded file (or zip) belongs to, judged by its name; nullptr when no item or more than one
 // matches. Captures inside packs often do not name the amp (the AC30 pack: "02. Historic Chime ..."), so a drop
-// onto the item's own row is the sure way, this is the guess for a drop anywhere else.
+// onto the item's own row is the sure way, this is the guess for a drop anywhere else. A full-rig row's keywords
+// are whole phrases from its tone, and they win over the amp and cab rows the same name also hits ("Full Rig
+// Peavey 5150 ... Mesa OS" is the 5150 full rig, not the 6505+ head or the Mesa cab).
 inline const KitItem* kitItemForFile (const juce::File& file)
 {
     static const std::pair<const char*, juce::StringArray> keywords[] {
@@ -88,6 +98,9 @@ inline const KitItem* kitItemForFile (const juce::File& file)
         { "greenback", { "greenback", "1960" } },
         { "v30", { "v30", "mesa", "vintage 30" } },
         { "ac3", { "acoustic", "ac-3", "zoom" } },
+        { "superreverb", { "super reverb", "bfsr" } },
+        { "jcm800rig", { "jcm800 + v30", "v30 1960" } },
+        { "5150rig", { "full rig peavey 5150" } },
         { "svt", { "svt-cl", "svt cl" } },
         { "sansamp", { "sansamp" } },
         { "bass810", { "8x10", "810" } },
@@ -97,22 +110,22 @@ inline const KitItem* kitItemForFile (const juce::File& file)
         { "minster", { "minster" } },
     };
     const auto name = file.getFileName().toLowerCase();
-    const KitItem* found = nullptr;
+    juce::Array<const KitItem*> matches;
     for (const auto& [id, words] : keywords)
         for (const auto& w : words)
             if (name.contains (w))
             {
                 for (const auto& item : soundKit())
                     if (juce::String (item.id) == id)
-                    {
-                        if (found != nullptr && found != &item)
-                            return nullptr;
-                        found = &item;
-                    }
+                        matches.addIfNotAlreadyThere (&item);
                 break;
             }
-    if (found == nullptr)
+    auto isFullRigRow = [] (const KitItem* item) { return juce::String (item->folder).endsWith ("(full rig)"); };
+    if (std::any_of (matches.begin(), matches.end(), isFullRigRow))
+        matches.removeIf ([&] (const KitItem* item) { return ! isFullRigRow (item); });
+    if (matches.size() != 1)
         return nullptr;
+    const KitItem* found = matches.getFirst();
     // An amp keyword on an IR (or the other way round) is not this item.
     const auto ext = file.getFileExtension().toLowerCase();
     const bool isIr = ext == ".wav" || ext == ".aif" || ext == ".aiff" || ext == ".flac";

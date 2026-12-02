@@ -2,6 +2,14 @@
 
 ## 2026-12-02
 
+- **AmpStack: full-rig captures in the Sound kit** (#34). Three optional rows, each the most downloaded free
+  full rig on TONE3000 for its job (amp, cabinet and mic in one capture): **Fender Super Reverb 1965** (clean),
+  **Marshall JCM800 + 1960 4x12 V30** (crunch / punk) and **Peavey 5150 + Mesa 4x12** (high gain). Each has a
+  ready-to-play preset with the Cab off, levelled like the others: **Blues - Full Rig Super Reverb**, **Pop Punk -
+  Full Rig JCM800**, **Metal - Full Rig 5150**. A file dropped anywhere on the panel goes to the full-rig row when its
+  name says so, not to the amp head or the cab of the same name.
+- **AmpStack: the Sound kit panel scrolls**, so the kit can grow past what fits on screen. Opening it scrolls to the
+  next missing item, and dragging a file near the list's edge scrolls it.
 - **Diesl Synth: 33 new presets**, simple and ready to use in a song: 11 **Ambient** (Warm pad, Dark drone, Shimmer
   swell, Breathing choir, Slow strings, Sine bells, Frozen air, Organ haze, Soft echo pluck, Sub drone, Evolving
   glass), 11 **Synthwave** (Outrun bass, Night drive lead, Juno pad, Brass stab, Neon pluck, Retro sub bass, Hero
