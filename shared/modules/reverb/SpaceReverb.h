@@ -56,6 +56,9 @@ public:
     void reset();
     // Thread-safe: the convolution prepares the IR on its own thread and crossfades to it.
     void load (juce::AudioBuffer<float>&& ir, double rate);
+    // Length (samples) of the IR the convolution plays now; a loaded IR only takes over in process(), once ready.
+    // Call it from the thread that runs process().
+    int getPlayingLength() const { return convolution.getCurrentIRSize(); }
     void setCuts (float lowCutHz, float highCutHz);
     // Stereo in place; the input is summed to mono like the algorithmic reverb.
     // wetGains: optional per-sample gain on the wet part (ducking).

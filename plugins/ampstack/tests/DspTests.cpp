@@ -642,17 +642,22 @@ SpaceIr syntheticSpace (float rt60, double rate = sr, float seconds = 3.0f)
     return ir;
 }
 
-// Lets the convolution's background thread prepare the IR, then runs silence through it so the swap and its
-// crossfade are done.
-void settle (SpaceReverb& rv)
+// Runs silence through until the convolution plays the IR of `length` samples (its background thread prepares it,
+// slower on a busy machine; a fixed sleep was not always enough), then past the crossfade.
+void settle (SpaceReverb& rv, int length)
 {
     std::vector<float> l (128, 0.0f), r (128, 0.0f);
-    for (int round = 0; round < 2; ++round)
+    const auto deadline = juce::Time::getMillisecondCounter() + 20000;
+    while (rv.getPlayingLength() != length && juce::Time::getMillisecondCounter() < deadline)
     {
-        juce::Thread::sleep (250);
-        for (int k = 0; k < 60; ++k)
-            rv.process (l.data(), r.data(), 128, 0.0f, 1.0f);
+        rv.process (l.data(), r.data(), 128, 0.0f, 1.0f);
+        juce::Thread::sleep (2);
     }
+    if (rv.getPlayingLength() != length)
+        INFO ("plays " << rv.getPlayingLength() << " samples, loaded " << length);
+    CHECK (rv.getPlayingLength() == length);
+    for (int k = 0; k < 60; ++k)
+        rv.process (l.data(), r.data(), 128, 0.0f, 1.0f);
     rv.reset();
 }
 
@@ -717,8 +722,9 @@ TEST ("space reverb: plays the IR's decay, pre-delay on time, mix 0 is dry, chea
     SpaceReverb rv;
     rv.prepare (sr, 128);
     auto shaped = SpaceReverb::shape (ir, sr, 0.5f, 10.0f, 16000.0f);
+    const int irLength = shaped.buffer.getNumSamples();
     rv.load (std::move (shaped.buffer), sr);
-    settle (rv);
+    settle (rv, irLength);
 
     // An impulse with 40 ms pre-delay: nothing before, the space's decay after.
     const int len = (int) sr * 3;
@@ -757,8 +763,9 @@ TEST ("space reverb: plays the IR's decay, pre-delay on time, mix 0 is dry, chea
     big.prepare (sr, 128);
     auto longest = SpaceReverb::shape (syntheticSpace (5.0f, sr, 8.0f), sr, 0.5f, 20.0f, 16000.0f);
     CHECK_NEAR (longest.seconds, SpaceReverb::maxSeconds, 0.01);
+    const int longestLength = longest.buffer.getNumSamples();
     big.load (std::move (longest.buffer), sr);
-    settle (big);
+    settle (big, longestLength);
     auto x = sine (220.0, sr, (int) sr * 10, 0.3f), y = x;
     const auto t0 = std::chrono::steady_clock::now();
     for (size_t i = 0; i + 128 <= x.size(); i += 128)
@@ -776,8 +783,9 @@ TEST ("space reverb: wet level sits next to the algorithmic reverb at the same M
     SpaceReverb rv;
     rv.prepare (sr, 128);
     auto shaped = SpaceReverb::shape (ir, sr, 0.5f, 10.0f, 16000.0f);
+    const int irLength = shaped.buffer.getNumSamples();
     rv.load (std::move (shaped.buffer), sr);
-    settle (rv);
+    settle (rv, irLength);
     Reverb algo;
     algo.prepare (sr);
 
