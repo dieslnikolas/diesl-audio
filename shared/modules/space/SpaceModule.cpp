@@ -28,7 +28,7 @@ juce::String SpaceModule::help (const juce::String& id)
 {
     static const std::map<juce::String, juce::String> texts {
         { ids::amount, "How much room to make. The track dips only where the source on the sidechain (channels 3/4) plays, and "
-                       "only while it plays; 0 % leaves it alone." },
+                       "only while it plays; 0 % leaves it alone (Reaper: Side > Make room (Diesl Space))." },
         { ids::range, "The deepest dip at full Amount. 6-9 dB is plenty for guitars under a vocal; more for a pad or a bass." },
         { ids::speed, "How fast a dip lets go after the source stops. Short follows every syllable or kick, long is smoother." },
         { ids::low, "Below this the track never dips (keep the guitars' body, or the bass's sub under the kick)." },
@@ -182,7 +182,7 @@ namespace
                 g.setColour (palette::textDim);
                 g.setFont (DieslLookAndFeel::font (13.0f));
                 g.drawFittedText ("No source on the sidechain. Send the vocal (or the kick) to this plugin's channels 3/4:\n"
-                                  "in Reaper, a send from that track to this one, into channels 3/4.",
+                                  "in Reaper, Side > Make room (Diesl Space), or a send from that track to this one, into channels 3/4.",
                                   plot.reduced (20.0f, 0.0f).toNearestInt(), juce::Justification::centred, 3);
             }
         }
