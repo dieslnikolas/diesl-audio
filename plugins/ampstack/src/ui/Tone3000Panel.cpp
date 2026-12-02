@@ -25,7 +25,7 @@ Tone3000Panel::Tone3000Panel (AmpStackProcessor& p) : processor (p), client (p.g
         updateControls();
     };
 
-    for (auto* tab : { &trendingTab, &searchTab })
+    for (auto* tab : { &trendingTab, &searchTab, &storageTab })
     {
         tab->setRadioGroupId (1);
         tab->setClickingTogglesState (true);
@@ -34,6 +34,7 @@ Tone3000Panel::Tone3000Panel (AmpStackProcessor& p) : processor (p), client (p.g
     trendingTab.setToggleState (true, juce::dontSendNotification);
     auto setSource = [this] (t3k::Source s) {
         source = s;
+        storageShown = false;
         page = {};
         fetchPage();
     };
@@ -45,14 +46,36 @@ Tone3000Panel::Tone3000Panel (AmpStackProcessor& p) : processor (p), client (p.g
     searchBox.setTextToShowWhenEmpty ("Search: amp, pedal, cabinet, creator...", palette::textDim);
     searchBox.setFont (DieslLookAndFeel::font (15.0f));
     searchBox.setIndents (12, 7);
+    storageTab.setTooltip ("The TONE3000 downloads in your library: how much room each takes and which ones are in use");
+    storageTab.onClick = [this] { showStorageTab(); };
     searchBox.onReturnKey = [this] {
         source = t3k::Source::search;
+        storageShown = false;
         searchTab.setToggleState (true, juce::dontSendNotification);
         page = {};
         fetchPage();
     };
     list.setRowHeight (52);
     list.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+    packList.setRowHeight (52);
+    packList.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+    removeUnusedButton.setTooltip ("Deletes the downloads no preset, favourite or loaded file uses; asks first");
+    removeUnusedButton.onClick = [this] {
+        const auto question = removeUnusedQuestion();
+        if (question.isEmpty())
+            return;
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                          .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                                          .withTitle ("Remove unused downloads")
+                                          .withMessage (question)
+                                          .withButton ("Remove")
+                                          .withButton ("Cancel")
+                                          .withAssociatedComponent (this),
+                                      [safe = juce::Component::SafePointer<Tone3000Panel> (this)] (int result) {
+                                          if (result == 1 && safe != nullptr)
+                                              safe->removeUnused();
+                                      });
+    };
 
     tryButton.setTooltip ("Downloads one model of this tone into your library and plays it in its block right away");
     tryButton.onClick = [this] { download (true); };
@@ -69,7 +92,7 @@ Tone3000Panel::Tone3000Panel (AmpStackProcessor& p) : processor (p), client (p.g
 
     for (auto* c : std::initializer_list<juce::Component*> { &closeButton, &signInButton, &openSignInPage,
                                                               &saveKey, &keyEditor, &searchBox, &list, &tryButton,
-                                                              &downloadButton, &webButton })
+                                                              &downloadButton, &webButton, &packList, &removeUnusedButton })
         addAndMakeVisible (c);
 
     setVisible (false);
@@ -94,7 +117,9 @@ void Tone3000Panel::setOpen (bool open)
     }
     toFront (true);
     updateControls();
-    if (page.tones.isEmpty() && kitToneId == 0)
+    if (storageShown)
+        scanStorage();
+    else if (page.tones.isEmpty() && kitToneId == 0)
         fetchPage();
 }
 
@@ -149,8 +174,26 @@ void Tone3000Panel::updateControls()
     downloadButton.setEnabled (downloading || (signedIn && playable && ! models.isEmpty()));
     downloadButton.setButtonText (downloading ? "Stop" : "Download");
     webButton.setEnabled (selected.id != 0 || ! signedIn);
+    // A disabled button keeps its toggle state, so the tabs are set while enabled.
+    for (auto* tab : { &trendingTab, &searchTab })
+        tab->setEnabled (true);
+    trendingTab.setToggleState (! storageShown && source == t3k::Source::trending, juce::dontSendNotification);
+    searchTab.setToggleState (! storageShown && source == t3k::Source::search, juce::dontSendNotification);
+    storageTab.setToggleState (storageShown, juce::dontSendNotification);
     for (auto* c : std::initializer_list<juce::Component*> { &trendingTab, &searchTab, &searchBox })
         c->setEnabled (signedIn);
+
+    list.setVisible (! storageShown);
+    searchBox.setVisible (! storageShown);
+    packList.setVisible (storageShown);
+    removeUnusedButton.setVisible (storageShown);
+    juce::Array<storage::Pack> unused;
+    for (const auto& p : packs)
+        if (! p.inUse)
+            unused.add (p);
+    removeUnusedButton.setButtonText (unused.isEmpty() ? juce::String ("Remove unused")
+                                                       : "Remove unused (" + storage::sizeText (storage::totalBytes (unused)) + ")");
+    removeUnusedButton.setEnabled (! scanning && ! unused.isEmpty());
     resized();
     repaint();
 }
@@ -362,9 +405,144 @@ void Tone3000Panel::download (bool tryOne)
             }
             else
                 setStatus ("Downloaded " + juce::String (written->size()) + " files into " + folder.getFileName() + ".");
+            if (storageShown)
+                scanStorage();
             updateControls();
         };
     });
+}
+
+void Tone3000Panel::showStorageTab()
+{
+    storageShown = true;
+    ++ticket; // a list answer still on its way does not take the window back
+    updateControls();
+    scanStorage();
+}
+
+juce::StringArray Tone3000Panel::storageReferences() const
+{
+    juce::StringArray loaded;
+    if (const auto state = processor.createStateXml (true))
+        loaded = storage::referencesIn (*state);
+    return storage::references (processor.getLibrary(), processor.getPresets().getUserDirectory().getParentDirectory(), loaded);
+}
+
+void Tone3000Panel::scanStorage()
+{
+    if (scanning)
+        return;
+    scanning = true;
+    setStatus ("Reading the library...");
+    updateControls();
+    // The references come from the processor and the library (message thread); sizing the folders runs on the pool.
+    background ([refs = storageReferences(), roots = storageRoots, this] {
+        auto found = std::make_shared<juce::Array<storage::Pack>> (storage::scan (refs, roots));
+        return [this, found] {
+            scanning = false;
+            showStorage (*found);
+        };
+    });
+}
+
+void Tone3000Panel::showStorage (const juce::Array<storage::Pack>& p)
+{
+    packs = p;
+    packList.updateContent();
+    packList.repaint();
+    int used = 0;
+    for (const auto& pack : packs)
+        used += pack.inUse ? 1 : 0;
+    if (storageShown)
+        setStatus (packs.isEmpty() ? juce::String()
+                                   : juce::String (used) + " of " + juce::String (packs.size())
+                                         + " in use by a preset, a favourite or what plays now; the rest can go.");
+    updateControls();
+}
+
+juce::String Tone3000Panel::removeUnusedQuestion() const
+{
+    juce::Array<storage::Pack> unused;
+    for (const auto& p : packs)
+        if (! p.inUse)
+            unused.add (p);
+    if (unused.isEmpty())
+        return {};
+    // Largest first, as listed; a long tail is summed up so the question still fits on the screen.
+    constexpr int shown = 20;
+    juce::StringArray lines;
+    for (int i = 0; i < juce::jmin (shown, unused.size()); ++i)
+        lines.add (unused[i].title + " (" + unused[i].folder.getParentDirectory().getFileName() + ", "
+                   + storage::sizeText (unused[i].bytes) + ")");
+    if (unused.size() > shown)
+    {
+        juce::Array<storage::Pack> rest;
+        for (int i = shown; i < unused.size(); ++i)
+            rest.add (unused[i]);
+        lines.add ("and " + juce::String (rest.size()) + " smaller ones (" + storage::sizeText (storage::totalBytes (rest)) + ")");
+    }
+    return "This deletes " + juce::String (unused.size()) + (unused.size() == 1 ? " download" : " downloads") + " ("
+           + storage::sizeText (storage::totalBytes (unused)) + ") from your library:\n\n" + lines.joinIntoString ("\n")
+           + "\n\nPacks a preset, a favourite or the loaded files use stay, and so do your own captures. "
+             "You can download a removed tone again.";
+}
+
+juce::int64 Tone3000Panel::removeUnused()
+{
+    // Checked again: something may have been loaded from a pack since the list was read.
+    const auto refs = storageReferences();
+    auto checked = packs;
+    for (auto& p : checked)
+        p.inUse = p.inUse || storage::isUsed (p.folder, refs);
+    const auto freed = storage::removeUnused (checked, storageRoots);
+    for (auto kind : { Library::Kind::amp, Library::Kind::pedal, Library::Kind::cab })
+        processor.getLibrary().rescan (kind);
+
+    juce::Array<storage::Pack> left;
+    for (const auto& p : checked)
+        if (p.folder.isDirectory())
+            left.add (p);
+    const int removed = checked.size() - left.size();
+    showStorage (left);
+    setStatus ("Removed " + juce::String (removed) + (removed == 1 ? " download, " : " downloads, ") + storage::sizeText (freed)
+               + " freed.");
+    return freed;
+}
+
+void Tone3000Panel::PackRows::paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool isSelected)
+{
+    if (! juce::isPositiveAndBelow (row, owner.packs.size()))
+        return;
+    const auto& p = owner.packs.getReference (row);
+    auto r = juce::Rectangle<int> (width, height).reduced (2, 3);
+    g.setColour (isSelected ? palette::panelRaised : palette::panel);
+    g.fillRoundedRectangle (r.toFloat(), 8.0f);
+    r = r.reduced (12, 5);
+
+    // The size on the right, the in-use badge before it.
+    auto right = r.removeFromRight (150);
+    g.setColour (palette::text);
+    g.setFont (DieslLookAndFeel::font (14.0f, true));
+    g.drawText (storage::sizeText (p.bytes), right.removeFromRight (74), juce::Justification::centredRight);
+    if (p.inUse)
+    {
+        const auto badge = right.withSizeKeepingCentre (62, 20).toFloat();
+        g.setColour (palette::accent);
+        g.drawRoundedRectangle (badge.reduced (0.5f), 10.0f, 1.0f);
+        g.setFont (DieslLookAndFeel::font (11.0f, true));
+        g.drawText ("IN USE", badge, juce::Justification::centred);
+    }
+
+    g.setColour (palette::text);
+    g.setFont (DieslLookAndFeel::font (14.5f, true));
+    auto line = r.removeFromTop (r.getHeight() / 2);
+    g.drawFittedText (p.title, line, juce::Justification::bottomLeft, 1, 0.8f);
+    g.setColour (palette::textDim);
+    g.setFont (DieslLookAndFeel::font (12.5f));
+    juce::StringArray parts { p.creator, p.folder.getParentDirectory().getFileName(),
+                              juce::String (p.files) + (p.files == 1 ? " file" : " files") };
+    parts.removeEmptyStrings();
+    g.drawFittedText (parts.joinIntoString ("  |  "), r, juce::Justification::topLeft, 1, 0.8f);
 }
 
 void Tone3000Panel::paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool isSelected)
@@ -417,7 +595,27 @@ void Tone3000Panel::paint (juce::Graphics& g)
 
     // The list, or what to do before there is one.
     const auto listArea = juce::Rectangle<int> (40, top, listWidth, getHeight() - top - 70);
-    if (page.tones.isEmpty())
+    if (storageShown)
+    {
+        if (packs.isEmpty())
+        {
+            g.setColour (palette::panel);
+            g.fillRoundedRectangle (listArea.toFloat(), 8.0f);
+            g.setColour (palette::textDim);
+            g.setFont (DieslLookAndFeel::font (14.0f));
+            g.drawFittedText (scanning ? "Reading the library..."
+                                       : "No TONE3000 downloads in your library yet. Download a tone and it shows up here with its size.",
+                              listArea.reduced (20), juce::Justification::centred, 4);
+        }
+        // The total where the search box is in the other tabs.
+        g.setColour (palette::text);
+        g.setFont (DieslLookAndFeel::font (15.0f, true));
+        if (! packs.isEmpty())
+            g.drawText (storage::sizeText (storage::totalBytes (packs)) + " in " + juce::String (packs.size())
+                            + (packs.size() == 1 ? " download" : " downloads"),
+                        searchBox.getBounds().withTrimmedRight (removeUnusedButton.getWidth() + 10), juce::Justification::centredLeft);
+    }
+    else if (page.tones.isEmpty())
     {
         g.setColour (palette::panel);
         g.fillRoundedRectangle (listArea.toFloat(), 8.0f);
@@ -511,15 +709,17 @@ void Tone3000Panel::resized()
 
     area.removeFromTop (14);
     auto bar = area.removeFromTop (32);
-    for (auto* tab : { &trendingTab, &searchTab })
+    for (auto* tab : { &trendingTab, &searchTab, &storageTab })
     {
         tab->setBounds (bar.removeFromLeft (92));
         bar.removeFromLeft (6);
     }
     bar.removeFromLeft (10);
     searchBox.setBounds (bar);
+    removeUnusedButton.setBounds (bar.removeFromRight (220));
 
     list.setBounds (40, top, listWidth, getHeight() - top - 70);
+    packList.setBounds (list.getBounds());
     auto previewButtons = juce::Rectangle<int> (40 + listWidth + 24, top, getWidth() - 80 - listWidth - 24, getHeight() - top - 70)
                               .reduced (18)
                               .removeFromBottom (34);
