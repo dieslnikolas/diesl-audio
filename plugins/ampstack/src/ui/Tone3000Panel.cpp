@@ -6,6 +6,11 @@ namespace ampstack
 namespace
 {
     constexpr int top = 122, listWidth = 500;
+
+    juce::String count (int n)
+    {
+        return n >= 1000 ? juce::String (n / 1000.0, 1) + "k" : juce::String (n);
+    }
 } // namespace
 
 Tone3000Panel::Tone3000Panel (AmpStackProcessor& p) : processor (p), client (p.getLibrary())
@@ -13,6 +18,14 @@ Tone3000Panel::Tone3000Panel (AmpStackProcessor& p) : processor (p), client (p.g
     closeButton.onClick = [this] { if (onClose) onClose(); };
     signInButton.setTooltip ("Signs in with your free TONE3000 account: the page opens in the browser, confirm the code there");
     signInButton.onClick = [this] { startSignIn(); };
+    signOutButton.onClick = [this] {
+        client.signOut();
+        page = {};
+        inLibrary.clear();
+        list.updateContent();
+        setStatus ("Signed out.");
+        updateControls();
+    };
     openSignInPage.onClick = [this] {
         juce::URL (code.verificationUriComplete.isNotEmpty() ? code.verificationUriComplete : code.verificationUri).launchInDefaultBrowser();
     };
@@ -25,7 +38,7 @@ Tone3000Panel::Tone3000Panel (AmpStackProcessor& p) : processor (p), client (p.g
         updateControls();
     };
 
-    for (auto* tab : { &trendingTab, &searchTab })
+    for (auto* tab : { &trendingTab, &searchTab, &favouritesTab, &downloadedTab })
     {
         tab->setRadioGroupId (1);
         tab->setClickingTogglesState (true);
@@ -42,6 +55,15 @@ Tone3000Panel::Tone3000Panel (AmpStackProcessor& p) : processor (p), client (p.g
         setSource (t3k::Source::search);
         searchBox.grabKeyboardFocus();
     };
+    favouritesTab.onClick = [setSource] { setSource (t3k::Source::favourites); };
+    downloadedTab.onClick = [setSource] { setSource (t3k::Source::downloaded); };
+
+    gearBox.addItemList ({ "All gear", "Amps", "Full rigs", "Pedals", "Cabinet IRs" }, 1);
+    gearBox.setSelectedId (1, juce::dontSendNotification);
+    gearBox.onChange = [this] {
+        page = {};
+        fetchPage();
+    };
     searchBox.setTextToShowWhenEmpty ("Search: amp, pedal, cabinet, creator...", palette::textDim);
     searchBox.setFont (DieslLookAndFeel::font (15.0f));
     searchBox.setIndents (12, 7);
@@ -53,6 +75,14 @@ Tone3000Panel::Tone3000Panel (AmpStackProcessor& p) : processor (p), client (p.g
     };
     list.setRowHeight (52);
     list.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+    prevPage.onClick = [this] {
+        page.page = juce::jmax (1, page.page - 1);
+        fetchPage();
+    };
+    nextPage.onClick = [this] {
+        page.page = juce::jmin (page.totalPages, page.page + 1);
+        fetchPage();
+    };
 
     tryButton.setTooltip ("Downloads one model of this tone into your library and plays it in its block right away");
     tryButton.onClick = [this] { download (true); };
@@ -63,13 +93,28 @@ Tone3000Panel::Tone3000Panel (AmpStackProcessor& p) : processor (p), client (p.g
         else
             download (false);
     };
+    favouriteButton.setClickingTogglesState (true);
+    favouriteButton.onClick = [this] {
+        const auto id = selected.id;
+        const bool on = favouriteButton.getToggleState();
+        background ([this, id, on] {
+            const auto r = client.setFavourite (id, on);
+            return [this, r, id, on] {
+                if (r.failed())
+                    setStatus ("Favourite: " + r.getErrorMessage(), true);
+                else if (selected.id == id)
+                    selected.favourite = on;
+                favouriteButton.setToggleState (selected.favourite, juce::dontSendNotification);
+            };
+        });
+    };
     webButton.onClick = [this] {
         juce::URL (selected.url.isNotEmpty() ? selected.url : juce::String (t3k::site)).launchInDefaultBrowser();
     };
 
-    for (auto* c : std::initializer_list<juce::Component*> { &closeButton, &signInButton, &openSignInPage,
-                                                              &saveKey, &keyEditor, &searchBox, &list, &tryButton,
-                                                              &downloadButton, &webButton })
+    for (auto* c : std::initializer_list<juce::Component*> { &closeButton, &signInButton, &signOutButton, &openSignInPage,
+                                                              &saveKey, &keyEditor, &gearBox, &searchBox, &list, &prevPage,
+                                                              &nextPage, &tryButton, &downloadButton, &favouriteButton, &webButton })
         addAndMakeVisible (c);
 
     setVisible (false);
@@ -142,15 +187,22 @@ void Tone3000Panel::updateControls()
     saveKey.setVisible (! hasKey);
     signInButton.setVisible (hasKey && ! signedIn && ! signingIn);
     openSignInPage.setVisible (signingIn);
+    signOutButton.setVisible (signedIn);
 
     const bool tone = selected.id != 0 && selected.title.isNotEmpty();
     const bool playable = tone && t3k::isPlayable (selected);
     tryButton.setEnabled (signedIn && playable && ! downloading && t3k::pickModel (models) >= 0);
     downloadButton.setEnabled (downloading || (signedIn && playable && ! models.isEmpty()));
     downloadButton.setButtonText (downloading ? "Stop" : "Download");
+    favouriteButton.setEnabled (signedIn && tone);
+    favouriteButton.setToggleState (selected.favourite, juce::dontSendNotification);
     webButton.setEnabled (selected.id != 0 || ! signedIn);
-    for (auto* c : std::initializer_list<juce::Component*> { &trendingTab, &searchTab, &searchBox })
+    for (auto* c : std::initializer_list<juce::Component*> { &trendingTab, &searchTab, &favouritesTab, &downloadedTab, &gearBox, &searchBox })
         c->setEnabled (signedIn);
+    prevPage.setVisible (page.totalPages > 1);
+    nextPage.setVisible (page.totalPages > 1);
+    prevPage.setEnabled (page.page > 1);
+    nextPage.setEnabled (page.page < page.totalPages);
     resized();
     repaint();
 }
@@ -159,6 +211,8 @@ void Tone3000Panel::fetchPage()
 {
     if (! client.isSignedIn())
         return;
+    static const char* gears[] { "", "amp", "full-rig", "pedal", "ir" };
+    const auto gear = juce::String (gears[juce::jlimit (0, 4, gearBox.getSelectedId() - 1)]);
     const auto query = searchBox.getText().trim();
     if (source == t3k::Source::search && query.isEmpty())
     {
@@ -166,11 +220,11 @@ void Tone3000Panel::fetchPage()
         return;
     }
     const auto s = source;
-    const int mine = ++ticket;
+    const int number = juce::jmax (1, page.page), mine = ++ticket;
     setStatus ("Loading...");
-    background ([this, s, query, mine] {
+    background ([this, s, query, gear, number, mine] {
         auto out = std::make_shared<t3k::Page>();
-        const auto r = client.list (s, query, {}, 1, *out);
+        const auto r = client.list (s, query, gear, number, *out);
         return [this, r, out, mine] {
             if (mine != ticket)
                 return;
@@ -185,7 +239,11 @@ void Tone3000Panel::fetchPage()
 void Tone3000Panel::fetchTone (int id)
 {
     if (! client.isSignedIn())
-        return setStatus ("Sign in (free) to download this tone here, or open it on tone3000.com.");
+    {
+        setStatus (client.getClientId().isEmpty() ? "Paste the TONE3000 key, then sign in to download this tone here (or open it on tone3000.com)."
+                                                  : "Sign in (free) to download this tone here, or open it on tone3000.com.");
+        return;
+    }
     const int mine = ++ticket;
     setStatus ("Loading the tone...");
     background ([this, id, mine] {
@@ -210,12 +268,18 @@ void Tone3000Panel::fetchDetails()
     background ([this, tone] {
         auto found = std::make_shared<juce::Array<t3k::Model>>();
         const auto r = client.models (tone.id, *found);
-        return [this, r, found, id = tone.id] {
+        auto image = std::make_shared<juce::Image>();
+        if (! tone.images.isEmpty() && tone.images[0].startsWith ("https://"))
+            if (auto stream = juce::URL (tone.images[0]).createInputStream (
+                    juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress).withConnectionTimeoutMs (10000)))
+                *image = juce::ImageFileFormat::loadFrom (*stream);
+        return [this, r, found, image, id = tone.id] {
             if (selected.id != id)
                 return;
             if (r.failed())
                 setStatus ("Models: " + r.getErrorMessage(), true);
             models = *found;
+            picture = *image;
             updateControls();
         };
     });
@@ -224,6 +288,9 @@ void Tone3000Panel::fetchDetails()
 void Tone3000Panel::showPage (const t3k::Page& p)
 {
     page = p;
+    inLibrary.clear();
+    for (const auto& t : page.tones)
+        inLibrary.add (t3k::folderFor (t).isDirectory());
     list.updateContent();
     list.deselectAllRows();
     updateControls();
@@ -233,6 +300,7 @@ void Tone3000Panel::showTone (const t3k::Tone& tone, const juce::Array<t3k::Mode
 {
     selected = tone;
     models = m;
+    picture = {};
     updateControls();
 }
 
@@ -362,6 +430,9 @@ void Tone3000Panel::download (bool tryOne)
             }
             else
                 setStatus ("Downloaded " + juce::String (written->size()) + " files into " + folder.getFileName() + ".");
+            for (int i = 0; i < page.tones.size(); ++i)
+                inLibrary.set (i, t3k::folderFor (page.tones.getReference (i)).isDirectory());
+            list.repaint();
             updateControls();
         };
     });
@@ -375,17 +446,31 @@ void Tone3000Panel::paintListBoxItem (int row, juce::Graphics& g, int width, int
     auto r = juce::Rectangle<int> (width, height).reduced (2, 3);
     g.setColour (isSelected ? palette::panelRaised : palette::panel);
     g.fillRoundedRectangle (r.toFloat(), 8.0f);
+    if (isSelected)
+    {
+        g.setColour (palette::accent.withAlpha (0.8f));
+        g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 8.0f, 1.2f);
+    }
     r = r.reduced (12, 5);
     const bool playable = t3k::isPlayable (t);
     g.setColour (playable ? palette::text : palette::textDim);
     g.setFont (DieslLookAndFeel::font (14.5f, true));
     auto line = r.removeFromTop (r.getHeight() / 2);
+    if (inLibrary[row])
+    {
+        g.setFont (DieslLookAndFeel::font (12.0f));
+        g.setColour (palette::accent);
+        g.drawText ("in library", line.removeFromRight (70), juce::Justification::centredRight);
+        g.setColour (palette::text);
+        g.setFont (DieslLookAndFeel::font (14.5f, true));
+    }
     g.drawFittedText (t.title, line, juce::Justification::bottomLeft, 1, 0.8f);
     g.setColour (palette::textDim);
     g.setFont (DieslLookAndFeel::font (12.5f));
     juce::StringArray parts { t.creator, t3k::gearLabel (t.gear), t.format.toUpperCase() };
     if (! playable)
         parts.set (2, t.format.toUpperCase() + " (not playable here)");
+    parts.add (count (t.downloads) + " downloads");
     parts.removeEmptyStrings();
     g.drawFittedText (parts.joinIntoString ("  |  "), r, juce::Justification::topLeft, 1, 0.8f);
 }
@@ -407,7 +492,7 @@ void Tone3000Panel::paint (juce::Graphics& g)
     g.setFont (DieslLookAndFeel::font (13.0f));
     g.drawText ("Powered by TONE3000", head.withTrimmedLeft (140), juce::Justification::centredLeft);
     if (client.isSignedIn())
-        g.drawText ("Signed in as " + client.getUserName(), head, juce::Justification::centredRight);
+        g.drawText ("Signed in as " + client.getUserName(), head.withTrimmedRight (110), juce::Justification::centredRight);
     else if (signingIn)
     {
         g.setColour (palette::accent);
@@ -446,6 +531,19 @@ void Tone3000Panel::paint (juce::Graphics& g)
     else
     {
         auto upper = preview.removeFromTop (150);
+        auto image = upper.removeFromLeft (150);
+        upper.removeFromLeft (16);
+        g.setColour (palette::panelRaised);
+        g.fillRoundedRectangle (image.toFloat(), 6.0f);
+        if (picture.isValid())
+            g.drawImageWithin (picture, image.getX(), image.getY(), image.getWidth(), image.getHeight(), juce::RectanglePlacement::centred);
+        else
+        {
+            g.setColour (palette::textDim);
+            g.setFont (DieslLookAndFeel::font (13.0f));
+            g.drawText (t3k::gearLabel (selected.gear), image, juce::Justification::centred);
+        }
+
         g.setColour (palette::text);
         g.setFont (DieslLookAndFeel::font (18.0f, true));
         g.drawFittedText (selected.title.isNotEmpty() ? selected.title : "Tone " + juce::String (selected.id), upper.removeFromTop (48),
@@ -466,11 +564,17 @@ void Tone3000Panel::paint (juce::Graphics& g)
         gear.removeEmptyStrings();
         row ("Gear", gear.joinIntoString ("  |  "), palette::text);
         row ("Licence", selected.title.isNotEmpty() ? t3k::licenceLabel (selected.licence) : juce::String(), palette::text);
+        if (selected.title.isNotEmpty())
+            row ("Used", count (selected.downloads) + " downloads, " + count (selected.favourites) + " favourites", palette::textDim);
 
         preview.removeFromTop (12);
         juce::StringArray lines;
         if (! t3k::isPlayable (selected) && selected.title.isNotEmpty())
             lines.add ("AmpStack plays NAM captures and IRs; this tone is " + selected.format.toUpperCase() + ".");
+        if (! selected.makes.isEmpty())
+            lines.add ("Gear: " + selected.makes.joinIntoString (", "));
+        if (! selected.tags.isEmpty())
+            lines.add ("Tags: " + selected.tags.joinIntoString (", "));
         if (! models.isEmpty())
         {
             juce::StringArray names;
@@ -504,6 +608,7 @@ void Tone3000Panel::resized()
 {
     auto area = getLocalBounds().reduced (40, 26);
     auto head = area.removeFromTop (32);
+    signOutButton.setBounds (head.removeFromRight (100));
     signInButton.setBounds (juce::Rectangle<int> (100, 32).withPosition (head.getRight() - 100, head.getY()));
     openSignInPage.setBounds (juce::Rectangle<int> (190, 32).withPosition (head.getRight() - 190, head.getY()));
     saveKey.setBounds (juce::Rectangle<int> (100, 32).withPosition (head.getRight() - 100, head.getY()));
@@ -511,11 +616,13 @@ void Tone3000Panel::resized()
 
     area.removeFromTop (14);
     auto bar = area.removeFromTop (32);
-    for (auto* tab : { &trendingTab, &searchTab })
+    for (auto* tab : { &trendingTab, &searchTab, &favouritesTab, &downloadedTab })
     {
-        tab->setBounds (bar.removeFromLeft (92));
+        tab->setBounds (bar.removeFromLeft (tab == &downloadedTab || tab == &favouritesTab ? 108 : 92));
         bar.removeFromLeft (6);
     }
+    bar.removeFromLeft (10);
+    gearBox.setBounds (bar.removeFromLeft (140));
     bar.removeFromLeft (10);
     searchBox.setBounds (bar);
 
@@ -526,10 +633,16 @@ void Tone3000Panel::resized()
     tryButton.setBounds (previewButtons.removeFromLeft (80));
     previewButtons.removeFromLeft (8);
     downloadButton.setBounds (previewButtons.removeFromLeft (110));
+    previewButtons.removeFromLeft (8);
+    favouriteButton.setBounds (previewButtons.removeFromLeft (100));
     webButton.setBounds (previewButtons.removeFromRight (180));
 
     auto bottom = getLocalBounds().reduced (40, 20).removeFromBottom (36);
     closeButton.setBounds (bottom.removeFromRight (120));
+    bottom.removeFromRight (16);
+    nextPage.setBounds (bottom.removeFromRight (40));
+    bottom.removeFromRight (6);
+    prevPage.setBounds (bottom.removeFromRight (40));
 }
 
 } // namespace ampstack

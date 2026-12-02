@@ -9,8 +9,8 @@
 namespace ampstack
 {
 
-// The TONE3000 window: sign in once (device code in the browser), browse trending tones or search; pick a tone to
-// see its creator, gear, licence and models. Try downloads one model
+// The TONE3000 window: sign in once (device code in the browser), browse trending tones, your favourites and
+// downloads, or search; pick a tone to see its picture, creator, gear, licence and models. Try downloads one model
 // and plays it in its block right away, Download fetches every model into the library. The Sound kit opens it on
 // one tone, and then the files go into that kit item's folder. Every network call runs on a background thread.
 class Tone3000Panel : public juce::Component, private juce::ListBoxModel, private juce::Timer
@@ -31,6 +31,8 @@ public:
     const t3k::Tone& getSelected() const { return selected; }
     const juce::String& getStatus() const { return status; }
     int getNumTones() const { return page.tones.size(); }
+    // A listed tone whose library folder is there already (the "in library" mark).
+    bool isInLibrary (int row) const { return inLibrary[row]; }
     // Where Try and Download write the selected tone: the kit folder it was opened for, else its library folder.
     juce::File targetFolder() const;
     t3k::Client& getClient() { return client; }
@@ -58,18 +60,24 @@ private:
     t3k::Client client;
     juce::ThreadPool pool { 1 }; // after client: it stops (waiting for its jobs) before the client goes
 
-    juce::TextButton closeButton { "Done" }, signInButton { "Sign in" },
+    juce::TextButton closeButton { "Done" }, signInButton { "Sign in" }, signOutButton { "Sign out" },
         openSignInPage { "Open the sign-in page" }, saveKey { "Save key" };
     juce::TextEditor keyEditor;
-    juce::TextButton trendingTab { "Trending" }, searchTab { "Search" };
+    juce::TextButton trendingTab { "Trending" }, searchTab { "Search" }, favouritesTab { "Favourites" },
+        downloadedTab { "Downloaded" };
+    juce::ComboBox gearBox;
     juce::TextEditor searchBox;
     juce::ListBox list { "tones", this };
-    juce::TextButton tryButton { "Try" }, downloadButton { "Download" }, webButton { "Open on tone3000.com" };
+    juce::TextButton prevPage { "<" }, nextPage { ">" };
+    juce::TextButton tryButton { "Try" }, downloadButton { "Download" }, favouriteButton { "Favourite" },
+        webButton { "Open on tone3000.com" };
 
     t3k::Source source = t3k::Source::trending;
     t3k::Page page;
+    juce::Array<bool> inLibrary; // per listed tone: its folder is there already
     t3k::Tone selected;
     juce::Array<t3k::Model> models;
+    juce::Image picture;
     juce::String status;
     bool statusProblem = false;
     bool downloading = false;
