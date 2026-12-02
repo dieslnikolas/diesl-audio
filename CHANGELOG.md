@@ -2,6 +2,11 @@
 
 ## 2026-12-02
 
+- **Diesl Synth: 150 presets, sorted into categories** (#39). 50 per style - **Ambient**, **Synthwave** and **Lo-fi**
+  - each with Pads, Keys, Leads, Plucks & arps, Bass and Textures & FX. The preset menu opens them as **Style >
+  Category > preset** (Ambient > Pads > Warm pad), with a tick along the way to the current one; the other plugins'
+  preset menus stay as they were. The 40 older presets keep their names, so saved projects still find them. All are
+  levelled to the same loudness (within 3 dB, peaks under -1 dB); nobody has listened through them yet.
 - **Diesl Synth: 33 new presets**, simple and ready to use in a song: 11 **Ambient** (Warm pad, Dark drone, Shimmer
   swell, Breathing choir, Slow strings, Sine bells, Frozen air, Organ haze, Soft echo pluck, Sub drone, Evolving
   glass), 11 **Synthwave** (Outrun bass, Night drive lead, Juno pad, Brass stab, Neon pluck, Retro sub bass, Hero
