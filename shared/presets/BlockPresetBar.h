@@ -20,9 +20,10 @@ public:
     // Replaces the name button's hover help (a chain's presets change more than one block).
     void setNameTooltip (const juce::String& text) { nameButton.setTooltip (text); }
     juce::String getShownText() const { return nameButton.getButtonText(); }
-    // The preset menu as the name button opens it (re-reads the folders); item ids index getMenuFactoryNames().
+    // The preset menu as the name button opens it (re-reads the folders): ids from 1 are factory presets, from
+    // 1000 your own.
     juce::PopupMenu createMenu();
-    // The factory presets in menu order, then the user's: what the menu's ids 1... and 1000... point at.
+    // The factory presets in menu order, as the last createMenu() numbered them (id 1 is the first).
     const juce::StringArray& getMenuFactoryNames() const { return menuFactory; }
 
     void resized() override;
