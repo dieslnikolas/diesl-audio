@@ -49,9 +49,20 @@ private:
     // Really tries the files: every capture must load, every IR must read, and every preset that uses this
     // folder must find its file by keyword.
     void check (Row& row);
+    void paintRows (juce::Graphics&);
+
+    // The rows sit in a scroll area, so the kit can grow past what fits above the Done bar.
+    struct RowList : juce::Component
+    {
+        explicit RowList (KitPanel& k) : kit (k) {}
+        void paint (juce::Graphics& g) override { kit.paintRows (g); }
+        KitPanel& kit;
+    };
 
     AmpStackProcessor& processor;
     juce::OwnedArray<Row> rows;
+    RowList list { *this };
+    juce::Viewport view;
     juce::TextButton closeButton { "Done" }, recheckAll { "Recheck all" };
     OnOffButton showAtStart { "Show at start while something is missing" };
     bool wasComplete = false;

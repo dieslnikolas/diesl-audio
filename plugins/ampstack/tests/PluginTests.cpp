@@ -1038,6 +1038,41 @@ TEST ("sound kit: dropped downloads land in the right folder")
     src.deleteRecursively();
 }
 
+TEST ("sound kit: the rows scroll and none hides under the Done bar")
+{
+    AmpStackProcessor p;
+    KitPanel panel (p);
+    panel.setSize (1148, 624); // the editor's default size, as in the SOUNDKIT screenshot
+    juce::Viewport* view = nullptr;
+    juce::Component* done = nullptr;
+    for (auto* c : panel.getChildren())
+    {
+        if (auto* v = dynamic_cast<juce::Viewport*> (c))
+            view = v;
+        if (auto* b = dynamic_cast<juce::TextButton*> (c); b != nullptr && b->getButtonText() == "Done")
+            done = b;
+    }
+    CHECK (view != nullptr && done != nullptr);
+    if (view == nullptr || done == nullptr)
+        return;
+    CHECK (view->getBottom() <= done->getY());
+
+    auto* list = view->getViewedComponent();
+    juce::Component* lastCheck = nullptr;
+    int checks = 0;
+    for (auto* c : list->getChildren())
+        if (auto* b = dynamic_cast<juce::TextButton*> (c); b != nullptr && b->getButtonText() == "Check")
+        {
+            ++checks;
+            CHECK (list->getLocalBounds().contains (b->getBounds()));
+            lastCheck = b;
+        }
+    CHECK (checks == (int) soundKit().size());
+    CHECK (list->getHeight() > view->getHeight()); // 18 rows no longer fit: the list scrolls
+    view->setViewPosition (0, list->getHeight());
+    CHECK (lastCheck != nullptr && view->getViewArea().contains (lastCheck->getBounds()));
+}
+
 TEST ("state: a missing sound-kit file is reported and its reference survives saving")
 {
     AmpStackProcessor p;

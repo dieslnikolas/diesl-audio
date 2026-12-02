@@ -2,6 +2,9 @@
 
 ## 2026-12-02
 
+- **AmpStack Sound kit scrolls**: the kit's rows sit in a scroll area now, so the last row (Minster) no longer hides
+  under the Show at start / Done bar and the kit can grow further. A file dragged near the list's top or bottom edge
+  scrolls it.
 - **Diesl Synth: 33 new presets**, simple and ready to use in a song: 11 **Ambient** (Warm pad, Dark drone, Shimmer
   swell, Breathing choir, Slow strings, Sine bells, Frozen air, Organ haze, Soft echo pluck, Sub drone, Evolving
   glass), 11 **Synthwave** (Outrun bass, Night drive lead, Juno pad, Brass stab, Neon pluck, Retro sub bass, Hero
