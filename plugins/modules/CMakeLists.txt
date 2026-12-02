@@ -46,3 +46,6 @@ diesl_add_module_plugin(DieslDrumBus NAME "Diesl Drum Bus" MODULE diesl::DrumBus
 # The one instrument: pads, leads and bass, with the shared Chorus, Delay and Reverb after the voices.
 diesl_add_module_plugin(DieslSynth NAME "Diesl Synth" MODULE diesl::SynthModule HEADER modules/synth/SynthModule.h
                         CODE Dsyn CATEGORIES Instrument Synth INSTRUMENT SOURCES ${DIESL_SYNTH_SOURCES})
+# Drums instead of EZdrummer: one free real kit (downloaded into the library), the GM drum map, the kit bus.
+diesl_add_module_plugin(DieslDrums NAME "Diesl Drums" MODULE diesl::DrumsModule HEADER modules/drums/DrumsModule.h
+                        CODE Ddrm CATEGORIES Instrument Drum INSTRUMENT NETWORK SOURCES ${DIESL_DRUMS_SOURCES})
