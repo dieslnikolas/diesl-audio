@@ -2,6 +2,12 @@
 
 ## 2026-12-02
 
+- **Diesl Mix: groups from tagged tracks.** A new **Groups from** menu: Buses 3-10 (as before) or **Tagged tracks**,
+  where Diesl Mix takes its groups from the Diesl plugins tagged Drums, Bass, Guitars or Vox, with no group buses
+  and no routing. It lists the tracks in each group, shows the group's level, share and spectrum (and the clashes)
+  from them, and its group gain knobs set the gain on those tracks. The tracks stay on the master as they are;
+  tilt and dip need the buses. Moving a track out of a group, turning Diesl Mix off or removing it puts its tracks
+  back at 0 dB. The plugins tag themselves once publishing to the registry is in.
 - **Diesl Synth: 33 new presets**, simple and ready to use in a song: 11 **Ambient** (Warm pad, Dark drone, Shimmer
   swell, Breathing choir, Slow strings, Sine bells, Frozen air, Organ haze, Soft echo pluck, Sub drone, Evolving
   glass), 11 **Synthwave** (Outrun bass, Night drive lead, Juno pad, Brass stab, Neon pluck, Retro sub bass, Hero

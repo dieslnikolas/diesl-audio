@@ -20,6 +20,11 @@ juce::StringArray MixModule::dipGroupNames()
     return { "Dip Drums", "Dip Bass", "Dip Guitars", "Dip Vox" };
 }
 
+juce::StringArray MixModule::sourceNames()
+{
+    return { "Buses 3-10", "Tagged tracks" };
+}
+
 juce::Colour MixModule::laneColour (int lane)
 {
     static constexpr juce::uint32 colours[MixLanes::count] { 0xff9aa0aa, 0xfff5a524, 0xff9b7bf0, 0xff3ec9b6, 0xfff06fb0 };
@@ -42,6 +47,7 @@ void MixModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLayo
     addFloat (layout, ids::dipDepth, "Mix Dip", Range (-12.0f, 0.0f, 0.1f), 0.0f, formatDb);
     addFloat (layout, ids::input, "Mix Input", Range (-12.0f, 24.0f, 0.1f), 0.0f, formatDb);
     addFloat (layout, ids::ceiling, "Mix Ceiling", Range (-12.0f, 0.0f, 0.1f), -1.0f, formatDb);
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::source, 1 }, "Mix Groups From", sourceNames(), 0));
 }
 
 juce::String MixModule::getHelp (const juce::String& id) const
@@ -63,6 +69,9 @@ juce::String MixModule::getHelp (const juce::String& id) const
                          "0 dB: no dip." },
         { ids::input, "Gain into the master limiter: this sets how loud the song is. More Input, more limiting, louder." },
         { ids::ceiling, "Highest level the song reaches. -1 dB leaves room for the conversion to MP3 and streaming." },
+        { ids::source, "Where the groups come from. Buses 3-10: the group buses routed to this plugin's channels. Tagged "
+                       "tracks: every Diesl plugin whose group (in its top bar) is Drums, Bass, Guitars or Vox; the tracks "
+                       "stay on the master as they are, and each group's gain is set on its tracks. Tilt and dip need the buses." },
     };
     const auto it = texts.find (id);
     return it != texts.end() ? it->second : juce::String();
@@ -79,12 +88,24 @@ void MixModule::attach (juce::AudioProcessorValueTreeState& s)
     dipDepth = param (s, ids::dipDepth);
     input = param (s, ids::input);
     ceiling = param (s, ids::ceiling);
+    source = param (s, ids::source);
+    startTimerHz (MixTags::resendTicks);
+}
+
+void MixModule::tick()
+{
+    std::array<float, MixLanes::groups> db {};
+    for (int g = 0; g < MixLanes::groups; ++g)
+        db[(size_t) g] = gains[(size_t) g] != nullptr ? gains[(size_t) g]->load() : 0.0f;
+    tags.update (db, isOn() && usesTags());
 }
 
 void MixModule::process (float* const* channels, int numChannels, int numSamples)
 {
+    // With tagged tracks the group gains go to the tracks themselves; anything still on 3-10 is summed as it is.
+    const bool tagged = usesTags();
     MixBus::Settings s;
-    for (int g = 0; g < MixLanes::groups; ++g)
+    for (int g = 0; g < MixLanes::groups && ! tagged; ++g)
     {
         s.groupDb[(size_t) g] = val (gains[(size_t) g]);
         s.groupTiltDb[(size_t) g] = val (tilts[(size_t) g]);
@@ -92,7 +113,7 @@ void MixModule::process (float* const* channels, int numChannels, int numSamples
     s.tiltDb = val (tilt);
     s.dipGroup = juce::jlimit (0, MixLanes::groups - 1, (int) val (dipGroup));
     s.dipHz = val (dipFreq);
-    s.dipDb = val (dipDepth);
+    s.dipDb = tagged ? 0.0f : val (dipDepth);
     s.inputDb = val (input);
     s.ceilingDb = val (ceiling);
     bus.process (channels[0], numChannels > 1 ? channels[1] : nullptr, numSamples, groups, groupChannels, s);
@@ -244,19 +265,26 @@ namespace
     private:
         juce::String message() const
         {
-            if (module.getBus().groupChannelsSeen.load() == 0)
+            if (module.usesTags())
+            {
+                if (module.getTags().trackCount() == 0)
+                    return "No tagged tracks: pick a group (Drums, Bass, ...) in a Diesl plugin's top bar";
+            }
+            else if (module.getBus().groupChannelsSeen.load() == 0)
                 return "No groups on 3-10: route the group buses to the plugin's channels (hover a group knob)";
             if (const int b = clashes.worstBand; b >= 0)
                 return juce::String (MixLanes::name (clashes.first[(size_t) b])) + " and " + MixLanes::name (clashes.second[(size_t) b])
-                       + " clash around " + hzText (bandHz (b)) + ": turn one down, or dip one there";
+                       + " clash around " + hzText (bandHz (b)) + (module.usesTags() ? ": turn one down" : ": turn one down, or dip one there");
             return "No clashes";
         }
 
         void timerCallback() override
         {
             auto& bus = module.getBus();
+            // With tagged tracks the groups' levels and spectra come from the registry, the rest from the bus.
+            const bool tagged = module.usesTags();
             for (int l = 0; l < MixLanes::count; ++l)
-                level[(size_t) l] = bus.levelDb[(size_t) l].load();
+                level[(size_t) l] = tagged && l > 0 ? module.getTags().lane (l - 1).levelDb : bus.levelDb[(size_t) l].load();
             for (int l = 0; l < MixLanes::count; ++l)
                 present[(size_t) l] = level[(size_t) l] > -70.0f;
             topDb = -60.0f;
@@ -265,8 +293,13 @@ namespace
             {
                 if (level[(size_t) l] > -70.0f)
                 {
-                    bus.taps[(size_t) l].read (samples.data(), SpectrumAnalyser<bands>::size);
-                    analyser.analyse (samples.data(), sampleRate(), fresh);
+                    if (tagged && l > 0)
+                        MixTags::resample (module.getTags().lane (l - 1).spectrumDb, fresh);
+                    else
+                    {
+                        bus.taps[(size_t) l].read (samples.data(), SpectrumAnalyser<bands>::size);
+                        analyser.analyse (samples.data(), sampleRate(), fresh);
+                    }
                     for (int b = 0; b < bands; ++b)
                         smooth[(size_t) l][(size_t) b] = 0.6f * smooth[(size_t) l][(size_t) b] + 0.4f * fresh[(size_t) b];
                 }
@@ -277,7 +310,7 @@ namespace
                         topDb = std::max (topDb, v);
             }
             clashes = MixClashes<bands>::find (smooth, present);
-            dipButton.setVisible (clashes.worstBand >= 0);
+            dipButton.setVisible (clashes.worstBand >= 0 && ! tagged); // the dip needs the buses
             repaint();
         }
 
@@ -308,8 +341,8 @@ namespace
         explicit MixLevels (MixModule& m) : module (m)
         {
             peakDb.fill (-100.0f);
-            setTooltip ("Each group's level (RMS, the bar; the tick is the peak) and its share of the mix's energy. "
-                        "OUT: the song after the limiter, and how much the limiter takes off.");
+            setTooltip ("Each group's level (RMS, the bar; the tick is the peak) and its share of the mix's energy; with "
+                        "tagged tracks, the tracks in each group. OUT: the song after the limiter, and how much the limiter takes off.");
             startTimerHz (30);
         }
 
@@ -344,15 +377,25 @@ namespace
                 g.fillRoundedRectangle (bar, 2.0f);
                 g.setColour (c.withAlpha (0.8f));
                 g.fillRoundedRectangle (bar.withRight (xFor (lvl)), 2.0f);
-                if (lvl > -70.0f)
+                const bool fromTags = tagged && ! out && i > 0; // the registry has no peak
+                if (lvl > -70.0f && ! fromTags)
                 {
                     g.setColour (palette::text);
                     g.fillRect (juce::Rectangle<float> (xFor (pk) - 1.0f, bar.getY(), 2.0f, bar.getHeight()));
                 }
+                if (fromTags)
+                {
+                    g.setFont (DieslLookAndFeel::font (11.0f, true));
+                    g.setColour (palette::text);
+                    g.drawFittedText (tracks[(size_t) i].isEmpty() ? juce::String ("no tagged tracks") : tracks[(size_t) i],
+                                      bar.toNearestInt().reduced (6, 0), juce::Justification::centredLeft, 1, 1.0f);
+                }
 
                 g.setFont (DieslLookAndFeel::font (11.5f));
                 g.setColour (palette::textDim);
-                juce::String text = lvl > -70.0f ? juce::String (lvl, 1) + " dB RMS   peak " + juce::String (pk, 1) : juce::String ("silent");
+                juce::String text = lvl <= -70.0f ? juce::String ("silent")
+                                  : fromTags     ? juce::String (lvl, 1) + " dB RMS"
+                                                 : juce::String (lvl, 1) + " dB RMS   peak " + juce::String (pk, 1);
                 if (out)
                     text += "   limiter " + juce::String (module.getBus().getReduction(), 1) + " dB";
                 else if (lvl > -70.0f && total > 0.0)
@@ -365,11 +408,21 @@ namespace
         void timerCallback() override
         {
             auto& bus = module.getBus();
+            tagged = module.usesTags();
             for (int l = 0; l < MixLanes::count; ++l)
             {
                 level[(size_t) l] = bus.levelDb[(size_t) l].load();
                 const float p = gainToDb (bus.peak[(size_t) l].exchange (0.0f));
                 peakDb[(size_t) l] = std::max (p, peakDb[(size_t) l] - 0.5f);
+                if (tagged && l > 0)
+                {
+                    const auto& lane = module.getTags().lane (l - 1);
+                    level[(size_t) l] = lane.levelDb;
+                    juce::StringArray names;
+                    for (auto& t : lane.tracks)
+                        names.add (t.name);
+                    tracks[(size_t) l] = names.joinIntoString (", ");
+                }
             }
             outLevel = bus.outLevelDb.load();
             outPeakDb = std::max (gainToDb (bus.outPeak.exchange (0.0f)), outPeakDb - 0.5f);
@@ -378,7 +431,9 @@ namespace
 
         MixModule& module;
         std::array<float, MixLanes::count> level {}, peakDb {};
+        std::array<juce::String, MixLanes::count> tracks;
         float outLevel = -100.0f, outPeakDb = -100.0f;
+        bool tagged = false;
     };
 } // namespace
 
@@ -387,6 +442,7 @@ std::unique_ptr<juce::Component> MixModule::createPage (juce::AudioProcessorValu
     auto page = std::make_unique<ModulePage> (state, *this);
     page->addPicture (std::make_unique<MixSpectrum> (*this, state), -1);
     page->addPicture (std::make_unique<MixLevels> (*this), 170);
+    page->addChoice (ids::source, sourceNames(), "Where the groups come from: the buses on 3-10, or the Diesl plugins tagged with a group");
     page->addChoice (ids::dipGroup, dipGroupNames(), "Which group the dip cuts");
     page->addKnob (ids::drums, "Drums");
     page->addKnob (ids::bass, "Bass");

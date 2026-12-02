@@ -218,3 +218,187 @@ TEST ("mix plugin: the group buses come in on channels 3-10")
     CHECK (mix.getBus().groupChannelsSeen.load() == 8);
     CHECK_GT (mix.getBus().levelDb[4].load(), -25.0f);
 }
+
+TEST ("mix tags: tagged instances are listed per group and get their group's gain")
+{
+    InstanceRegistry registry { juce::File() };
+    std::array<float, InstanceRegistry::bands> flat {};
+    flat.fill (-40.0f);
+    auto kick = registry.claim ("Diesl Comp", "Kick", InstanceRegistry::drums);
+    auto snare = registry.claim ("Diesl EQ", "Snare", InstanceRegistry::drums);
+    auto vox = registry.claim ("VoxStack", "Lead vox", InstanceRegistry::vox);
+    auto loose = registry.claim ("Diesl Delay", "Throw", InstanceRegistry::none);
+    auto otherMix = registry.claim ("Diesl Mix", "Master", InstanceRegistry::bass);
+    for (auto* h : { kick.get(), snare.get(), vox.get(), loose.get(), otherMix.get() })
+        h->publish (-20.0f, flat.data());
+
+    MixTags tags (registry);
+    tags.update ({ -6.0f, 0.0f, 0.0f, 2.0f }, true);
+    CHECK (tags.trackCount() == 3);
+    CHECK (tags.lane (0).tracks.size() == 2);
+    CHECK (tags.lane (0).tracks[0].name == "Kick");
+    CHECK (tags.lane (1).tracks.empty()); // another Diesl Mix is never a track
+    CHECK (tags.lane (3).tracks.size() == 1 && tags.lane (3).tracks[0].plugin == "VoxStack");
+    // Two tracks at -20 dB are a group at -17 dB, their spectra summed the same way.
+    CHECK_NEAR (tags.lane (0).levelDb, -20.0f + 10.0f * std::log10 (2.0f), 0.01);
+    CHECK_NEAR (tags.lane (0).spectrumDb[5], -40.0f + 10.0f * std::log10 (2.0f), 0.01);
+    CHECK_NEAR (tags.lane (3).levelDb, -20.0f, 0.01);
+    CHECK_LT (tags.lane (2).levelDb, -90.0f);
+
+    InstanceRegistry::Posted c;
+    CHECK (kick->takeCommand (c) && c.type == InstanceRegistry::Command::gainDb);
+    CHECK_NEAR (c.value, -6.0f, 1.0e-6);
+    CHECK (snare->takeCommand (c) && c.value == -6.0f);
+    CHECK (vox->takeCommand (c) && c.value == 2.0f);
+    CHECK (! loose->takeCommand (c));
+    CHECK (! otherMix->takeCommand (c));
+
+    // Nothing new while nothing changes; a changed gain goes out at once.
+    tags.update ({ -6.0f, 0.0f, 0.0f, 2.0f }, true);
+    CHECK (! kick->takeCommand (c));
+    tags.update ({ -3.0f, 0.0f, 0.0f, 2.0f }, true);
+    CHECK (kick->takeCommand (c) && c.value == -3.0f);
+    CHECK (! vox->takeCommand (c));
+
+    // A track moved out of the group gets 0 dB back and leaves the list.
+    snare->takeCommand (c);
+    snare->setGroup (InstanceRegistry::none);
+    tags.update ({ -3.0f, 0.0f, 0.0f, 2.0f }, true);
+    CHECK (tags.lane (0).tracks.size() == 1);
+    CHECK (snare->takeCommand (c) && c.value == 0.0f);
+
+    // The gains are posted again now and then (a new instance may have taken over a slot).
+    bool resent = false;
+    for (int t = 0; t < MixTags::resendTicks && ! resent; ++t)
+    {
+        tags.update ({ -3.0f, 0.0f, 0.0f, 2.0f }, true);
+        resent = kick->takeCommand (c) && c.value == -3.0f;
+    }
+    CHECK (resent);
+
+    // Steering off (the buses again, or the plugin off): every steered track back at 0 dB, still listed.
+    tags.update ({ -3.0f, 0.0f, 0.0f, 2.0f }, false);
+    CHECK (kick->takeCommand (c) && c.value == 0.0f);
+    CHECK (vox->takeCommand (c) && c.value == 0.0f);
+    CHECK (tags.trackCount() == 2);
+
+    // And when the Mix goes away.
+    tags.update ({ -3.0f, 0.0f, 0.0f, 2.0f }, true);
+    kick->takeCommand (c);
+    tags.release();
+    CHECK (kick->takeCommand (c) && c.value == 0.0f);
+}
+
+TEST ("mix tags: the registry's bands spread over the page's points")
+{
+    std::array<float, InstanceRegistry::bands> in {};
+    for (int b = 0; b < InstanceRegistry::bands; ++b)
+        in[(size_t) b] = -10.0f * (float) b;
+    std::array<float, 48> out {};
+    MixTags::resample (in, out);
+    CHECK_NEAR (out[1], in[0], 1.0e-4);   // point 1 is the middle of band 0
+    CHECK_NEAR (out[4], in[1], 1.0e-4);
+    CHECK_NEAR (out[46], in[15], 1.0e-4);
+    CHECK_NEAR (out[0], in[0], 1.0e-4);   // clamped at the ends
+    CHECK_NEAR (out[47], in[15], 1.0e-4);
+    CHECK_NEAR (out[2], -10.0f / 3.0f, 1.0e-4);
+}
+
+TEST ("mix plugin: with tagged tracks the group gains go to the tracks, not the buses")
+{
+    InstanceRegistry registry { juce::File() };
+    auto bass = registry.claim ("BassStack", "Bass DI", InstanceRegistry::bass);
+    bass->publish (-18.0f);
+
+    ModuleProcessor p (std::make_unique<MixModule> (registry));
+    auto& mix = dynamic_cast<MixModule&> (p.getModule());
+    auto layout = p.getBusesLayout();
+    layout.inputBuses.getReference (1) = juce::AudioChannelSet::discreteChannels (8);
+    CHECK (p.setBusesLayout (layout));
+    setParam (p.getState(), MixModule::ids::ceiling, 0.0f);
+    setParam (p.getState(), MixModule::ids::bass, -6.0f);
+    setParam (p.getState(), MixModule::ids::bassTilt, -6.0f);
+
+    // From the buses (the default): the tag is listed but gets nothing.
+    InstanceRegistry::Posted c;
+    mix.tick();
+    CHECK (! mix.usesTags());
+    CHECK (mix.getTags().lane (1).tracks.size() == 1);
+    CHECK (! bass->takeCommand (c));
+
+    setParam (p.getState(), MixModule::ids::source, 1.0f);
+    mix.tick();
+    CHECK (mix.usesTags());
+    CHECK (bass->takeCommand (c) && c.type == InstanceRegistry::Command::gainDb);
+    CHECK_NEAR (c.value, -6.0f, 1.0e-4); // as the knob snaps it
+
+    // Something still on 5/6 is summed as it is: no gain, no tilt twice.
+    p.prepareToPlay (sr, 512);
+    juce::AudioBuffer<float> buffer (10, 512);
+    juce::MidiBuffer midi;
+    const auto low = sine (110.0, sr, 512 * 40, 0.2f);
+    std::vector<float> out;
+    for (int k = 0; k < 40; ++k)
+    {
+        buffer.clear();
+        for (int ch : { 4, 5 })
+            buffer.copyFrom (ch, 0, low.data() + k * 512, 512);
+        p.processBlock (buffer, midi);
+        out.insert (out.end(), buffer.getReadPointer (0), buffer.getReadPointer (0) + 512);
+    }
+    CHECK_NEAR (tone (out, 110.0, sr, 10240), 0.2, 0.004);
+
+    // The plugin off: the track gets 0 dB back.
+    setParam (p.getState(), MixModule::ids::on, 0.0f);
+    mix.tick();
+    CHECK (bass->takeCommand (c) && c.value == 0.0f);
+}
+
+TEST ("mix plugin: with tagged tracks the page lists them per group")
+{
+    InstanceRegistry registry { juce::File() };
+    // A rough spectrum per track: a bump at `hz`, `width` octaves wide, `top` dB high.
+    const auto shape = [] (double hz, double width, float top) {
+        std::array<float, InstanceRegistry::bands> db {};
+        for (int b = 0; b < InstanceRegistry::bands; ++b)
+        {
+            const double fc = 20.0 * std::pow (1000.0, (b + 0.5) / InstanceRegistry::bands);
+            db[(size_t) b] = top - (float) (6.0 * std::pow (std::log2 (fc / hz) / width, 2));
+        }
+        return db;
+    };
+    struct Row { const char* plugin; const char* name; int group; float level; std::array<float, InstanceRegistry::bands> db; };
+    const std::vector<Row> rows {
+        { "Diesl Drum Bus", "Kick", InstanceRegistry::drums, -16.0f, shape (60.0, 0.6, -30.0f) },
+        { "Diesl Comp", "Snare", InstanceRegistry::drums, -19.0f, shape (6000.0, 0.8, -40.0f) },
+        { "BassStack", "Bass DI", InstanceRegistry::bass, -18.0f, shape (120.0, 0.6, -34.0f) },
+        { "Diesl EQ", "Gtr L", InstanceRegistry::guitars, -21.0f, shape (700.0, 0.8, -38.0f) },
+        { "Diesl EQ", "Gtr R", InstanceRegistry::guitars, -21.0f, shape (800.0, 0.8, -38.0f) },
+        { "VoxStack", "Lead vox", InstanceRegistry::vox, -17.0f, shape (2000.0, 0.7, -35.0f) },
+    };
+    std::vector<std::unique_ptr<InstanceRegistry::Handle>> handles;
+    for (auto& row : rows)
+    {
+        handles.push_back (registry.claim (row.plugin, row.name, row.group));
+        handles.back()->publish (row.level, row.db.data());
+    }
+
+    ModuleProcessor p (std::make_unique<MixModule> (registry));
+    setParam (p.getState(), MixModule::ids::source, 1.0f);
+    setParam (p.getState(), MixModule::ids::guitars, -2.0f);
+    p.prepareToPlay (sr, 512);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (600);
+    auto& mix = dynamic_cast<MixModule&> (p.getModule());
+    CHECK (mix.getTags().trackCount() == 6);
+    CHECK (mix.getTags().lane (2).tracks.size() == 2);
+    auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+    CHECK (image.isValid());
+    if (const auto shotDir = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_SCREENSHOT", {}); shotDir.isNotEmpty())
+    {
+        const auto file = juce::File (shotDir).getChildFile ("Diesl-Mix-tagged.png");
+        file.deleteFile();
+        juce::FileOutputStream stream (file);
+        juce::PNGImageFormat().writeImageToStream (image, stream);
+    }
+}
