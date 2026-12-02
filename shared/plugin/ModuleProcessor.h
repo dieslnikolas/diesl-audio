@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shared/core/EffectModule.h"
+#include "shared/plugin/RegistryLink.h"
 #include "shared/presets/BlockPresetBar.h"
 #include "shared/ui/LookAndFeel.h"
 #include "shared/ui/Widgets.h"
@@ -40,6 +41,7 @@ public:
 
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
+    void updateTrackProperties (const TrackProperties& properties) override { registry.setTrackName (properties.name.value_or (juce::String())); }
 
     EffectModule& getModule() { return *module; }
     BlockPresets& hostPresets();
@@ -47,6 +49,9 @@ public:
     void setLowLatency (bool on);
     bool isLowLatency() const { return lowLatency; }
     juce::AudioProcessorValueTreeState& getState() { return state; }
+    // This instance in the shared registry (Diesl Mix sees its level and group, and can set its gain); the group is
+    // saved with the plugin's state.
+    RegistryLink& getRegistryLink() { return registry; }
 
     // Peaks since the editor last took them with exchange().
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
@@ -58,6 +63,7 @@ private:
 
     std::unique_ptr<EffectModule> module;
     juce::AudioProcessorValueTreeState state;
+    RegistryLink registry { module->getInfo().pluginName };
     int maxBlock = 0;
     bool wasOn = false, lowLatency = false;
 
@@ -83,10 +89,11 @@ private:
     DelayedTooltipWindow tooltips { this };
     PowerButton power;
     IconButton lowLatencyButton { "Low latency mode", icons::bolt() };
+    juce::ComboBox groupBox;
     LevelMeter inMeter, outMeter;
     std::unique_ptr<juce::Component> page;
     BlockPresetBar presetBar;
-    juce::Rectangle<int> panelArea, meterLabels;
+    juce::Rectangle<int> panelArea, meterLabels, brandArea;
 };
 
 } // namespace diesl

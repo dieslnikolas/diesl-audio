@@ -93,6 +93,53 @@ TEST ("voxstack: the chain is the modules in order, every preset plays and they 
     CHECK_LT (hi - lo, 1.5); // levelled with Output in each preset
 }
 
+TEST ("voxstack: in the registry as Vox, Diesl Mix's gain and bypass reach it, the group is in the project")
+{
+    ChainProcessor p (voxstack::voxStackSpec());
+    auto& link = p.getRegistryLink();
+    CHECK (link.getSlot() >= 0);
+    CHECK (link.getGroup() == InstanceRegistry::vox);
+    juce::AudioProcessor::TrackProperties track;
+    track.name = "Lead vox";
+    p.updateTrackProperties (track);
+    p.prepareToPlay (sr, 256);
+
+    const auto vocal = syntheticVocal ((int) sr);
+    juce::AudioBuffer<float> out;
+    const float level = runChain (p, vocal, out);
+    link.tick();
+    bool found = false;
+    for (const auto& info : InstanceRegistry::shared().list())
+        if (info.slot == link.getSlot())
+            found = info.plugin == "VoxStack" && info.name == "Lead vox" && info.group == InstanceRegistry::vox && info.levelDb > -60.0f;
+    CHECK (found);
+
+    // A gain from Diesl Mix comes after everything, the limiter too.
+    InstanceRegistry::shared().post (link.getSlot(), InstanceRegistry::Command::gainDb, -6.0f);
+    link.tick();
+    CHECK_NEAR (runChain (p, vocal, out), level - 6.0f, 0.3);
+
+    // Bypassed: once the gains have ramped to 0 dB, the voice comes out as it went in. One command per tick: the
+    // slot keeps only the newest.
+    InstanceRegistry::shared().post (link.getSlot(), InstanceRegistry::Command::gainDb, 0.0f);
+    link.tick();
+    InstanceRegistry::shared().post (link.getSlot(), InstanceRegistry::Command::bypass, 1.0f);
+    link.tick();
+    CHECK (link.isBypassed());
+    runChain (p, vocal, out);
+    float worst = 0.0f;
+    for (int i = (int) sr / 2; i < (int) sr; ++i)
+        worst = std::max (worst, std::abs (out.getSample (0, i) - vocal[(size_t) i]));
+    CHECK_LT (worst, 1.0e-5f);
+
+    link.setGroup (InstanceRegistry::drums);
+    juce::MemoryBlock blob;
+    p.getStateInformation (blob);
+    ChainProcessor q (voxstack::voxStackSpec());
+    q.setStateInformation (blob.getData(), (int) blob.getSize());
+    CHECK (q.getRegistryLink().getGroup() == InstanceRegistry::drums);
+}
+
 TEST ("voxstack: state keeps the space and the selected block; Pitch's latency counts only while it is on")
 {
     const auto spaceDir = libraryFolder().getChildFile ("Spaces/Vox Test Room");

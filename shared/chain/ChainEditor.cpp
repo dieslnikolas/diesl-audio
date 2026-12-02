@@ -234,12 +234,17 @@ private:
         settingsMenu.addItem (10, "Ask before leaving a preset with unsaved changes", true, settings.getBoolValue ("ask_unsaved", true));
         settingsMenu.addItem (11, "Tuner mutes the output", true, processor.tunerMute.load());
         settingsMenu.addItem (12, "Low latency mode (Tune and Pitch faster)", true, processor.isLowLatency());
+        juce::PopupMenu groupMenu;
+        const auto groups = RegistryLink::groupNames();
+        for (int g = 0; g < groups.size(); ++g)
+            groupMenu.addItem (40 + g, groups[g], true, processor.getRegistryLink().getGroup() == g);
         juce::PopupMenu links;
         links.addItem (30, "Open the Spaces folder (the Reverb's real spaces)");
         links.addItem (31, "Diesl Audio on GitHub");
         juce::PopupMenu menu;
         menu.addSubMenu ("Presets", presetsMenu);
         menu.addSubMenu ("Settings", settingsMenu);
+        menu.addSubMenu ("Group in Diesl Mix", groupMenu);
         menu.addSubMenu ("Links", links);
         menu.addSeparator();
         menu.addItem (20, "What's new", spec.changelog != nullptr);
@@ -271,6 +276,7 @@ private:
                     dir.startAsProcess();
                     break;
                 }
+                case 40: case 41: case 42: case 43: case 44: processor.getRegistryLink().setGroup (r - 40); break;
                 case 31: juce::URL ("https://github.com/dieslnikolas/diesl-audio").launchInDefaultBrowser(); break;
                 case 20: showText ("What's new", processor.getSpec().changelog()); break;
                 case 21:
