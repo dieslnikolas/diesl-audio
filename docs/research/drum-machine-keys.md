@@ -14,6 +14,17 @@ use that none of them fills.
 Since then (2026-11-29) `main` got Diesl Synth, a small synth for pads, leads and bass (Serum stays the main one).
 It is a synth, not a drum machine or a sampled keys instrument, so the lists below still hold.
 
+**2026-12-02: the drums verdict is overturned.** The owner wants to stop using EZdrummer, so Diesl Drums was built: a
+simple sampler with one free kit, the GM map and a page of pads (see the README). The kit picked:
+
+- **DRSKit 2.1** (DrumGizmo, CC BY 4.0: free to use, also commercially, credit it where credits are listed). A
+  handmade DRS kit with Paiste cymbals, "from jazz to rock", 13 mics (close, two overheads, two room). One 2.6 GB zip
+  with a direct link, so the plugin can download it itself; JUCE's zip reader opens it (it stays under 4 GB). Each hit
+  is a 13-channel float WAV listed in an instrument XML with a power value, which gives the velocity layers.
+- Not picked: **CrocellKit** (CC BY 4.0, but 5.5 GB and a metal kit), **MuldjordKit** (a Tama kit for metal).
+  Salamander Drumkit and the AVL Drumkits were not checked in depth: the AVL kits come as SF2 / SFZ with the mics
+  already mixed, so there would be no overheads and room to turn.
+
 ## Already on this machine
 
 | What | Kind | Notes |

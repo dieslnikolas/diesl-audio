@@ -36,6 +36,13 @@ set(DIESL_SYNTH_SOURCES
   "${DIESL_SHARED_DIR}/modules/synth/SynthEngine.cpp"
   "${DIESL_SHARED_DIR}/modules/synth/SynthModule.cpp")
 
+# Diesl Drums: the kit player and its download, only in its own plugin (and the tests).
+set(DIESL_DRUMS_SOURCES
+  "${DIESL_SHARED_DIR}/modules/drums/DrumKit.cpp"
+  "${DIESL_SHARED_DIR}/modules/drums/DrumEngine.cpp"
+  "${DIESL_SHARED_DIR}/modules/drums/KitInstall.cpp"
+  "${DIESL_SHARED_DIR}/modules/drums/DrumsModule.cpp")
+
 # A chain of modules as one plugin (VoxStack).
 set(DIESL_CHAIN_SOURCES
   "${DIESL_SHARED_DIR}/chain/ChainProcessor.cpp"
@@ -58,6 +65,7 @@ set(DIESL_SHARED_TEST_SOURCES
   "${DIESL_SHARED_DIR}/modules/drumbus/DrumBusTests.cpp"
   "${DIESL_SHARED_DIR}/plugin/ModuleTests.cpp"
   "${DIESL_SHARED_DIR}/modules/synth/SynthTests.cpp"
+  "${DIESL_SHARED_DIR}/modules/drums/DrumsTests.cpp"
   "${DIESL_SHARED_DIR}/presets/BlockPresetTests.cpp"
   "${DIESL_SHARED_DIR}/core/InstanceRegistryTests.cpp"
   "${DIESL_SHARED_DIR}/tests/AllocationCounter.cpp")
@@ -79,9 +87,10 @@ set(DIESL_JUCE_MODULES
 # Wraps one shared module into a plugin of its own (VST3, AU on macOS):
 #   diesl_add_module_plugin(DieslEQ NAME "Diesl EQ" MODULE diesl::EqModule HEADER modules/eq/EqModule.h
 #                           CODE Deqz CATEGORIES Fx EQ)
-# INSTRUMENT makes it a synth (MIDI in, no audio in); SOURCES adds files only this plugin needs.
+# INSTRUMENT makes it a synth (MIDI in, no audio in); SOURCES adds files only this plugin needs. NETWORK lets it
+# download over HTTPS (libcurl on Linux, loaded lazily, as in AmpStack).
 function(diesl_add_module_plugin target)
-  cmake_parse_arguments(ARG "INSTRUMENT" "NAME;MODULE;HEADER;CODE" "CATEGORIES;SOURCES" ${ARGN})
+  cmake_parse_arguments(ARG "INSTRUMENT;NETWORK" "NAME;MODULE;HEADER;CODE" "CATEGORIES;SOURCES" ${ARGN})
   string(TOLOWER "${target}" _lower)
   set(_synth FALSE)
   if(ARG_INSTRUMENT)
@@ -113,7 +122,12 @@ function(diesl_add_module_plugin target)
 
   target_sources(${target} PRIVATE ${ARG_SOURCES} "${_entry}")
   target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}")
-  target_compile_definitions(${target} PUBLIC ${DIESL_COMMON_DEFINITIONS} JUCE_MODAL_LOOPS_PERMITTED=0)
+  set(_definitions ${DIESL_COMMON_DEFINITIONS})
+  if(ARG_NETWORK)
+    list(REMOVE_ITEM _definitions JUCE_USE_CURL=0)
+    list(APPEND _definitions JUCE_USE_CURL=1 JUCE_LOAD_CURL_SYMBOLS_LAZILY=1)
+  endif()
+  target_compile_definitions(${target} PUBLIC ${_definitions} JUCE_MODAL_LOOPS_PERMITTED=0)
   target_compile_options(${target} PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS} ${DIESL_MSVC_FLAGS})
   target_link_libraries(${target}
     PRIVATE ${DIESL_JUCE_MODULES}

@@ -130,6 +130,40 @@ protected:
     static float val (const std::atomic<float>* v) { return v->load(); }
 };
 
+// Every parameter id a module adds, in order. Read from a layout built into a throwaway processor (a layout cannot be
+// listed on its own); for modules whose presets carry everything (Diesl Synth, Diesl Drums).
+inline juce::StringArray parameterIdsOf (const EffectModule& m)
+{
+    struct Collector : juce::AudioProcessor
+    {
+        const juce::String getName() const override { return {}; }
+        void prepareToPlay (double, int) override {}
+        void releaseResources() override {}
+        void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
+        double getTailLengthSeconds() const override { return 0; }
+        bool acceptsMidi() const override { return false; }
+        bool producesMidi() const override { return false; }
+        juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+        bool hasEditor() const override { return false; }
+        int getNumPrograms() override { return 1; }
+        int getCurrentProgram() override { return 0; }
+        void setCurrentProgram (int) override {}
+        const juce::String getProgramName (int) override { return {}; }
+        void changeProgramName (int, const juce::String&) override {}
+        void getStateInformation (juce::MemoryBlock&) override {}
+        void setStateInformation (const void*, int) override {}
+    };
+    Collector processor;
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+    m.addParameters (layout);
+    juce::AudioProcessorValueTreeState state (processor, nullptr, "Ids", std::move (layout));
+    juce::StringArray names;
+    for (auto* p : processor.getParameters())
+        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
+            names.add (ranged->paramID);
+    return names;
+}
+
 // Parameter helpers shared by the modules (and AmpStack's own parameters).
 namespace params
 {

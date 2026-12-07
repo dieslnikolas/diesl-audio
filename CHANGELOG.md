@@ -48,6 +48,13 @@
   submenu with Pads, Keys, Leads, Plucks & arps, Bass and Textures & FX (Ambient > Pads > Warm pad), with a tick along
   the way to the current one; the other plugins' preset menus stay as they were. The 40 presets keep their names, so
   saved projects still find them; Glass drift and Neon pluck had their levels touched up.
+- **Diesl Drums** (new instrument, replaces EZdrummer): one free real kit, **DRSKit** from DrumGizmo (Paiste
+  cymbals, CC BY 4.0). **Download** on the page fetches it into the library (`Music/AmpStack/Drums`, 2.6 GB; a broken
+  download goes on where it stopped) and loads it. Plays the **General MIDI drum map**, so Reaper MIDI items and GM
+  grooves play without remapping; velocity picks among the recorded hits with round robin, the closed hat and the pedal
+  choke the open one. A pad per piece (level, pan, tune, decay, on/off; click to play), Overheads and Room knobs, and
+  the kit bus: EQ, Drum Bus and Reverb. Presets Natural, Dry and tight, Punk rock, Punk room, Indie, Indie dry, Ballad
+  and Ballad brushes feel, all at the same loudness.
 - **Diesl Synth: 33 new presets**, simple and ready to use in a song: 11 **Ambient** (Warm pad, Dark drone, Shimmer
   swell, Breathing choir, Slow strings, Sine bells, Frozen air, Organ haze, Soft echo pluck, Sub drone, Evolving
   glass), 11 **Synthwave** (Outrun bass, Night drive lead, Juno pad, Brass stab, Neon pluck, Retro sub bass, Hero

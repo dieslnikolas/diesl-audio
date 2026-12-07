@@ -2,7 +2,7 @@
 # Build the plugins in Release, run the tests and install them for the current user:
 #   VST3 -> ~/.vst3; AmpStack, VoxStack and BassStack also as standalone apps -> ~/.local/bin (the Diesl plugins are VST3 only)
 # Plugins: AmpStack, VoxStack, BassStack and the shared modules as plugins of their own (Diesl Gate, Comp, EQ, Limiter, Doubler,
-# Delay, Reverb, Pitch, De-esser, Tune, Vocoder, Saturation, Tuner, Key), and the Diesl Synth instrument.
+# Delay, Reverb, Pitch, De-esser, Tune, Vocoder, Saturation, Tuner, Key), and the Diesl Synth and Diesl Drums instruments.
 # Re-running replaces the previous build. Reaper picks new plugins up on its next start
 # (or Options > Preferences > Plug-ins > VST > Re-scan).
 #
@@ -52,6 +52,7 @@ plugins=(
     "DieslSpace|Diesl Space|plugins/modules/DieslSpace_artefacts/Release|"
     "DieslDrumBus|Diesl Drum Bus|plugins/modules/DieslDrumBus_artefacts/Release|"
     "DieslSynth|Diesl Synth|plugins/modules/DieslSynth_artefacts/Release|"
+    "DieslDrums|Diesl Drums|plugins/modules/DieslDrums_artefacts/Release|"
 )
 
 # Keep only the plugins named on the command line.

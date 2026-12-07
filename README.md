@@ -162,6 +162,20 @@ Leads, Plucks & arps, Bass, Textures & FX.
 ![Diesl Synth](docs/screenshots/Diesl-Synth.png)
 
 ![Diesl Synth preset menu](docs/screenshots/Diesl-Synth-Menu.png)
+**Diesl Drums** plays one real acoustic kit, instead of EZdrummer: **DRSKit 2.1** from DrumGizmo (a handmade DRS
+kit with Paiste cymbals, 13 mics; CC BY 4.0, see Licensing). The kit is not in the repo: **Download** on the page
+fetches the 2.6 GB zip from drumgizmo.org into the library (`Music/AmpStack/Drums`, a broken download goes on where
+it stopped), unpacks the pieces the plugin plays (about 1.8 GB) and loads them (about 270 MB in memory, shared by
+every Diesl Drums in the host). MIDI in on the **General MIDI drum map**, so Reaper MIDI items and GM grooves (also
+EZdrummer's, exported as GM) play without remapping: kick 35/36, snare 38/40, side stick 37, hi-hat 42/44/46 (and
+EZdrummer's 22/26), toms 50/48 (rack), 47/45 and 43/41 (floor toms), crash 49/55 and 57/52, ride 51/59, bell 53.
+Velocity picks among the recorded hits (up to 20 per piece) with round robin, the closed hat and the pedal choke the
+open one. One page: a pad per piece (level, pan, tune, decay, on/off; a click plays it, higher is harder), the
+overhead and room mics as two knobs, Master, then the kit bus from the shared modules: EQ, Drum Bus (whose smash is
+the Comp's FET) and Reverb. Presets Natural, Dry and tight, Punk rock, Punk room, Indie, Indie dry, Ballad, Ballad
+brushes feel, levelled to the same loudness. Stereo out.
+
+![Diesl Drums](docs/screenshots/Diesl-Drums.png)
 
 The **De-esser** is a new module (and the Diesl De-esser plugin): split-band, it turns only the hiss above Frequency
 down while an S is over the threshold, by at most Range; Listen plays what it takes away.
@@ -267,3 +281,7 @@ A local macOS universal build: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=
 Not decided yet. JUCE 8 is available under AGPLv3 (or a commercial licence), so a public release of these
 plugins would be AGPLv3. Neural Amp Modeler core is MIT. Signalsmith Stretch and Linear (MIT) are used only by the
 pitch A/B render tool in the tests, not by the plugins.
+
+Diesl Drums' kit, DRSKit 2.1 by the DrumGizmo team (drumgizmo.org), is under Creative Commons Attribution 4.0: free
+to use, also in commercial music, and to pass on, as long as it is credited ("Drums: DRSKit by DrumGizmo") wherever
+other credits are listed. The plugin downloads it from drumgizmo.org; it is not shipped in this repository.

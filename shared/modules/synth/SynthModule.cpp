@@ -169,36 +169,10 @@ juce::String SynthModule::getHelp (const juce::String& id) const
 
 juce::StringArray SynthModule::getPresetParameterIds() const
 {
-    // Every parameter but the synth's own on/off: the effects' switches are part of a sound. Read from a layout
-    // built once into a throwaway processor (a layout cannot be listed on its own).
-    struct Collector : juce::AudioProcessor
-    {
-        const juce::String getName() const override { return {}; }
-        void prepareToPlay (double, int) override {}
-        void releaseResources() override {}
-        void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
-        double getTailLengthSeconds() const override { return 0; }
-        bool acceptsMidi() const override { return false; }
-        bool producesMidi() const override { return false; }
-        juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-        bool hasEditor() const override { return false; }
-        int getNumPrograms() override { return 1; }
-        int getCurrentProgram() override { return 0; }
-        void setCurrentProgram (int) override {}
-        const juce::String getProgramName (int) override { return {}; }
-        void changeProgramName (int, const juce::String&) override {}
-        void getStateInformation (juce::MemoryBlock&) override {}
-        void setStateInformation (const void*, int) override {}
-    };
+    // Every parameter but the synth's own on/off: the effects' switches are part of a sound.
     static const juce::StringArray all = [this] {
-        Collector processor;
-        juce::AudioProcessorValueTreeState::ParameterLayout layout;
-        addParameters (layout);
-        juce::AudioProcessorValueTreeState state (processor, nullptr, "Ids", std::move (layout));
-        juce::StringArray names;
-        for (auto* p : processor.getParameters())
-            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p); ranged != nullptr && ranged->paramID != ids::on)
-                names.add (ranged->paramID);
+        auto names = parameterIdsOf (*this);
+        names.removeString (ids::on);
         return names;
     }();
     return all;
