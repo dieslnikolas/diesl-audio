@@ -2,6 +2,8 @@
 
 ## 2026-12-02
 
+- **Diesl Space**: the sidechain hints (the plot's "No source on the sidechain" and the Amount help) name the
+  Reaper action **Side > Make room (Diesl Space)** that sets up the 3/4 send, the way the Vocoder names its own.
 - **Diesl Synth: 33 new presets**, simple and ready to use in a song: 11 **Ambient** (Warm pad, Dark drone, Shimmer
   swell, Breathing choir, Slow strings, Sine bells, Frozen air, Organ haze, Soft echo pluck, Sub drone, Evolving
   glass), 11 **Synthwave** (Outrun bass, Night drive lead, Juno pad, Brass stab, Neon pluck, Retro sub bass, Hero
