@@ -2,6 +2,7 @@
 
 #include "SpaceDsp.h"
 #include "shared/core/EffectModule.h"
+#include "shared/core/InstanceRegistry.h"
 
 namespace diesl
 {
@@ -10,9 +11,16 @@ namespace diesl
 // the sidechain input; wherever it is loud right now, this track (the guitars, the bass) dips at those frequencies,
 // only as much as needed. One Amount knob; Range, Speed and the band limits for fine tuning. A plugin of its own,
 // not a block of the stacks.
-class SpaceModule : public EffectModule
+//
+// Source: the sidechain (3/4), or another Diesl plugin picked by its name in the InstanceRegistry. That one sends no
+// audio, only its band levels, and Space ducks against them as against the sidechain's; while it is silent or gone,
+// nothing dips.
+class SpaceModule : public EffectModule, private juce::Timer
 {
 public:
+    SpaceModule() { startTimer (500); }
+    ~SpaceModule() override { stopTimer(); }
+
     struct ids
     {
         static constexpr auto on = "spc_on";
@@ -40,6 +48,17 @@ public:
 
     bool wantsSidechain() const override { return true; }
     void setSidechain (const float* const* channels, int count) override { key = channels; keyChannels = count; }
+    void setInstanceRegistry (InstanceRegistry& r, int ownSlot) override;
+    void saveExtraState (juce::XmlElement&) const override;
+    void loadExtraState (const juce::XmlElement&) override;
+
+    // Message thread. The source: an instance's name, or empty for the sidechain (the default).
+    void setSource (const juce::String& instanceName);
+    const juce::String& getSource() const { return sourceName; }
+    // The other Diesl instances playing now (not this one), for the picker.
+    std::vector<InstanceRegistry::Info> listSources() const;
+    // Finds the picked instance's slot again (it runs on a timer; a test calls it directly).
+    void refreshSource();
 
     const SpaceDsp& getDsp() const { return dsp; }
     double getSampleRate() const { return rate; }
@@ -47,6 +66,15 @@ public:
     std::atomic<bool> sourceHeard { false };
 
 private:
+    void timerCallback() override { refreshSource(); }
+
+    InstanceRegistry* registry = nullptr;
+    int ownSlot = -1;
+    juce::String sourceName;
+    std::atomic<bool> fromInstance { false };
+    std::atomic<int> sourceSlot { -1 }; // the picked instance's slot, -1 while it is not found
+    float sourceBands[InstanceRegistry::bands] {};
+
     SpaceDsp dsp;
     double rate = 48000.0;
     const float* const* key = nullptr;

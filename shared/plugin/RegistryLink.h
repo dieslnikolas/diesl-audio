@@ -1,19 +1,18 @@
 #pragma once
 
+#include "shared/core/BandMeter.h"
 #include "shared/core/DspMath.h"
 #include "shared/core/InstanceRegistry.h"
-#include "shared/core/SignalTap.h"
-#include "shared/core/Spectrum.h"
 
 #include <juce_events/juce_events.h>
 
 namespace diesl
 {
 
-// A plugin's row in the InstanceRegistry: claims a slot, shows the track name and the group the user picked, and
-// from a message-thread timer publishes the output's level and compact spectrum and takes the commands other
-// instances post (Diesl Mix: a gain, a bypass). The audio thread only hands its output to process(), which applies
-// the posted gain and keeps the signal for the timer; no locks, no allocation.
+// A plugin's row in the InstanceRegistry: claims a slot, shows the track name and the group the user picked, the
+// output's level and compact spectrum. The audio thread hands its output to process(), which applies the posted gain
+// and publishes the level and band levels; no locks, no allocation. A message-thread timer takes the commands other
+// instances post (Diesl Mix: a gain, a bypass).
 //
 // The posted gain and bypass are not saved with the project: whoever posts them (Diesl Mix) posts them again.
 class RegistryLink : private juce::Timer
@@ -39,6 +38,8 @@ public:
     void prepare (double sampleRate)
     {
         rate.store (sampleRate);
+        bandMeter.prepare (sampleRate);
+        meanSquare = 0.0;
         gain.reset (sampleRate, 0.05);
         gain.setCurrentAndTargetValue (dbToGain (gainDb.load()));
     }
@@ -59,13 +60,27 @@ public:
             for (int c = 0; c < numChannels; ++c)
                 juce::FloatVectorOperations::multiply (channels[c], gain.getTargetValue(), n);
 
-        float mono[256];
-        for (int done = 0; done < n; done += (int) std::size (mono))
+        // Published from here, block by block: Diesl Space ducks against these band levels as they happen.
+        if (n <= 0 || numChannels <= 0)
+            return;
+        bandMeter.process (channels, numChannels, n);
+        double sum = 0.0;
+        for (int i = 0; i < n; ++i)
         {
-            const int m = std::min ((int) std::size (mono), n - done);
-            for (int i = 0; i < m; ++i)
-                mono[i] = numChannels > 1 ? 0.5f * (channels[0][done + i] + channels[1][done + i]) : channels[0][done + i];
-            tap.push (mono, m);
+            const double x = numChannels > 1 ? 0.5 * (channels[0][i] + channels[1][i]) : channels[0][i];
+            sum += x * x;
+        }
+        // The level: RMS over about the last 0.1 s.
+        if (const double sr = rate.load (std::memory_order_relaxed); sr > 0.0)
+        {
+            const double keep = std::exp (-(double) n / (0.05 * sr));
+            meanSquare = keep * meanSquare + (1.0 - keep) * (sum / n);
+        }
+        if (handle != nullptr)
+        {
+            float bands[BandMeter::bands];
+            bandMeter.read (bands);
+            handle->publish (juce::jmax (-100.0f, gainToDb ((float) std::sqrt (meanSquare))), bands);
         }
         fresh.store (true, std::memory_order_relaxed);
     }
@@ -90,7 +105,7 @@ public:
     int getSlot() const { return handle != nullptr ? handle->getSlot() : -1; }
 
     // What the timer does, public for the tests: beat (or claim a new slot after a takeover), show the group, take
-    // the posted command, publish the level and spectrum of what process() got since the last tick.
+    // the posted command, publish silence when process() got nothing since the last tick.
     void tick()
     {
         if (handle == nullptr)
@@ -110,20 +125,13 @@ public:
                 bypassed.store (command.value > 0.5f);
         }
 
-        float levelDb = -100.0f;
-        spectrum.fill (SpectrumAnalyser<InstanceRegistry::bands>::floorDb);
-        if (const double sr = rate.load(); fresh.exchange (false) && sr > 0.0)
+        // No audio since the last tick (the host stopped calling): show silence.
+        if (! fresh.exchange (false))
         {
-            tap.read (samples.data(), (int) samples.size());
-            // The level over the last ~0.1 s (one tick), the spectrum over the analyser's window.
-            const int recent = std::min ((int) samples.size(), (int) (sr / ticksPerSecond));
-            double sum = 0.0;
-            for (int i = (int) samples.size() - recent; i < (int) samples.size(); ++i)
-                sum += (double) samples[(size_t) i] * samples[(size_t) i];
-            levelDb = juce::jmax (-100.0f, gainToDb ((float) std::sqrt (sum / recent)));
-            analyser.analyse (samples.data(), sr, spectrum);
+            std::array<float, InstanceRegistry::bands> silent;
+            silent.fill (-110.0f);
+            handle->publish (-100.0f, silent.data());
         }
-        handle->publish (levelDb, spectrum.data());
     }
 
 private:
@@ -138,10 +146,8 @@ private:
     std::atomic<double> rate { 0.0 };
     std::atomic<bool> fresh { false };
     juce::SmoothedValue<float> gain { 1.0f };
-    SignalTap tap { 8192 };
-    SpectrumAnalyser<InstanceRegistry::bands> analyser;
-    std::array<float, SpectrumAnalyser<InstanceRegistry::bands>::size> samples {};
-    std::array<float, InstanceRegistry::bands> spectrum {};
+    BandMeter bandMeter;
+    double meanSquare = 0.0; // audio thread
 };
 
 } // namespace diesl

@@ -138,7 +138,9 @@ group bus's master send moved from 1/2 to its pair, or the group counts twice.
 **Diesl Space** (#24) makes room for another track, like Trackspacer: put it on the guitar bus, send the vocal to its
 sidechain (channels 3/4), and the guitars dip only at the frequencies the vocal uses right now, by as much as it asks
 for (24 bands, 40 Hz to 16 kHz). **Amount** is the one knob that matters; Range, Speed and Low / High tune it. Presets
-Guitars under vocal, Bass under kick (kick on 3/4, only the lows) and more.
+Guitars under vocal, Bass under kick (kick on 3/4, only the lows) and more. Instead of the sidechain, **Source** can
+pick another Diesl plugin by its track's name (any Diesl plugin on the vocal track, say): Space then ducks against the
+band levels it publishes, no send needed, and nothing dips while it is silent or gone.
 
 **Diesl Drum Bus** is the drum bus in one plugin, for any drums: a transient shaper (Attack and Sustain +/-, it
 follows the shape of a hit, not its level), Low (kick weight, less box, no rumble) and Sub, parallel Smash (the

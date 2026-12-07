@@ -1,6 +1,7 @@
 // Diesl Space (#24): the track dips where the sidechain source plays, and only there.
 #include "TestFramework.h"
 #include "shared/modules/space/SpaceModule.h"
+#include "shared/tests/AllocationCounter.h"
 #include "shared/tests/ModuleTestHelpers.h"
 
 using namespace diesl;
@@ -169,4 +170,115 @@ TEST ("space: the page shows the source and the dip")
         juce::FileOutputStream stream (file);
         juce::PNGImageFormat().writeImageToStream (image, stream);
     }
+}
+
+TEST ("space: ducks against another Diesl instance picked by name, and lets go when it is silent or gone")
+{
+    // One table for both instances, as two Diesl plugins in one host share it.
+    InstanceRegistry registry { juce::File() };
+    auto vocal = std::make_unique<ModuleProcessor> (std::make_unique<SpaceModule>(), registry);
+    juce::AudioProcessor::TrackProperties track;
+    track.name = "Lead vocal";
+    vocal->updateTrackProperties (track);
+    vocal->prepareToPlay (sr, block);
+
+    ModuleProcessor guitars (std::make_unique<SpaceModule>(), registry);
+    setParam (guitars.getState(), SpaceModule::ids::amount, 1.0f);
+    setParam (guitars.getState(), SpaceModule::ids::range, 9.0f);
+    withSidechain (guitars);
+    auto& space = dynamic_cast<SpaceModule&> (guitars.getModule());
+    std::vector<juce::String> names;
+    for (const auto& i : space.listSources())
+        names.push_back (i.name);
+    CHECK (names == std::vector<juce::String> { "Lead vocal" }); // not itself
+    space.setSource ("Lead vocal");
+
+    // The guitars play 100 Hz and 1 kHz; the vocal instance plays vocalHz (0 = silence, < 0 = the instance is gone).
+    // The sidechain carries a loud 1 kHz all the time, which the guitars must not listen to now.
+    auto run = [&] (double vocalHz, bool countAllocs = false) {
+        guitars.getModule().reset();
+        const int blocks = 60;
+        std::vector<float> out;
+        juce::AudioBuffer<float> g (4, block), v (2, block);
+        juce::MidiBuffer midi;
+        for (int k = 0; k < blocks; ++k)
+        {
+            for (int i = 0; i < block; ++i)
+            {
+                const double t = (k * block + i) / sr;
+                const float main = 0.05f * (float) (std::sin (2.0 * std::numbers::pi * 100.0 * t) + std::sin (2.0 * std::numbers::pi * 1000.0 * t));
+                const float side = 0.3f * (float) std::sin (2.0 * std::numbers::pi * 1000.0 * t);
+                const float voice = vocalHz > 0.0 ? 0.3f * (float) std::sin (2.0 * std::numbers::pi * vocalHz * t) : 0.0f;
+                g.setSample (0, i, main);
+                g.setSample (1, i, main);
+                g.setSample (2, i, side);
+                g.setSample (3, i, side);
+                v.setSample (0, i, voice);
+                v.setSample (1, i, voice);
+            }
+            if (vocal != nullptr)
+                vocal->processBlock (v, midi);
+            countAllocations = countAllocs;
+            guitars.processBlock (g, midi);
+            countAllocations = false;
+            out.insert (out.end(), g.getReadPointer (0), g.getReadPointer (0) + block);
+        }
+        const int from = (blocks - 20) * block;
+        const float ref = (float) (20.0 * std::log10 (0.05));
+        return std::pair { toneDb (out, 100.0, from) - ref, toneDb (out, 1000.0, from) - ref };
+    };
+
+    // The vocal sings 1 kHz: the guitars dip there, like with the sidechain, and keep their 100 Hz. Real-time safe.
+    allocations = 0;
+    const auto [low, mid] = run (1000.0, true);
+    INFO ("vocal at 1 kHz: 100 Hz " << low << " dB, 1 kHz " << mid << " dB");
+    CHECK_LT (mid, -5.0f);
+    CHECK_GT (mid, -12.0f);
+    CHECK_GT (low, -0.5f);
+    CHECK (allocations.load() == 0);
+    CHECK (space.sourceHeard.load());
+
+    // The page with the picker set to the vocal, while it sings.
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> editor (guitars.createEditor());
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        CHECK (image.isValid());
+        if (const auto shotDir = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_SCREENSHOT", {}); shotDir.isNotEmpty())
+        {
+            const auto file = juce::File (shotDir).getChildFile ("Diesl-Space-source.png");
+            file.deleteFile();
+            juce::FileOutputStream stream (file);
+            juce::PNGImageFormat().writeImageToStream (image, stream);
+        }
+    }
+
+    // Silent vocal: once the last dip has let go (Speed), nothing dips (and the loud sidechain is ignored).
+    run (0.0);
+    const auto [low0, mid0] = run (0.0);
+    INFO ("vocal silent: 100 Hz " << low0 << " dB, 1 kHz " << mid0 << " dB");
+    CHECK_NEAR (low0, 0.0f, 0.1f);
+    CHECK_NEAR (mid0, 0.0f, 0.1f);
+
+    // The vocal sings, then its plugin is removed: the dip lets go at once, before the picker looks again.
+    run (1000.0);
+    vocal.reset();
+    const auto [lowGone, midGone] = run (-1.0);
+    INFO ("vocal gone: 100 Hz " << lowGone << " dB, 1 kHz " << midGone << " dB");
+    CHECK_NEAR (lowGone, 0.0f, 0.1f);
+    CHECK_NEAR (midGone, 0.0f, 0.1f);
+    space.refreshSource();
+    CHECK (space.listSources().empty());
+
+    // The pick is saved with the plugin; back on the sidechain it works as before.
+    juce::MemoryBlock saved;
+    guitars.getStateInformation (saved);
+    space.setSource ({});
+    guitars.setStateInformation (saved.getData(), (int) saved.getSize());
+    CHECK (space.getSource() == "Lead vocal");
+    space.setSource ({});
+    const auto [lowSide, midSide] = run (-1.0);
+    INFO ("sidechain again: 100 Hz " << lowSide << " dB, 1 kHz " << midSide << " dB");
+    CHECK_LT (midSide, -6.0f);
+    CHECK_GT (lowSide, -0.5f);
 }

@@ -46,12 +46,32 @@ juce::AudioProcessor::BusesProperties ModuleProcessor::busesFor (const EffectMod
     return buses;
 }
 
-ModuleProcessor::ModuleProcessor (std::unique_ptr<EffectModule> m)
+ModuleProcessor::ModuleProcessor (std::unique_ptr<EffectModule> m, InstanceRegistry& r)
     : juce::AudioProcessor (busesFor (*m)),
       module (std::move (m)),
-      state (*this, nullptr, stateType (*module), layoutFor (*module))
+      state (*this, nullptr, stateType (*module), layoutFor (*module)),
+      table (r),
+      registry (module->getInfo().pluginName, InstanceRegistry::none, r)
 {
     module->attach (state);
+    publishedSlot = registry.getSlot();
+    module->setInstanceRegistry (table, publishedSlot);
+    startTimer (1000);
+}
+
+ModuleProcessor::~ModuleProcessor()
+{
+    stopTimer();
+}
+
+void ModuleProcessor::timerCallback()
+{
+    // A slot lost to another instance (after a long stall) is claimed again by the link; the module must know.
+    if (registry.getSlot() != publishedSlot)
+    {
+        publishedSlot = registry.getSlot();
+        module->setInstanceRegistry (table, publishedSlot);
+    }
 }
 
 BlockPresets& ModuleProcessor::hostPresets()

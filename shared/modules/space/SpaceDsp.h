@@ -35,6 +35,15 @@ public:
         float lowHz = 40.0f, highHz = 16000.0f; // only bands inside dip
     };
 
+    // Instead of a key signal: band levels another instance publishes (dBFS, `count` bands log-spaced from firstHz
+    // to lastHz, centre to centre). Each of Space's bands reads the level at its frequency between them.
+    struct ExternalBands
+    {
+        const float* db = nullptr;
+        int count = 0;
+        float firstHz = 20.0f, lastHz = 20000.0f;
+    };
+
     static float bandHz (int band)
     {
         return lowestHz * std::pow (highestHz / lowestHz, (float) band / (float) (numBands - 1));
@@ -85,9 +94,13 @@ public:
         countdown = 0;
     }
 
-    // Processes the main channels in place; key may be null (no source: every cut lets go).
-    void process (float* const* channels, int numChannels, int n, const float* const* key, int keyChannels, const Settings& s)
+    // Processes the main channels in place; key may be null (no source: every cut lets go). With ext the key is not
+    // read: the band levels follow ext's levels instead.
+    void process (float* const* channels, int numChannels, int n, const float* const* key, int keyChannels, const Settings& s,
+                  const ExternalBands* ext = nullptr)
     {
+        if (ext != nullptr && (ext->db == nullptr || ext->count < 2))
+            ext = nullptr;
         numChannels = std::min (numChannels, 2);
         const float attack = timeCoeff (std::max (2.0f, s.speedMs / 20.0f), rate), release = timeCoeff (s.speedMs, rate);
         const float maxCut = s.amount * s.rangeDb;
@@ -99,18 +112,35 @@ public:
                 countdown = updateEvery;
             }
             const int len = std::min (countdown, n - start);
-            // The key's band levels (peak followers).
-            for (int i = start; i < start + len; ++i)
+            // The source's band levels from another instance, followed with the same attack and release.
+            if (ext != nullptr)
             {
-                float x = 0.0f;
-                for (int c = 0; c < keyChannels; ++c)
-                    x += key[c][i];
-                if (keyChannels > 1)
-                    x /= (float) keyChannels;
+                const float spanOct = std::log2 (ext->lastHz / ext->firstHz);
                 for (int b = 0; b < numBands; ++b)
                 {
-                    const float level = std::abs (keyFilter[b].processSample (x));
-                    env[b] = level + (level > env[b] ? attack : release) * (env[b] - level);
+                    const float pos = std::clamp (std::log2 (bandHz (b) / ext->firstHz) / spanOct * (float) (ext->count - 1), 0.0f,
+                                                  (float) (ext->count - 1));
+                    const int i0 = std::min ((int) pos, ext->count - 2);
+                    const float frac = pos - (float) i0;
+                    const float level = dbToGain (ext->db[i0] + frac * (ext->db[i0 + 1] - ext->db[i0]));
+                    env[b] = level + std::pow (level > env[b] ? attack : release, (float) len) * (env[b] - level);
+                }
+            }
+            // Or the key's band levels (peak followers).
+            else
+            {
+                for (int i = start; i < start + len; ++i)
+                {
+                    float x = 0.0f;
+                    for (int c = 0; c < keyChannels; ++c)
+                        x += key[c][i];
+                    if (keyChannels > 1)
+                        x /= (float) keyChannels;
+                    for (int b = 0; b < numBands; ++b)
+                    {
+                        const float level = std::abs (keyFilter[b].processSample (x));
+                        env[b] = level + (level > env[b] ? attack : release) * (env[b] - level);
+                    }
                 }
             }
             // The main signal through the active bells only.
