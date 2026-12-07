@@ -210,10 +210,10 @@ TEST ("tone3000: the Sound kit's Download opens the window on its tone, the file
     const int toneId = t3k::toneIdFromUrl (item.url);
     CHECK (toneId == 1071);
     CHECK (juce::String (item.folder) == "Amps/Marshall JCM800 2203");
-    // The rows sit in a scroll area, so the buttons are found anywhere below the panel.
+    // The rows' buttons sit in the scrolled list inside the panel.
     int row = 0;
-    std::function<void (juce::Component&)> press = [&] (juce::Component& parent) {
-        for (auto* child : parent.getChildren())
+    std::function<void (juce::Component&)> press = [&] (juce::Component& c) {
+        for (auto* child : c.getChildren())
         {
             if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText() == "Download" && row++ == jcm800)
                 b->onClick();

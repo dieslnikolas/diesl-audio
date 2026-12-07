@@ -2,7 +2,7 @@
 
 The factory presets are built on free downloads from [TONE3000](https://www.tone3000.com): amp-head captures
 (gear type *amp*, no cabinet inside), one drive pedal and cabinet IR packs, kept **separate** so the Cab block
-does the speaker (full rigs come later, #18). `plugins/ampstack/src/SoundKit.h` lists them, the Sound kit panel
+does the speaker. A few optional full rigs (amp, cab and mic in one capture, #34) come on top, see "Full rigs" below. `plugins/ampstack/src/SoundKit.h` lists them, the Sound kit panel
 links each download page, and `scripts/make-genre-presets.py` points the presets at files inside them by a
 keyword from the file name.
 
@@ -44,9 +44,27 @@ redistribution clause of the terms still applies to them is not settled; they ar
 These come from the earlier listening rounds. The new amps have not been played through them yet: a listening
 pass after the download may move a preset to another file in the same pack (see "Next" below).
 
+## Full rigs (#34)
+
+Picked on 2026-12-02 by downloads and favourites, gear type *amp + cab* (`gear_type` amp_cab in the files), licence
+T3K. The owner chose to let the numbers decide and listen later. All three are optional rows; each has one
+ready-to-play preset with the Cab off (the capture holds its own cabinet and mic), levelled to -18 dB like the others.
+
+| Row | Pick | dl / fav | Why | Preset |
+|---|---|---|---|---|
+| Clean | [Fender Super Reverb 1965 - Edge of Breakup - A2](https://www.tone3000.com/tones/fender-super-reverb-1965-edge-of-breakup-a2-88775) (amalgamaudio) | 242,773 / 3,446 | The most downloaded tone of any kind on the site. 4x10 CTS, R121 + R160 + U87 blended. One capture at the edge of breakup: 4 dB less into it plays clean and it breaks up when dug in | Blues - Full Rig Super Reverb |
+| Crunch / punk | [Marshall Jcm800 + V30 1960](https://www.tone3000.com/tones/marshall-jcm800-v30-1960-87735) (flaviospanker) | 199,630 / 1,900 | The most downloaded Marshall full rig, ahead of the JMP-100 2203 / JCM800 Drive (71,736 / 956) and the Bluesbreaker crunch (59,961 / 1,715). Captured at gain 2: 6 dB more into it is the punk crunch | Pop Punk - Full Rig JCM800 |
+| High gain | [Full Rig Peavey 5150 + Mesa 4x12](https://www.tone3000.com/tones/full-rig-peavey-5150-mesa-4x12-32868) (jpisoutoftune) | 134,793 / 2,916 | The most downloaded tone that calls itself a full rig, ahead of the 90s Dual Rectifier Red Modern (91,795 / 2,016). Five captures: no boost, Maxon OD808 or MXR Wylde in front, SM57 or SM58 on a Mesa OS 4x12 V30. The preset uses the OD808 + SM57 one | Metal - Full Rig 5150 |
+
+Close calls for a later listening round: [Two-Rock SSS - Ultimate Clean](https://www.tone3000.com/tones/two-rock-sss-ultimate-clean-104093)
+(58,805 / 972, a real clean where the Super Reverb is edge of breakup),
+[Mesa 90s Dual Rectifier RI - Red Modern](https://www.tone3000.com/tones/mesa-90s-dual-rectifier-ri-red-modern-full-rig-87866)
+(91,795 / 2,016) and [1964 VOX AC30 Top Boost - Edge of Breakup - A2](https://www.tone3000.com/tones/1964-vox-ac30-top-boost-super-twin-edge-of-breakup-a2-82521)
+(100,067 / 2,492). All three picks are NAM A2 files (`SlimmableContainer`), which the bundled NAM core plays.
+
 ## Candidates that did not make it (yet)
 
-Each would be one more row; the kit panel holds about 16 rows, and these overlap the picks above.
+Each would be one more row (the kit panel scrolls now), and these overlap the picks above.
 
 - **Fender:** [Fender Twin Pack](https://www.tone3000.com/tones/fender-twin-pack-246) (37,781 / 993, only two
   bright files), [Fender Bassman 50 (0.5.2)](https://www.tone3000.com/tones/fender-bassman-50-0-5-2-1882)

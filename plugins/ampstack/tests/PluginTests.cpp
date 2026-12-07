@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "shared/plugin/ModuleProcessor.h"
 #include "SoundKit.h"
+#include "Tone3000.h"
 #include "ui/KitPanel.h"
 #include "shared/ui/UnsavedPanel.h"
 #include "shared/core/Spectrum.h"
@@ -1015,6 +1016,14 @@ TEST ("sound kit: dropped downloads land in the right folder")
     CHECK (byName ("APP-6505Plus-Scooped-Gain-05.nam") == "6505");
     CHECK (byName ("Orange Rockerverb MK3 - Clean.wav") == "none");    // an IR is never an amp
     CHECK (byName ("Acoustic.nam") == "ac3");                          // the acoustic simulator capture
+    // Full rigs (#34): their tone's own phrases win over the head and cab rows the same name hits.
+    CHECK (byName ("FNDR BFSR VB Edge WRM2 CAB FREE.nam") == "superreverb");
+    CHECK (byName ("Fender Super Reverb 1965 - Edge of Breakup - A2.zip") == "superreverb");
+    CHECK (byName ("Marshall Jcm800 + V30 1960.zip") == "jcm800rig");
+    CHECK (byName ("Full Rig Peavey 5150 Maxon Mesa OS SM57 - jp_is_out_of_tune.nam") == "5150rig");
+    CHECK (byName ("Full Rig Peavey 5150 + Mesa 4x12.zip") == "5150rig");
+    CHECK (byName ("Peavey 5150 Mesa OS SM57.wav") == "none");         // an IR naming both is still ambiguous
+    CHECK (byName ("AC30 CH Hyper Accuracy - Vox.nam") == "ac30");     // an AC30 capture still goes to the amp
 
     AmpStackProcessor p;
     KitPanel panel (p);
@@ -1967,6 +1976,14 @@ TEST ("editor: opens, renders, survives switching every module")
             juce::FileOutputStream ks (kitShot);
             juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), ks);
         }
+        {
+            // Scrolled to the end: the last rows sit above the Done bar.
+            e->getKit().showRow ((int) soundKit().size() - 1);
+            const auto kitShot = juce::File (shotDir).getChildFile ("ampstack-SOUNDKIT-END.png");
+            kitShot.deleteFile();
+            juce::FileOutputStream ks (kitShot);
+            juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), ks);
+        }
         e->setKitOpen (false);
         {
             UnsavedPanel question;
@@ -2395,6 +2412,70 @@ TEST ("reverb: a missing space is reported and its reference survives saving")
     set (p, ids::revMode, 1.0f);
     auto out = run (p, 256, 4800);
     CHECK (finite (out.getReadPointer (0), 4800));
+}
+
+TEST ("sound kit: the list scrolls, every row can be reached and none hides under the Done bar")
+{
+    AmpStackProcessor p;
+    KitPanel panel (p);
+    panel.setBounds (0, 0, 1248, 640); // about the editor's kit area
+    juce::Viewport* viewport = nullptr;
+    juce::TextButton* done = nullptr;
+    for (auto* child : panel.getChildren())
+    {
+        if (auto* v = dynamic_cast<juce::Viewport*> (child))
+            viewport = v;
+        if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText() == "Done")
+            done = b;
+    }
+    CHECK (viewport != nullptr && done != nullptr);
+    if (viewport == nullptr || done == nullptr)
+        return;
+    CHECK_LT (viewport->getBottom(), done->getY());
+    CHECK_GT (viewport->getViewedComponent()->getHeight(), viewport->getHeight()); // more rows than fit: it scrolls
+
+    // The last row comes into view and its buttons stay inside the shown part of the list.
+    panel.showRow ((int) soundKit().size() - 1);
+    const auto* list = viewport->getViewedComponent();
+    CHECK (list->getChildren().size() == (int) soundKit().size() * 3);
+    const auto last = list->getChildren().getLast()->getBounds();
+    const int shownTop = viewport->getViewPositionY(), shownBottom = shownTop + viewport->getMaximumVisibleHeight();
+    CHECK (last.getY() >= shownTop);
+    CHECK (last.getBottom() <= shownBottom);
+    panel.showRow (0);
+    CHECK (viewport->getViewPositionY() == 0);
+}
+
+TEST ("sound kit: the full-rig rows are optional, each with a ready-to-play preset and the Cab off (#34)")
+{
+    for (const auto* id : { "superreverb", "jcm800rig", "5150rig" })
+    {
+        const KitItem* item = nullptr;
+        for (const auto& k : soundKit())
+            if (juce::String (k.id) == id)
+                item = &k;
+        CHECK (item != nullptr);
+        if (item == nullptr)
+            continue;
+        CHECK (item->optional);
+        CHECK (item->kind == Library::Kind::amp);
+        CHECK (t3k::toneIdFromUrl (item->url) > 0);
+        CHECK (Library::nameSaysFullRig (item->folder)); // the presets know it is a full rig before the download
+        int presets = 0;
+        const auto dir = juce::File (AMPSTACK_SOURCE_DIR).getChildFile ("presets");
+        for (const auto& f : dir.findChildFiles (juce::File::findFiles, true, "*.ampstack"))
+            if (auto xml = juce::XmlDocument::parse (f))
+                if (xml->getStringAttribute ("model").startsWith (juce::String ("@") + item->folder + "|"))
+                {
+                    ++presets;
+                    CHECK (f.getFileName().contains ("Full Rig"));
+                    CHECK (xml->getStringAttribute ("impulse").isEmpty());
+                    auto* cab = xml->getChildByAttribute ("id", ids::cabOn);
+                    CHECK (cab != nullptr && cab->getDoubleAttribute ("value") < 0.5);
+                }
+        INFO (id << ": " << presets << " presets");
+        CHECK (presets == 1);
+    }
 }
 
 TEST ("sound kit: the OpenAIR spaces are optional rows with credits")

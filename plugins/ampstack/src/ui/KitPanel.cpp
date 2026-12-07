@@ -11,15 +11,15 @@ namespace ampstack
 namespace
 {
     constexpr int top = 128;
-    constexpr int scrollBar = 8;
+    constexpr int belowList = 100; // the drop message and the Done bar
 }
 
 // Rows shrink when the window holds more of them (the OpenAIR spaces came after the amps and cabs, the pedal
-// and more amps after that); below 34 px a row puts its title and detail on one line. Below 30 px the list
-// scrolls instead.
+// and more amps after that); below 34 px a row puts its title and detail on one line. Below 26 px they stop
+// shrinking and the list scrolls instead.
 int KitPanel::rowHeight() const
 {
-    return juce::jlimit (30, 48, view.getHeight() / std::max (1, rows.size()));
+    return juce::jlimit (26, 48, (getHeight() - top - belowList) / std::max (1, rows.size()));
 }
 
 KitPanel::KitPanel (AmpStackProcessor& p) : processor (p)
@@ -50,14 +50,14 @@ KitPanel::KitPanel (AmpStackProcessor& p) : processor (p)
         };
         row->check.setTooltip ("Tries every file: captures must load, IRs must read, and each preset using this folder must find its file.");
         row->check.onClick = [this, row] { check (*row); };
-        list.addAndMakeVisible (row->download);
-        list.addAndMakeVisible (row->folder);
-        list.addAndMakeVisible (row->check);
+        rowList.addAndMakeVisible (row->download);
+        rowList.addAndMakeVisible (row->folder);
+        rowList.addAndMakeVisible (row->check);
     }
-    view.setViewedComponent (&list, false);
-    view.setScrollBarsShown (true, false);
-    view.setScrollBarThickness (scrollBar);
-    addAndMakeVisible (view);
+    viewport.setViewedComponent (&rowList, false);
+    viewport.setScrollBarsShown (true, false);
+    viewport.setScrollBarThickness (10);
+    addAndMakeVisible (viewport);
 
     closeButton.onClick = [this] { if (onClose) onClose(); };
     addAndMakeVisible (closeButton);
@@ -96,6 +96,8 @@ void KitPanel::setOpen (bool open)
         wasComplete = isComplete();
         dropMessage.clear();
         refresh();
+        if (const int next = nextMissing(); next >= 0)
+            showRow (next);
         toFront (false);
         startTimer (1500);
     }
@@ -186,10 +188,19 @@ void KitPanel::check (Row& row)
 
 int KitPanel::rowAt (int y) const
 {
-    if (y < view.getY() || y >= view.getBottom())
+    if (y < viewport.getY() || y >= viewport.getBottom())
         return -1;
-    const int i = (y - view.getY() + view.getViewPositionY()) / rowHeight();
+    const int i = (y - viewport.getY() + viewport.getViewPositionY()) / rowHeight();
     return i < rows.size() ? i : -1;
+}
+
+void KitPanel::showRow (int row)
+{
+    const int h = rowHeight(), y = row * h, view = viewport.getViewPositionY(), visible = viewport.getMaximumVisibleHeight();
+    if (y < view)
+        viewport.setViewPosition (0, y);
+    else if (y + h > view + visible)
+        viewport.setViewPosition (0, y + h - visible);
 }
 
 int KitPanel::nextMissing() const
@@ -211,8 +222,7 @@ bool KitPanel::isInterestedInFileDrag (const juce::StringArray& files)
 void KitPanel::fileDragMove (const juce::StringArray&, int x, int y)
 {
     // Near the top or bottom edge of the list a drag scrolls it, so every row can take a drop.
-    if (view.autoScroll (x - view.getX(), y - view.getY(), 24, 12))
-        list.repaint();
+    viewport.autoScroll (x - viewport.getX(), y - viewport.getY(), 24, 12);
     if (const int row = rowAt (y); row != dragRow)
     {
         dragRow = row;
@@ -333,7 +343,7 @@ void KitPanel::paint (juce::Graphics& g)
     {
         g.setFont (DieslLookAndFeel::font (13.0f));
         g.setColour (dropProblem ? palette::off : palette::on);
-        g.drawFittedText (dropMessage, juce::Rectangle<int> (40, view.getBottom() + 4, getWidth() - 80, 36),
+        g.drawFittedText (dropMessage, juce::Rectangle<int> (40, viewport.getBottom() + 4, getWidth() - 80, 36),
                           juce::Justification::topLeft, 2);
     }
 }
@@ -343,7 +353,7 @@ void KitPanel::paintRows (juce::Graphics& g)
     for (int i = 0; i < rows.size(); ++i)
     {
         const auto* row = rows[i];
-        auto line = juce::Rectangle<int> (0, i * rowHeight(), list.getWidth(), rowHeight() - 6);
+        auto line = juce::Rectangle<int> (0, i * rowHeight(), rowList.getWidth(), rowHeight() - 6);
         g.setColour (palette::panel);
         g.fillRoundedRectangle (line.toFloat(), 8.0f);
         // The row a drag would drop into, or else the next item to get.
@@ -413,12 +423,13 @@ void KitPanel::paintRows (juce::Graphics& g)
 
 void KitPanel::resized()
 {
-    // The list ends above the drop message line and the bottom bar; its scroll bar sits in the right margin.
-    view.setBounds (40, top, getWidth() - 80 + scrollBar + 6, std::max (0, getHeight() - top - 96));
-    list.setSize (getWidth() - 80, rows.size() * rowHeight());
+    // The list fills what the header and the Done bar leave; its scroll bar sits in the right margin.
+    const int listHeight = std::max (0, getHeight() - top - belowList);
+    viewport.setBounds (40, top, getWidth() - 80 + 16, std::min (listHeight, rows.size() * rowHeight()));
+    rowList.setSize (getWidth() - 80, rows.size() * rowHeight());
     for (int i = 0; i < rows.size(); ++i)
     {
-        auto line = juce::Rectangle<int> (0, i * rowHeight(), list.getWidth(), rowHeight() - 6);
+        auto line = juce::Rectangle<int> (0, i * rowHeight(), rowList.getWidth(), rowHeight() - 6);
         auto buttons = line.removeFromRight (420).reduced (6, rowHeight() > 40 ? 8 : (rowHeight() > 30 ? 5 : 1));
         rows[i]->check.setBounds (buttons.removeFromRight (110));
         buttons.removeFromRight (8);
