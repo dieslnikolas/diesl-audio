@@ -2,7 +2,10 @@
 
 #include "../PluginProcessor.h"
 #include "../SoundKit.h"
+#include "../Tone3000.h"
 #include "shared/ui/Widgets.h"
+
+#include <atomic>
 
 namespace ampstack
 {
@@ -17,6 +20,7 @@ class KitPanel : public juce::Component, public juce::FileDragAndDropTarget, pri
 {
 public:
     explicit KitPanel (AmpStackProcessor& p);
+    ~KitPanel() override;
 
     void setOpen (bool open);
     bool isOpen() const { return isVisible(); }
@@ -24,6 +28,17 @@ public:
     std::function<void()> onClose;
     // Download on a TONE3000 row: the TONE3000 window on that tone, writing into the row's folder (unset: the browser).
     std::function<void (int toneId, const juce::File& folder)> onOpenTone;
+    // Download all without a TONE3000 sign-in: opens the TONE3000 window on its connect steps.
+    std::function<void()> onSignInNeeded;
+
+    // Download all: every TONE3000 item that is not complete yet, one after another on a background thread,
+    // skipping what is there, going on past a failure and naming the failures at the end. Pressed again it stops.
+    // The OpenAIR spaces are not on TONE3000 and stay with their own Download button.
+    void downloadAll();
+    // The items Download all would fetch now (TONE3000 ones that are missing or incomplete).
+    juce::Array<const KitItem*> itemsToDownload() const;
+    bool isDownloadingAll() const { return downloadingAll; }
+    const juce::String& getAllStatus() const { return allStatus; }
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -43,6 +58,7 @@ private:
         const KitItem* item;
         juce::TextButton download { "Download" }, folder { "Open folder" }, check { "Check" };
         int files = 0;
+        juce::int64 bytes = 0; // on disk
         enum class State { missing, unchecked, ok, problem } state = State::missing;
         juce::String result; // what the last check found
     };
@@ -62,11 +78,20 @@ private:
     // folder must find its file by keyword.
     void check (Row& row);
 
+    void startDownloadAll (juce::Array<const KitItem*> items);
+    void setAllStatus (const juce::String& text, bool problem);
+
     AmpStackProcessor& processor;
+    t3k::Client client;
+    juce::ThreadPool pool { 1 }; // after client: it stops (waiting for its job) before the client goes
+    std::atomic<bool> stopAll { false };
+    bool downloadingAll = false;
+    juce::String allStatus;
+    bool allProblem = false;
     juce::OwnedArray<Row> rows;
     RowList rowList { *this };
     juce::Viewport viewport;
-    juce::TextButton closeButton { "Done" }, recheckAll { "Recheck all" };
+    juce::TextButton closeButton { "Done" }, recheckAll { "Recheck all" }, downloadAllButton { "Download all" };
     OnOffButton showAtStart { "Show at start while something is missing" };
     bool wasComplete = false;
     int dragRow = -2;          // row under a file drag, -1 = elsewhere on the window, -2 = no drag

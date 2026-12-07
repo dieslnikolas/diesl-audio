@@ -1,5 +1,6 @@
 #include "KitPanel.h"
 
+#include "../Storage.h"
 #include "../Tone3000.h"
 #include "../dsp/NamAmp.h"
 
@@ -22,7 +23,7 @@ int KitPanel::rowHeight() const
     return juce::jlimit (26, 48, (getHeight() - top - belowList) / std::max (1, rows.size()));
 }
 
-KitPanel::KitPanel (AmpStackProcessor& p) : processor (p)
+KitPanel::KitPanel (AmpStackProcessor& p) : processor (p), client (p.getLibrary())
 {
     for (const auto& item : soundKit())
     {
@@ -68,6 +69,9 @@ KitPanel::KitPanel (AmpStackProcessor& p) : processor (p)
             check (*row);
     };
     addAndMakeVisible (recheckAll);
+    downloadAllButton.setTooltip ("Downloads every TONE3000 item that is missing or incomplete, one after another (sign in once, free)");
+    downloadAllButton.onClick = [this] { downloadAll(); };
+    addAndMakeVisible (downloadAllButton);
 
     showAtStart.setToggleState (processor.getLibrary().getSetting ("kit_at_start", true), juce::dontSendNotification);
     showAtStart.onClick = [this] { processor.getLibrary().setSetting ("kit_at_start", showAtStart.getToggleState()); };
@@ -76,6 +80,134 @@ KitPanel::KitPanel (AmpStackProcessor& p) : processor (p)
     setVisible (false);
     setOpaque (true);
     refresh();
+}
+
+KitPanel::~KitPanel()
+{
+    stopAll = true;
+    pool.removeAllJobs (true, 30000);
+}
+
+juce::Array<const KitItem*> KitPanel::itemsToDownload() const
+{
+    juce::Array<const KitItem*> out;
+    for (const auto& item : soundKit())
+    {
+        if (t3k::toneIdFromUrl (item.url) <= 0)
+            continue; // not on TONE3000 (the OpenAIR spaces)
+        const auto folder = Library::dataDirectory().getChildFile (item.folder);
+        // Files from the browser have no manifest: there, files at all count as done.
+        const bool hasManifest = folder.getChildFile (t3k::manifestName).existsAsFile();
+        if (kitFiles (item).isEmpty() || (hasManifest && ! t3k::readStored (folder).isComplete()))
+            out.add (&item);
+    }
+    return out;
+}
+
+void KitPanel::setAllStatus (const juce::String& text, bool problem)
+{
+    allStatus = text;
+    allProblem = problem;
+    repaint();
+}
+
+void KitPanel::downloadAll()
+{
+    if (downloadingAll)
+    {
+        stopAll = true;
+        setAllStatus ("Stopping after the file that is downloading now...", false);
+        return;
+    }
+    const auto items = itemsToDownload();
+    if (items.isEmpty())
+        return setAllStatus ("Every TONE3000 item is in place already.", false);
+    if (! client.isSignedIn())
+    {
+        setAllStatus ("Download all needs a TONE3000 sign-in (free): connect it in the window that opened, then press Download all again.", true);
+        if (onSignInNeeded)
+            onSignInNeeded();
+        return;
+    }
+    juce::StringArray names;
+    for (auto* item : items)
+        names.add (juce::String (item->title) + (item->optional ? " (optional)" : ""));
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                      .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                                      .withTitle ("Download all")
+                                      .withMessage ("This downloads " + juce::String (items.size()) + " items from TONE3000 into the Sound kit's folders:\n\n"
+                                                    + names.joinIntoString ("\n")
+                                                    + "\n\nTONE3000 does not say the sizes before a download; a capture is about 0.3 MB, "
+                                                      "an IR well under that. What is complete already is skipped.")
+                                      .withButton ("Download")
+                                      .withButton ("Cancel")
+                                      .withAssociatedComponent (this),
+                                  [safe = juce::Component::SafePointer<KitPanel> (this), items] (int result) {
+                                      if (result == 1 && safe != nullptr)
+                                          safe->startDownloadAll (items);
+                                  });
+}
+
+void KitPanel::startDownloadAll (juce::Array<const KitItem*> items)
+{
+    downloadingAll = true;
+    stopAll = false;
+    downloadAllButton.setButtonText ("Stop");
+    setAllStatus ("Starting...", false);
+    pool.addJob ([this, items, safe = juce::Component::SafePointer<KitPanel> (this)] {
+        auto post = [safe] (juce::String text, bool problem) {
+            juce::MessageManager::callAsync ([safe, text, problem] {
+                if (safe != nullptr)
+                    safe->setAllStatus (text, problem);
+            });
+        };
+        juce::StringArray failed;
+        int done = 0;
+        for (int i = 0; i < items.size() && ! stopAll; ++i)
+        {
+            const auto& item = *items[i];
+            const auto prefix = juce::String (i + 1) + " of " + juce::String (items.size()) + ": " + item.title;
+            post (prefix + "...", false);
+            t3k::Tone tone;
+            juce::Array<t3k::Model> models;
+            auto r = client.tone (t3k::toneIdFromUrl (item.url), tone);
+            if (r.wasOk())
+                r = client.models (tone.id, models);
+            if (r.wasOk())
+            {
+                juce::Array<juce::File> written;
+                r = client.download (tone, models, Library::dataDirectory().getChildFile (item.folder),
+                                     [&] (int n, int total) {
+                                         if (total > 1 && n < total)
+                                             post (prefix + ", file " + juce::String (n + 1) + " of " + juce::String (total), false);
+                                         return ! stopAll.load();
+                                     },
+                                     written);
+            }
+            if (r.wasOk())
+                ++done;
+            else if (r.getErrorMessage() != "stopped")
+                failed.add (juce::String (item.title) + " (" + r.getErrorMessage() + ")");
+        }
+        const bool stopped = stopAll.load();
+        juce::MessageManager::callAsync ([safe, failed, done, stopped, total = items.size()] {
+            if (safe == nullptr)
+                return;
+            safe->downloadingAll = false;
+            safe->downloadAllButton.setButtonText ("Download all");
+            for (auto kind : { Library::Kind::amp, Library::Kind::pedal, Library::Kind::cab })
+                safe->processor.getLibrary().rescan (kind);
+            safe->refresh();
+            if (! failed.isEmpty())
+                safe->setAllStatus (juce::String (done) + " of " + juce::String (total) + " downloaded. Failed: " + failed.joinIntoString ("; ")
+                                        + ". Press Download all again to retry them.",
+                                    true);
+            else
+                safe->setAllStatus (stopped ? "Stopped: " + juce::String (done) + " of " + juce::String (total) + " downloaded."
+                                            : "Done: " + juce::String (done) + (done == 1 ? " item" : " items") + " downloaded.",
+                                    false);
+        });
+    });
 }
 
 bool KitPanel::isComplete() const
@@ -127,6 +259,9 @@ void KitPanel::check (Row& row)
 {
     const auto files = kitFiles (*row.item);
     row.files = files.size();
+    row.bytes = 0;
+    for (const auto& f : files)
+        row.bytes += f.getSize();
     if (files.isEmpty())
     {
         row.state = Row::State::missing;
@@ -240,6 +375,8 @@ void KitPanel::filesDropped (const juce::StringArray& files, int, int y)
 {
     dragRow = -2;
     dropMessage = addFiles (files, rowAt (y));
+    if (! downloadingAll)
+        allStatus.clear();
     refresh();
 }
 
@@ -330,7 +467,7 @@ void KitPanel::paint (juce::Graphics& g)
           "Optional: the spaces at the bottom are real rooms for the Reverb's Real space mode (OpenAIR, CC BY 4.0)."
         : "The factory presets use these free amps and cabinets (" + juce::String (ready) + " of " + juce::String (required)
               + " in place)" + (next >= 0 ? ". Next: " + juce::String (rows[next]->item->title) : juce::String()) + ".\n"
-              "1. Download: sign in to TONE3000 once (free), the files land in the right folder.   "
+              "1. Download all (or Download on a row): sign in to TONE3000 once (free), the files land in the right folder.   "
               "2. Or get them in the browser and drag them onto the row.   3. The mark turns green by itself.";
     g.drawFittedText (steps, area.removeFromTop (64), juce::Justification::topLeft, 3);
 
@@ -339,7 +476,15 @@ void KitPanel::paint (juce::Graphics& g)
         g.setColour (palette::accent.withAlpha (0.8f));
         g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (3.0f), 12.0f, 2.0f);
     }
-    if (dropMessage.isNotEmpty())
+    // Download all's progress takes the drop message's place while it runs or has something to say.
+    if (allStatus.isNotEmpty() && (downloadingAll || dropMessage.isEmpty()))
+    {
+        g.setFont (DieslLookAndFeel::font (13.0f));
+        g.setColour (allProblem ? palette::off : palette::textDim);
+        g.drawFittedText (allStatus, juce::Rectangle<int> (40, viewport.getBottom() + 4, getWidth() - 80, 36),
+                          juce::Justification::topLeft, 2);
+    }
+    else if (dropMessage.isNotEmpty())
     {
         g.setFont (DieslLookAndFeel::font (13.0f));
         g.setColour (dropProblem ? palette::off : palette::on);
@@ -414,9 +559,11 @@ void KitPanel::paintRows (juce::Graphics& g)
                                 : row->result.isNotEmpty() ? row->result
                                                            : juce::String (row->files) + " files in " + row->item->folder;
         g.setColour (row->state == Row::State::problem ? palette::off : palette::textDim);
+        // What it takes on disk once it is there (TONE3000 does not say before).
+        const auto sized = row->state != Row::State::missing && row->bytes > 0 ? storage::sizeText (row->bytes) + "   |   " + detail : detail;
         // On one line the credit leads the detail, so a CC BY space still names its authors.
         const auto shown = oneLine && row->item->credit != nullptr && row->state == Row::State::missing
-                               ? juce::String (row->item->credit) + "   |   " + detail : detail;
+                               ? juce::String (row->item->credit) + "   |   " + detail : sized;
         g.drawFittedText (shown, textArea, oneLine ? juce::Justification::centredLeft : juce::Justification::topLeft, 1, 0.8f);
     }
 }
@@ -441,6 +588,8 @@ void KitPanel::resized()
     closeButton.setBounds (bottom.removeFromRight (120));
     bottom.removeFromRight (10);
     recheckAll.setBounds (bottom.removeFromRight (140));
+    bottom.removeFromRight (10);
+    downloadAllButton.setBounds (bottom.removeFromRight (140));
     showAtStart.setBounds (bottom.removeFromLeft (380));
 }
 

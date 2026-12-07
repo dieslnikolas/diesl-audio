@@ -21,7 +21,6 @@ Tone3000Panel::Tone3000Panel (AmpStackProcessor& p) : processor (p), client (p.g
     signOutButton.onClick = [this] {
         client.signOut();
         page = {};
-        inLibrary.clear();
         list.updateContent();
         setStatus ("Signed out.");
         updateControls();
@@ -29,14 +28,39 @@ Tone3000Panel::Tone3000Panel (AmpStackProcessor& p) : processor (p), client (p.g
     openSignInPage.onClick = [this] {
         juce::URL (code.verificationUriComplete.isNotEmpty() ? code.verificationUriComplete : code.verificationUri).launchInDefaultBrowser();
     };
-    keyEditor.setTextToShowWhenEmpty ("Publishable key of your TONE3000 API app (tone3000.com, Settings > API)", palette::textDim);
+    keyEditor.setTextToShowWhenEmpty ("Publishable key (client_id)", palette::textDim);
     keyEditor.setFont (DieslLookAndFeel::font (14.0f));
     keyEditor.setIndents (10, 8);
     keyEditor.onReturnKey = [this] { saveKey.triggerClick(); };
+    keyEditor.onTextChange = [this] { saveKey.setEnabled (keyEditor.getText().trim().isNotEmpty()); };
+    saveKey.setTooltip ("Saves the key and starts the sign-in, which also checks that TONE3000 accepts the key");
     saveKey.onClick = [this] {
-        client.setClientId (keyEditor.getText());
+        const auto key = keyEditor.getText().trim();
+        if (key.isEmpty())
+            return;
+        if (key.containsAnyOf (" \t\r\n"))
+        {
+            connectionProblem = "That does not look like a key (it has spaces in it). Copy only the Publishable key.";
+            setStatus (connectionProblem, true);
+            return;
+        }
+        client.setClientId (key);
+        connectionProblem.clear();
+        guideShown = false;
         updateControls();
+        startSignIn();
     };
+    openKeysPage.setTooltip ("Opens tone3000.com/settings in the browser, where your API keys are (sign in there with your free account)");
+    openKeysPage.onClick = [] { juce::URL (juce::String (t3k::site) + "/settings").launchInDefaultBrowser(); };
+    apiPage.setTooltip ("Opens tone3000.com/api: what the API is and its terms");
+    apiPage.onClick = [] { juce::URL (juce::String (t3k::site) + "/api").launchInDefaultBrowser(); };
+    pasteKey.setTooltip ("Pastes the key from the clipboard");
+    pasteKey.onClick = [this] {
+        keyEditor.setText (juce::SystemClipboard::getTextFromClipboard().trim(), true);
+        keyEditor.grabKeyboardFocus();
+    };
+    helpButton.setTooltip ("How to connect AmpStack to TONE3000, step by step");
+    helpButton.onClick = [this] { showGuide (! guideShown); };
 
     for (auto* tab : { &trendingTab, &searchTab, &favouritesTab, &downloadedTab, &storageTab })
     {
@@ -48,7 +72,9 @@ Tone3000Panel::Tone3000Panel (AmpStackProcessor& p) : processor (p), client (p.g
     auto setSource = [this] (t3k::Source s) {
         source = s;
         storageShown = false;
+        guideShown = false;
         page = {};
+        updateControls();
         fetchPage();
     };
     trendingTab.onClick = [setSource] { setSource (t3k::Source::trending); };
@@ -138,7 +164,8 @@ Tone3000Panel::Tone3000Panel (AmpStackProcessor& p) : processor (p), client (p.g
     for (auto* c : std::initializer_list<juce::Component*> { &closeButton, &signInButton, &signOutButton, &openSignInPage,
                                                               &saveKey, &keyEditor, &gearBox, &searchBox, &list, &prevPage,
                                                               &nextPage, &tryButton, &downloadButton, &favouriteButton, &webButton,
-                                                              &packList, &removeUnusedButton })
+                                                              &packList, &removeUnusedButton, &openKeysPage, &pasteKey,
+                                                              &helpButton, &apiPage })
         addAndMakeVisible (c);
 
     setVisible (false);
@@ -149,6 +176,8 @@ Tone3000Panel::Tone3000Panel (AmpStackProcessor& p) : processor (p), client (p.g
 Tone3000Panel::~Tone3000Panel()
 {
     stopRequested = true;
+    sizingFor = 0;
+    sizePool.removeAllJobs (true, 30000);
     pool.removeAllJobs (true, 30000);
 }
 
@@ -185,12 +214,69 @@ juce::File Tone3000Panel::targetFolder() const
 {
     if (selected.id != 0 && selected.id == kitToneId && kitFolder != juce::File())
         return kitFolder;
+    if (const auto it = stored.find (selected.id); selected.id != 0 && it != stored.end() && it->second.folder.isDirectory())
+        return it->second.folder;
     return t3k::folderFor (selected);
 }
 
-void Tone3000Panel::background (std::function<std::function<void()>()> job)
+bool Tone3000Panel::isInLibrary (int row) const
 {
-    pool.addJob ([safe = juce::Component::SafePointer<Tone3000Panel> (this), job] {
+    if (! juce::isPositiveAndBelow (row, page.tones.size()))
+        return false;
+    const auto it = stored.find (page.tones.getReference (row).id);
+    return it != stored.end() && it->second.isComplete() && it->second.files > 0;
+}
+
+void Tone3000Panel::refreshStored()
+{
+    stored = t3k::findStored (storageRoots);
+    list.repaint();
+}
+
+juce::String Tone3000Panel::signInProblem (const juce::String& error)
+{
+    const auto e = error.toLowerCase();
+    if (e.contains ("no tone3000 key"))
+        return "No key yet: follow the steps on the left to add one.";
+    if (e.contains ("invalid_client") || e.contains ("client") || e.contains ("unknown key"))
+        return "TONE3000 did not accept this key. Copy the Publishable key (client_id) from tone3000.com/settings, not the secret one.";
+    if (e.contains ("no connection"))
+        return "No connection to tone3000.com. Check the internet connection, then press Sign in again.";
+    if (e.contains ("expired"))
+        return "The sign-in code expired before it was confirmed. Press Sign in and confirm the code in the browser.";
+    if (e.contains ("declined") || e.contains ("denied"))
+        return "The sign-in was declined in the browser. Press Sign in to try again.";
+    if (e.contains ("not allowed") || e.contains ("sign in again"))
+        return "The sign-in is no longer valid. Press Sign in again.";
+    if (e.contains ("slow down"))
+        return error;
+    return "Sign-in: " + error;
+}
+
+juce::String Tone3000Panel::getConnectionText() const
+{
+    if (client.getClientId().isEmpty())
+        return "No key yet";
+    if (connectionProblem.isNotEmpty())
+        return "Problem";
+    if (signingIn)
+        return "Waiting for the browser";
+    if (client.isSignedIn())
+        return "Signed in as " + client.getUserName();
+    return "Not signed in";
+}
+
+void Tone3000Panel::showGuide (bool show)
+{
+    guideShown = show;
+    if (show && keyEditor.getText().isEmpty())
+        keyEditor.setText (client.getClientId(), false);
+    updateControls();
+}
+
+void Tone3000Panel::background (std::function<std::function<void()>()> job, juce::ThreadPool* on)
+{
+    (on != nullptr ? *on : pool).addJob ([safe = juce::Component::SafePointer<Tone3000Panel> (this), job] {
         auto done = job();
         juce::MessageManager::callAsync ([safe, done] {
             if (safe != nullptr)
@@ -209,9 +295,21 @@ void Tone3000Panel::setStatus (const juce::String& text, bool problem)
 void Tone3000Panel::updateControls()
 {
     const bool hasKey = client.getClientId().isNotEmpty(), signedIn = client.isSignedIn();
-    keyEditor.setVisible (! hasKey);
-    saveKey.setVisible (! hasKey);
-    signInButton.setVisible (hasKey && ! signedIn && ! signingIn);
+    const bool guide = isGuideShown();
+    // The guide's key steps while there is no working sign-in; signed in, it only explains.
+    const bool keySteps = guide && ! signedIn && ! signingIn;
+    for (auto* c : std::initializer_list<juce::Component*> { &keyEditor, &saveKey, &pasteKey, &openKeysPage })
+        c->setVisible (keySteps);
+    apiPage.setVisible (guide);
+    saveKey.setEnabled (keyEditor.getText().trim().isNotEmpty());
+    helpButton.setToggleState (guideShown, juce::dontSendNotification);
+    list.setVisible (! guide && ! storageShown);
+    packList.setVisible (! guide && storageShown);
+    removeUnusedButton.setVisible (! guide && storageShown);
+    // The Storage tab has its total and Remove unused where the gear filter and the search box are.
+    gearBox.setVisible (! storageShown);
+    searchBox.setVisible (! storageShown);
+    signInButton.setVisible (hasKey && ! signedIn && ! signingIn && ! keySteps);
     openSignInPage.setVisible (signingIn);
     signOutButton.setVisible (signedIn);
 
@@ -266,7 +364,7 @@ void Tone3000Panel::fetchTone (int id)
 {
     if (! client.isSignedIn())
     {
-        setStatus (client.getClientId().isEmpty() ? "Paste the TONE3000 key, then sign in to download this tone here (or open it on tone3000.com)."
+        setStatus (client.getClientId().isEmpty() ? "Follow the steps on the left to add a key and sign in (free), then download this tone here (or open it on tone3000.com)."
                                                   : "Sign in (free) to download this tone here, or open it on tone3000.com.");
         return;
     }
@@ -307,16 +405,52 @@ void Tone3000Panel::fetchDetails()
             models = *found;
             picture = *image;
             updateControls();
+            fetchSizes();
         };
     });
+}
+
+void Tone3000Panel::fetchSizes()
+{
+    if (models.isEmpty() || ! client.isSignedIn())
+        return;
+    // Asked on a pool of its own, so a tone with many models does not hold up Try, Download or the list. A tone
+    // picked after this one stops it.
+    const auto id = selected.id;
+    sizingFor = id;
+    auto asked = std::make_shared<juce::Array<t3k::Model>>();
+    for (int i = 0; i < juce::jmin (models.size(), 120); ++i)
+        asked->add (models.getReference (i));
+    background ([this, id, asked] {
+        client.sizes (*asked, [this, id] { return sizingFor.load() == id; });
+        return [this, id, asked] {
+            if (selected.id != id)
+                return;
+            for (auto& m : models)
+                for (const auto& a : *asked)
+                    if (a.id == m.id && a.bytes >= 0)
+                        m.bytes = a.bytes;
+            repaint();
+        };
+    }, &sizePool);
+}
+
+juce::int64 Tone3000Panel::downloadBytes() const
+{
+    juce::int64 total = 0;
+    for (const auto& m : models)
+    {
+        if (m.bytes < 0)
+            return -1;
+        total += m.bytes;
+    }
+    return models.isEmpty() ? -1 : total;
 }
 
 void Tone3000Panel::showPage (const t3k::Page& p)
 {
     page = p;
-    inLibrary.clear();
-    for (const auto& t : page.tones)
-        inLibrary.add (t3k::folderFor (t).isDirectory());
+    refreshStored();
     list.updateContent();
     list.deselectAllRows();
     updateControls();
@@ -327,6 +461,7 @@ void Tone3000Panel::showTone (const t3k::Tone& tone, const juce::Array<t3k::Mode
     selected = tone;
     models = m;
     picture = {};
+    sizingFor = 0;
     updateControls();
 }
 
@@ -346,7 +481,14 @@ void Tone3000Panel::startSignIn()
         const auto r = client.startSignIn (*c);
         return [this, r, c] {
             if (r.failed())
-                return setStatus ("Sign-in: " + r.getErrorMessage(), true);
+            {
+                connectionProblem = signInProblem (r.getErrorMessage());
+                if (! r.getErrorMessage().containsIgnoreCase ("no connection"))
+                    guideShown = true; // the key is the likely culprit: show the steps with the key in them
+                setStatus (connectionProblem, true);
+                return updateControls();
+            }
+            connectionProblem.clear();
             code = *c;
             signingIn = true;
             signInDeadline = juce::Time::currentTimeMillis() + (juce::int64) code.expiresIn * 1000;
@@ -366,7 +508,8 @@ void Tone3000Panel::timerCallback()
     {
         stopTimer();
         signingIn = false;
-        setStatus ("The sign-in code expired, press Sign in again.", true);
+        connectionProblem = signInProblem ("expired");
+        setStatus (connectionProblem, true);
         updateControls();
         return;
     }
@@ -390,6 +533,8 @@ void Tone3000Panel::timerCallback()
             signingIn = false;
             if (result == Poll::done)
             {
+                connectionProblem.clear();
+                guideShown = false;
                 setStatus ("Signed in as " + client.getUserName() + ".");
                 if (kitToneId != 0 && selected.id == kitToneId)
                     fetchTone (kitToneId);
@@ -397,9 +542,10 @@ void Tone3000Panel::timerCallback()
                     fetchPage();
             }
             else
-                setStatus (result == Poll::denied ? "The sign-in was declined." : result == Poll::expired ? "The sign-in code expired, press Sign in again."
-                                                                                                        : "Sign-in: " + *error,
-                           true);
+            {
+                connectionProblem = signInProblem (result == Poll::denied ? "declined" : result == Poll::expired ? "expired" : *error);
+                setStatus (connectionProblem, true);
+            }
             updateControls();
         };
     });
@@ -455,12 +601,11 @@ void Tone3000Panel::download (bool tryOne)
                            + ". Download gets all " + juce::String (models.size()) + " models.");
             }
             else
-                setStatus ("Downloaded " + juce::String (written->size()) + " files into " + folder.getFileName() + ".");
+                setStatus ("All " + juce::String (written->size()) + (written->size() == 1 ? " file is" : " files are") + " in "
+                           + folder.getFileName() + ".");
             if (storageShown)
                 scanStorage();
-            for (int i = 0; i < page.tones.size(); ++i)
-                inLibrary.set (i, t3k::folderFor (page.tones.getReference (i)).isDirectory());
-            list.repaint();
+            refreshStored();
             updateControls();
         };
     });
@@ -469,6 +614,7 @@ void Tone3000Panel::download (bool tryOne)
 void Tone3000Panel::showStorageTab()
 {
     storageShown = true;
+    guideShown = false;
     ++ticket; // a list answer still on its way does not take the window back
     updateControls();
     scanStorage();
@@ -617,11 +763,15 @@ void Tone3000Panel::paintListBoxItem (int row, juce::Graphics& g, int width, int
     g.setColour (playable ? palette::text : palette::textDim);
     g.setFont (DieslLookAndFeel::font (14.5f, true));
     auto line = r.removeFromTop (r.getHeight() / 2);
-    if (inLibrary[row])
+    if (const auto it = stored.find (t.id); it != stored.end() && it->second.files > 0)
     {
+        // Complete: "in library" and its size on disk; a part of it: how many of the models are in.
+        const auto& st = it->second;
         g.setFont (DieslLookAndFeel::font (12.0f));
-        g.setColour (palette::accent);
-        g.drawText ("in library", line.removeFromRight (70), juce::Justification::centredRight);
+        g.setColour (st.isComplete() ? palette::accent : palette::textDim);
+        g.drawText (st.isComplete() ? "in library, " + storage::sizeText (st.bytes)
+                                    : juce::String (st.models.size()) + " of " + juce::String (st.total) + " in",
+                    line.removeFromRight (130), juce::Justification::centredRight);
         g.setColour (palette::text);
         g.setFont (DieslLookAndFeel::font (14.5f, true));
     }
@@ -652,18 +802,82 @@ void Tone3000Panel::paint (juce::Graphics& g)
     g.setColour (palette::textDim);
     g.setFont (DieslLookAndFeel::font (13.0f));
     g.drawText ("Powered by TONE3000", head.withTrimmedLeft (140), juce::Justification::centredLeft);
-    if (client.isSignedIn())
-        g.drawText ("Signed in as " + client.getUserName(), head.withTrimmedRight (110), juce::Justification::centredRight);
-    else if (signingIn)
+    // The state mark: a dot (grey no key, amber not signed in yet, green signed in, red a problem) and its words.
     {
-        g.setColour (palette::accent);
-        g.setFont (DieslLookAndFeel::font (18.0f, true));
-        g.drawText (code.userCode, head.withTrimmedRight (200), juce::Justification::centredRight);
+        auto right = head.withTrimmedRight (40 + (client.isSignedIn() || ! signingIn ? 110 : 200));
+        if (signingIn)
+        {
+            g.setColour (palette::accent);
+            g.setFont (DieslLookAndFeel::font (18.0f, true));
+            g.drawText (code.userCode, right.removeFromRight (110), juce::Justification::centredRight);
+            right.removeFromRight (10);
+        }
+        const auto text = getConnectionText();
+        const auto colour = client.getClientId().isEmpty() ? palette::textDim
+                            : connectionProblem.isNotEmpty() ? palette::danger
+                            : client.isSignedIn()            ? palette::on
+                                                             : palette::accent;
+        g.setFont (DieslLookAndFeel::font (13.0f));
+        const int width = juce::roundToInt (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), text)) + 4;
+        g.setColour (palette::textDim);
+        g.drawText (text, right.removeFromRight (width), juce::Justification::centredRight);
+        right.removeFromRight (8);
+        g.setColour (colour);
+        g.fillEllipse (right.removeFromRight (10).withSizeKeepingCentre (10, 10).toFloat());
     }
 
     // The list, or what to do before there is one.
     const auto listArea = juce::Rectangle<int> (40, top, listWidth, getHeight() - top - 70);
-    if (storageShown)
+    if (isGuideShown())
+    {
+        g.setColour (palette::panel);
+        g.fillRoundedRectangle (listArea.toFloat(), 8.0f);
+        auto r = listArea.reduced (20, 16);
+        g.setColour (palette::text);
+        g.setFont (DieslLookAndFeel::font (16.0f, true));
+        g.drawText ("Connect TONE3000", r.removeFromTop (24), juce::Justification::centredLeft);
+        g.setColour (palette::textDim);
+        g.setFont (DieslLookAndFeel::font (13.0f));
+        g.drawFittedText ("TONE3000 is a free library of amp, pedal and cabinet captures. AmpStack downloads them for you "
+                          "once it is connected: a key that names your app, then a sign-in with your own account.",
+                          r.removeFromTop (54), juce::Justification::topLeft, 3);
+        const auto steps = guideSteps();
+        const bool signedIn = client.isSignedIn();
+        juce::StringArray texts { "Open tone3000.com/settings (sign in there, the account is free) and create an API key.",
+                                  "Copy the Publishable key (client_id). Not the secret key: that one stays on the website.",
+                                  "Paste it here.",
+                                  "Save it. The browser opens: confirm the code you see in the top bar, and you are in." };
+        if (signedIn)
+        {
+            texts.clearQuick();
+            texts.add ("Done: AmpStack has a key.");
+            texts.add ({});
+            texts.add ({});
+            texts.add ("Signed in as " + client.getUserName() + ". Sign out at the top right to switch accounts.");
+        }
+        for (int i = 0; i < steps.size(); ++i)
+        {
+            auto step = steps.getReference (i);
+            if (texts[i].isEmpty())
+                continue;
+            auto number = step.removeFromLeft (28).removeFromTop (24).toFloat();
+            g.setColour (palette::accent);
+            g.drawEllipse (number.withSizeKeepingCentre (22, 22).reduced (0.5f), 1.2f);
+            g.setFont (DieslLookAndFeel::font (12.5f, true));
+            g.drawText (juce::String (i + 1), number, juce::Justification::centred);
+            g.setColour (palette::text);
+            g.setFont (DieslLookAndFeel::font (13.5f));
+            g.drawFittedText (texts[i], step.removeFromTop (24).withTrimmedLeft (6), juce::Justification::centredLeft, 1, 0.8f);
+        }
+        if (connectionProblem.isNotEmpty())
+        {
+            g.setColour (palette::danger);
+            g.setFont (DieslLookAndFeel::font (13.0f));
+            g.drawFittedText (connectionProblem, juce::Rectangle<int> (listArea.getX() + 20, apiPage.getY() - 52, listArea.getWidth() - 40, 44),
+                              juce::Justification::bottomLeft, 2);
+        }
+    }
+    else if (storageShown)
     {
         if (packs.isEmpty())
         {
@@ -758,11 +972,18 @@ void Tone3000Panel::paint (juce::Graphics& g)
             lines.add ("Tags: " + selected.tags.joinIntoString (", "));
         if (! models.isEmpty())
         {
+            // Sizes where TONE3000's file host gave them, nothing where it did not; the total only once all are known.
             juce::StringArray names;
             for (const auto& m : models)
-                names.add (m.name);
-            lines.add (juce::String (models.size()) + (models.size() == 1 ? " model: " : " models: ") + names.joinIntoString (", "));
+                names.add (m.bytes >= 0 ? m.name + " (" + storage::sizeText (m.bytes) + ")" : m.name);
+            const auto total = downloadBytes();
+            lines.add (juce::String (models.size()) + (models.size() == 1 ? " model" : " models")
+                       + (total >= 0 ? ", " + storage::sizeText (total) : juce::String()) + ": " + names.joinIntoString (", "));
         }
+        if (const auto it = stored.find (selected.id); it != stored.end() && it->second.files > 0)
+            lines.add ("In your library: " + (it->second.isComplete() ? juce::String ("complete") : juce::String (it->second.models.size()) + " of "
+                                                                                                    + juce::String (it->second.total) + " models")
+                       + ", " + storage::sizeText (it->second.bytes) + " in " + it->second.folder.getFileName() + ".");
         if (selected.id == kitToneId && kitFolder != juce::File())
             lines.add ("For the Sound kit: the files go into " + kitFolder.getParentDirectory().getFileName() + "/" + kitFolder.getFileName() + ".");
         g.setColour (palette::textDim);
@@ -785,15 +1006,39 @@ void Tone3000Panel::paint (juce::Graphics& g)
     }
 }
 
+juce::Array<juce::Rectangle<int>> Tone3000Panel::guideSteps() const
+{
+    // Below the guide's title and intro; steps 1, 3 and 4 have a control under their line.
+    auto r = juce::Rectangle<int> (40, top, listWidth, getHeight() - top - 70).reduced (20, 16).withTrimmedTop (24 + 54 + 6);
+    juce::Array<juce::Rectangle<int>> out;
+    for (int h : { 66, 30, 68, 66 })
+    {
+        out.add (r.removeFromTop (h));
+        r.removeFromTop (6);
+    }
+    return out;
+}
+
 void Tone3000Panel::resized()
 {
     auto area = getLocalBounds().reduced (40, 26);
     auto head = area.removeFromTop (32);
+    helpButton.setBounds (head.removeFromRight (32));
+    head.removeFromRight (8);
     signOutButton.setBounds (head.removeFromRight (100));
     signInButton.setBounds (juce::Rectangle<int> (100, 32).withPosition (head.getRight() - 100, head.getY()));
     openSignInPage.setBounds (juce::Rectangle<int> (190, 32).withPosition (head.getRight() - 190, head.getY()));
-    saveKey.setBounds (juce::Rectangle<int> (100, 32).withPosition (head.getRight() - 100, head.getY()));
-    keyEditor.setBounds (juce::Rectangle<int> (430, 32).withPosition (head.getRight() - 540, head.getY()));
+
+    // The guide's controls, each under its step.
+    const auto steps = guideSteps();
+    openKeysPage.setBounds (steps[0].withTrimmedLeft (34).withTrimmedTop (28).withHeight (30).withWidth (220));
+    auto keyRow = steps[2].withTrimmedLeft (34).withTrimmedTop (28).withHeight (32);
+    pasteKey.setBounds (keyRow.removeFromRight (80));
+    keyRow.removeFromRight (8);
+    keyEditor.setBounds (keyRow);
+    saveKey.setBounds (steps[3].withTrimmedLeft (34).withTrimmedTop (28).withHeight (30).withWidth (170));
+    const auto listArea = juce::Rectangle<int> (40, top, listWidth, getHeight() - top - 70).reduced (20, 16);
+    apiPage.setBounds (listArea.withTop (listArea.getBottom() - 30).withWidth (150));
 
     area.removeFromTop (14);
     auto bar = area.removeFromTop (32);

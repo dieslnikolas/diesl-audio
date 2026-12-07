@@ -2,6 +2,8 @@
 
 #include "Library.h"
 
+#include <map>
+
 namespace ampstack::t3k
 {
 
@@ -27,7 +29,12 @@ struct Tone
     bool favourite = false;
 };
 
-struct Model { int id = 0; juce::String name, url, size; };
+struct Model
+{
+    int id = 0;
+    juce::String name, url, size;
+    juce::int64 bytes = -1; // the file's size, once Client::sizes has asked (-1: not known)
+};
 struct Page { juce::Array<Tone> tones; int page = 1, totalPages = 1, total = 0; };
 
 // The device sign-in (OAuth 2.0 device authorization): the user opens verificationUri and types userCode.
@@ -60,9 +67,33 @@ juce::String safeName (const juce::String& name);
 // The file a model is saved as inside folder, kept apart from the other models' files there.
 juce::File fileFor (const juce::File& folder, const Tone& tone, const Model& model, const juce::StringArray& taken = {});
 
-void writeManifest (const juce::File& folder, const Tone& tone, const juce::Array<juce::File>& files);
+// models: the ids of the tone's models in the folder; total: how many the tone has (0 = not known).
+void writeManifest (const juce::File& folder, const Tone& tone, const juce::Array<juce::File>& files,
+                    const juce::Array<int>& models = {}, int total = 0);
 // The tone a folder was downloaded from (id 0 when it has no manifest).
 Tone readManifest (const juce::File& folder);
+
+// What a folder with a manifest holds of its tone. Manifests from before the model ids were kept count as complete.
+struct Stored
+{
+    juce::File folder;
+    juce::Array<int> models; // ids of the models that are in it
+    int total = 0;           // models of the tone (0 = not known)
+    int files = 0;
+    juce::int64 bytes = 0;
+    bool isComplete() const { return total <= 0 || models.size() >= total; }
+};
+Stored readStored (const juce::File& folder);
+// Every downloaded tone under roots (folders with a manifest, up to two levels deep, so Amps/Bass/... counts), by
+// tone id. The Sound kit's folders are found this way too. roots: storage::defaultRoots() for the library.
+std::map<int, Stored> findStored (const juce::Array<juce::File>& roots);
+
+// A downloaded file that is whole: the expected size when it is known (> 0), and the start of the format
+// (a NAM capture is a JSON object with weights, an IR starts like a WAV, AIFF or FLAC file). asType: judge it as
+// this extension (".nam") instead of its own, for a file still under its temporary name.
+bool looksComplete (const juce::File& file, juce::int64 expectedBytes = -1, const juce::String& asType = {});
+// Worth trying again: no connection, too many requests or a server error.
+bool isTransient (int status);
 
 class Client
 {
@@ -88,9 +119,17 @@ public:
     juce::Result models (int toneId, juce::Array<Model>& out);
     juce::Result setFavourite (int toneId, bool favourite);
     // Downloads the models into folder (created when missing) and writes the manifest, also when it stops or fails
-    // partway. progress (done, total) returns false to stop.
+    // partway. progress (done, total) returns false to stop. A model already in the folder in one piece is not
+    // fetched again (it still counts as written). A cut-off or damaged file is never kept: each model gets three
+    // tries on a dropped connection, a busy server or a short file, then the rest go on and the result names the
+    // ones that failed.
     juce::Result download (const Tone& tone, const juce::Array<Model>& models, const juce::File& folder,
                            std::function<bool (int, int)> progress, juce::Array<juce::File>& written);
+    // The size of each model's file (Model::bytes), asked without downloading it (a one-byte range). Stops when keepGoing
+    // returns false; models it could not ask stay at -1.
+    void sizes (juce::Array<Model>& models, std::function<bool()> keepGoing = nullptr);
+    // How long download waits before trying a model again (tests make it short).
+    int retryDelayMs = 1500;
 
 private:
     juce::var call (const juce::String& method, const juce::String& path, const juce::StringPairArray& params,

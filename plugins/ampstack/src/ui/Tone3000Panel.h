@@ -4,6 +4,7 @@
 #include "../Storage.h"
 #include "../Tone3000.h"
 #include "shared/ui/LookAndFeel.h"
+#include "shared/ui/Widgets.h"
 
 #include <atomic>
 
@@ -34,10 +35,21 @@ public:
     const t3k::Tone& getSelected() const { return selected; }
     const juce::String& getStatus() const { return status; }
     int getNumTones() const { return page.tones.size(); }
-    // A listed tone whose library folder is there already (the "in library" mark).
-    bool isInLibrary (int row) const { return inLibrary[row]; }
-    // Where Try and Download write the selected tone: the kit folder it was opened for, else its library folder.
+    // A listed tone that is in the library with all its models (the "in library" mark; a part of them shows as
+    // "3 of 10 in"). Read from the downloads' manifests, so a Sound kit folder counts too.
+    bool isInLibrary (int row) const;
+    // Where Try and Download write the selected tone: the kit folder it was opened for, else the folder it was
+    // downloaded to before (so a second download completes it instead of starting a copy), else a new one.
     juce::File targetFolder() const;
+    // Rereads which tones are downloaded (after a download, or when the list changes).
+    void refreshStored();
+    // What the header's state mark says: no key, not signed in, signing in, signed in, or the last problem.
+    juce::String getConnectionText() const;
+    // The step-by-step guide for the key and the sign-in; shows by itself while there is no key, the ? opens it.
+    void showGuide (bool show);
+    bool isGuideShown() const { return guideShown || client.getClientId().isEmpty(); }
+    // Plain words for what went wrong with the key or the sign-in, and what to do next.
+    static juce::String signInProblem (const juce::String& error);
     t3k::Client& getClient() { return client; }
 
     // The Storage tab: opens it and reads the library on the pool (scanStorage), or shows packs as given.
@@ -74,7 +86,7 @@ private:
     void timerCallback() override;
 
     // Runs job on the pool; the function it returns runs on the message thread, unless the window is gone by then.
-    void background (std::function<std::function<void()>()> job);
+    void background (std::function<std::function<void()>()> job, juce::ThreadPool* on = nullptr);
     void setStatus (const juce::String& text, bool problem = false);
     void updateControls();
     void fetchPage();
@@ -82,14 +94,24 @@ private:
     void fetchDetails();
     void startSignIn();
     void download (bool tryOne);
+    void fetchSizes();
+    // The selected tone's models together, once every size is known; -1 before.
+    juce::int64 downloadBytes() const;
+    // Where the guide's four steps go, each with room for its control.
+    juce::Array<juce::Rectangle<int>> guideSteps() const;
 
     AmpStackProcessor& processor;
     t3k::Client client;
     juce::ThreadPool pool { 1 }; // after client: it stops (waiting for its jobs) before the client goes
+    juce::ThreadPool sizePool { 1 }; // the models' sizes, apart so they never hold up the rest
+    std::atomic<int> sizingFor { 0 }; // the tone whose sizes are being asked; another value stops it
 
     juce::TextButton closeButton { "Done" }, signInButton { "Sign in" }, signOutButton { "Sign out" },
-        openSignInPage { "Open the sign-in page" }, saveKey { "Save key" };
+        openSignInPage { "Open the sign-in page" }, saveKey { "Save and sign in" };
     juce::TextEditor keyEditor;
+    juce::TextButton openKeysPage { "Open TONE3000 settings" }, pasteKey { "Paste" }, helpButton { "?" }, apiPage { "About the API" };
+    bool guideShown = false;
+    juce::String connectionProblem; // the last key / sign-in problem, for the state mark
     juce::TextButton trendingTab { "Trending" }, searchTab { "Search" }, favouritesTab { "Favourites" },
         downloadedTab { "Downloaded" }, storageTab { "Storage" };
     juce::ComboBox gearBox;
@@ -104,7 +126,7 @@ private:
 
     t3k::Source source = t3k::Source::trending;
     t3k::Page page;
-    juce::Array<bool> inLibrary; // per listed tone: its folder is there already
+    std::map<int, t3k::Stored> stored; // downloaded tones by id
     t3k::Tone selected;
     juce::Array<t3k::Model> models;
     juce::Image picture;

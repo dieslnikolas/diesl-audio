@@ -27,6 +27,10 @@ AmpStackEditor::AmpStackEditor (AmpStackProcessor& p)
     addChildComponent (tone3000);
     tone3000.onClose = [this] { tone3000.setOpen (false); };
     kit.onOpenTone = [this] (int id, const juce::File& folder) { tone3000.openTone (id, folder); };
+    kit.onSignInNeeded = [this] {
+        tone3000.setOpen (true);
+        tone3000.showGuide (true);
+    };
     header.onOpenTone3000 = [this] { tone3000.setOpen (true); };
     libraryPanel.onGetMore = [this] { tone3000.setOpen (true); };
     header.tunerButton.onClick = [this] { setTunerOpen (header.tunerButton.getToggleState()); };

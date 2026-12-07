@@ -190,7 +190,8 @@ juce::File fileFor (const juce::File& folder, const Tone& tone, const Model& mod
     return file;
 }
 
-void writeManifest (const juce::File& folder, const Tone& tone, const juce::Array<juce::File>& files)
+void writeManifest (const juce::File& folder, const Tone& tone, const juce::Array<juce::File>& files,
+                    const juce::Array<int>& models, int total)
 {
     auto* o = new juce::DynamicObject();
     o->setProperty ("id", tone.id);
@@ -205,6 +206,14 @@ void writeManifest (const juce::File& folder, const Tone& tone, const juce::Arra
     for (const auto& f : files)
         names.add (f.getFileName());
     o->setProperty ("files", names);
+    if (! models.isEmpty() || total > 0)
+    {
+        juce::Array<juce::var> ids;
+        for (auto id : models)
+            ids.add (id);
+        o->setProperty ("models", ids);
+        o->setProperty ("total", total);
+    }
     o->setProperty ("note", "Downloaded from TONE3000 for your own use. The licence above applies: do not pass these files on.");
     folder.getChildFile (manifestName).replaceWithText (juce::JSON::toString (juce::var (o)));
 }
@@ -221,6 +230,76 @@ Tone readManifest (const juce::File& folder)
     t.format = str (json["format"]);
     t.url = str (json["url"]);
     return t;
+}
+
+Stored readStored (const juce::File& folder)
+{
+    Stored s;
+    s.folder = folder;
+    const auto json = juce::JSON::parse (folder.getChildFile (manifestName));
+    if (auto* ids = json["models"].getArray())
+        for (const auto& id : *ids)
+            s.models.addIfNotAlreadyThere ((int) id);
+    s.total = (int) json["total"];
+    for (const auto& entry : juce::RangedDirectoryIterator (folder, true, "*", juce::File::findFiles))
+        if (entry.getFile().getFileName() != manifestName && ! entry.getFile().hasFileExtension ("part"))
+        {
+            ++s.files;
+            s.bytes += entry.getFileSize();
+        }
+    return s;
+}
+
+std::map<int, Stored> findStored (const juce::Array<juce::File>& roots)
+{
+    std::map<int, Stored> out;
+    auto look = [&out] (const juce::File& folder) {
+        if (const auto id = readManifest (folder).id; id > 0 && out.count (id) == 0)
+            out[id] = readStored (folder);
+    };
+    for (const auto& root : roots)
+        for (const auto& child : root.findChildFiles (juce::File::findDirectories, false))
+        {
+            look (child);
+            for (const auto& grandchild : child.findChildFiles (juce::File::findDirectories, false))
+                look (grandchild);
+        }
+    return out;
+}
+
+bool looksComplete (const juce::File& file, juce::int64 expectedBytes, const juce::String& asType)
+{
+    const auto size = file.getSize();
+    if (size <= 0 || (expectedBytes > 0 && size != expectedBytes))
+        return false;
+    const auto ext = (asType.isNotEmpty() ? asType : file.getFileExtension()).toLowerCase();
+    if (ext == ".nam")
+    {
+        // NAM captures are JSON; a cut-off one does not parse.
+        const auto json = juce::JSON::parse (file);
+        return json.isObject() && json.hasProperty ("weights");
+    }
+    juce::FileInputStream in (file);
+    char head[12] {};
+    if (! in.openedOk() || in.read (head, 12) != 12)
+        return false;
+    const juce::String magic (head, 4), type (head + 8, 4);
+    if (ext == ".wav")
+    {
+        // RIFF size + 8 is the file's length; a shorter file was cut off.
+        const auto riff = (juce::int64) juce::ByteOrder::littleEndianInt (head + 4) + 8;
+        return (magic == "RIFF" || magic == "RF64") && type == "WAVE" && (magic == "RF64" || size >= riff);
+    }
+    if (ext == ".aif" || ext == ".aiff")
+        return magic == "FORM";
+    if (ext == ".flac")
+        return magic == "fLaC";
+    return true;
+}
+
+bool isTransient (int status)
+{
+    return status == 0 || status == 408 || status == 429 || status >= 500;
 }
 
 // --- Client ---------------------------------------------------------------------------------------
@@ -470,55 +549,168 @@ juce::Result Client::download (const Tone& tone, const juce::Array<Model>& model
     if (! folder.createDirectory())
         return juce::Result::fail ("cannot create " + folder.getFullPathName());
 
-    const auto result = [&]
-    {
-        juce::StringArray taken;
-        for (int i = 0; i < models.size(); ++i)
+    // Half-written files a run cut short left behind.
+    for (const auto& entry : juce::RangedDirectoryIterator (folder, false, "*.part", juce::File::findFiles, juce::File::FollowSymlinks::no))
+        entry.getFile().deleteFile();
+    auto stored = readStored (folder);
+    juce::StringArray failed;
+    bool stopped = false;
+    auto keepGoing = [&] (int done) {
+        if (progress && ! progress (done, models.size()))
+            stopped = true;
+        return ! stopped;
+    };
+    // Waits before the next try in short steps, so Stop is not held up.
+    auto pause = [&] (int ms, int done) {
+        for (int waited = 0; waited < ms; waited += 100)
         {
-            if (progress && ! progress (i, models.size()))
-                return juce::Result::fail ("stopped");
-            const auto& m = models.getReference (i);
-            const auto target = fileFor (folder, tone, m, taken);
-            taken.add (target.getFileName());
-            // The sign-in goes only to tone3000.com; with it, on expiry refresh once and try again.
-            const auto token = isTone3000Url (m.url);
-            for (int attempt = 0; attempt < 2; ++attempt)
-            {
-                int status = 0;
-                auto stream = juce::URL (m.url).createInputStream (
-                    juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
-                        .withExtraHeaders (token ? "Authorization: Bearer " + library.getText ("t3k_access") : juce::String())
-                        .withConnectionTimeoutMs (timeoutMs)
-                        .withStatusCode (&status));
-                if (status == 401 && token && attempt == 0 && refreshSession())
-                    continue;
-                if (stream == nullptr || status != 200)
-                    return juce::Result::fail (m.name + ": " + errorText ({}, status));
-                juce::TemporaryFile temp (target);
-                {
-                    juce::FileOutputStream out (temp.getFile());
-                    if (! out.openedOk() || out.writeFromInputStream (*stream, -1) <= 0)
-                        return juce::Result::fail ("cannot write " + target.getFileName());
-                }
-                if (! temp.overwriteTargetFileWithTemporary())
-                    return juce::Result::fail ("cannot write " + target.getFileName());
-                written.add (target);
-                break;
-            }
+            if (! keepGoing (done))
+                return false;
+            juce::Thread::sleep (juce::jmin (100, ms - waited));
         }
-        if (progress)
-            progress (models.size(), models.size());
-        return juce::Result::ok();
-    }();
+        return true;
+    };
 
-    // Stopped, failed or done: the manifest lists every file in the folder (earlier downloads of this tone too).
+    // One model into target: ok, or the reason it failed (and whether trying again could help).
+    auto fetch = [&] (const Model& m, const juce::File& target, bool& retry) -> juce::String {
+        retry = false;
+        // The sign-in goes only to tone3000.com (the address 302s to files.tone3000.com, which ignores it).
+        const auto token = isTone3000Url (m.url);
+        for (int attempt = 0; attempt < 2; ++attempt)
+        {
+            int status = 0;
+            auto stream = juce::URL (m.url).createInputStream (
+                juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
+                    .withExtraHeaders (token ? "Authorization: Bearer " + library.getText ("t3k_access") : juce::String())
+                    .withConnectionTimeoutMs (timeoutMs)
+                    .withStatusCode (&status));
+            if (status == 401 && token && attempt == 0 && refreshSession())
+                continue;
+            if (stream == nullptr && status == 200)
+            {
+                // The connection broke before the stream was handed over (curl does this when a short file
+                // arrives in one go): the same as a cut-off download.
+                retry = true;
+                return "the connection dropped";
+            }
+            if (stream == nullptr || status != 200)
+            {
+                retry = isTransient (status);
+                return errorText ({}, status);
+            }
+            const auto expected = stream->getTotalLength();
+            // A .part file until it is whole, so a run cut short (a crash, the host closing) leaves nothing the
+            // library or the Sound kit would take for a capture.
+            juce::TemporaryFile temp (target, folder.getNonexistentChildFile ("." + target.getFileName(), ".part", false));
+            {
+                juce::FileOutputStream out (temp.getFile());
+                if (! out.openedOk())
+                    return "cannot write " + target.getFileName();
+                out.writeFromInputStream (*stream, -1);
+                out.flush();
+                if (out.getStatus().failed())
+                    return "cannot write " + target.getFileName() + ": " + out.getStatus().getErrorMessage();
+            }
+            // A dropped connection ends the stream early without an error: check the file before it counts.
+            if (! looksComplete (temp.getFile(), expected, target.getFileExtension()))
+            {
+                retry = true;
+                return "the download was cut off";
+            }
+            if (! temp.overwriteTargetFileWithTemporary())
+                return "cannot write " + target.getFileName();
+            return {};
+        }
+        return errorText ({}, 401);
+    };
+
+    juce::StringArray taken;
+    for (int i = 0; i < models.size() && keepGoing (i); ++i)
+    {
+        const auto& m = models.getReference (i);
+        const auto target = fileFor (folder, tone, m, taken);
+        taken.add (target.getFileName());
+        // Already here in one piece (an earlier Download, Try or a run that stopped): keep it.
+        if (target.existsAsFile() && looksComplete (target, m.bytes))
+        {
+            written.add (target);
+            stored.models.addIfNotAlreadyThere (m.id);
+            continue;
+        }
+        juce::String error;
+        for (int attempt = 0; attempt < 3; ++attempt)
+        {
+            bool retry = false;
+            error = fetch (m, target, retry);
+            if (error.isEmpty() || ! retry || attempt == 2 || ! pause (retryDelayMs * (attempt + 1), i))
+                break;
+        }
+        if (stopped)
+            break;
+        if (error.isEmpty())
+        {
+            written.add (target);
+            stored.models.addIfNotAlreadyThere (m.id);
+        }
+        else
+        {
+            failed.add ((m.name.isNotEmpty() ? m.name : "model " + juce::String (m.id)) + " (" + error + ")");
+        }
+    }
+    if (! stopped && progress)
+        progress (models.size(), models.size());
+
+    // Stopped, failed or done: the manifest lists every file in the folder (earlier downloads of this tone too)
+    // and which of the tone's models are in, so a partial download never looks complete.
     juce::Array<juce::File> all;
     for (const auto& entry : juce::RangedDirectoryIterator (folder, false, "*", juce::File::findFiles))
-        if (entry.getFile().getFileName() != manifestName)
+        if (entry.getFile().getFileName() != manifestName && ! entry.getFile().hasFileExtension ("part"))
             all.add (entry.getFile());
     if (! all.isEmpty())
-        writeManifest (folder, tone, all);
-    return result;
+        writeManifest (folder, tone, all, stored.models, juce::jmax (tone.models, models.size(), stored.total));
+
+    if (stopped)
+        return juce::Result::fail ("stopped");
+    if (! failed.isEmpty())
+        return juce::Result::fail (failed.size() == 1 ? failed[0]
+                                                      : juce::String (failed.size()) + " of " + juce::String (models.size())
+                                                            + " models failed: " + failed.joinIntoString (", "));
+    return juce::Result::ok();
+}
+
+void Client::sizes (juce::Array<Model>& models, std::function<bool()> keepGoing)
+{
+    for (auto& m : models)
+    {
+        if (keepGoing && ! keepGoing())
+            return;
+        if (m.bytes >= 0)
+            continue;
+        // A one-byte range: the 302 leads to the file host, which answers 206 with the whole length in Content-Range.
+        // (Not HEAD: JUCE's curl request would wait for a body that never comes.)
+        const auto token = isTone3000Url (m.url);
+        int status = 0;
+        juce::StringPairArray headers;
+        auto stream = juce::URL (m.url).createInputStream (
+            juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
+                .withExtraHeaders ((token ? "Authorization: Bearer " + library.getText ("t3k_access") + "\r\n" : juce::String()) + "Range: bytes=0-0")
+                .withConnectionTimeoutMs (10000)
+                .withStatusCode (&status)
+                .withResponseHeaders (&headers));
+        if (stream != nullptr && status == 206)
+        {
+            juce::String range;
+            for (const auto& key : headers.getAllKeys())
+                if (key.equalsIgnoreCase ("content-range"))
+                    range = headers[key];
+            if (const auto total = range.fromLastOccurrenceOf ("/", false, false).trim(); total.containsOnly ("0123456789") && total.isNotEmpty())
+                m.bytes = total.getLargeIntValue();
+        }
+        else if (stream != nullptr && status == 200 && stream->getTotalLength() > 0)
+            m.bytes = stream->getTotalLength(); // the range was ignored: the length is the file's, the stream is dropped unread
+        else if (status == 429)
+            return; // asked too much: the rest stay unknown
+    }
 }
 
 } // namespace ampstack::t3k

@@ -8,6 +8,9 @@
 #include "ui/Tone3000Panel.h"
 #include "shared/core/LibraryFolder.h"
 
+#include <atomic>
+#include <map>
+
 using namespace ampstack;
 
 namespace
@@ -21,6 +24,91 @@ const char* toneJson = R"json({
   "models_count": 3, "downloads_count": 1200, "favorites_count": 88, "is_favorite": true,
   "url": "https://www.tone3000.com/tones/marshall-2203-no-cab-34593"
 })json";
+
+// A tiny HTTP server on 127.0.0.1 for the download tests: each path answers as set up, and it counts the requests.
+class TestServer : public juce::Thread
+{
+public:
+    struct Route
+    {
+        juce::MemoryBlock body;
+        juce::int64 claimedLength = -1; // > body size: the connection drops early
+        int failFirst = 0;              // answer 503 this many times first
+        int status = 200;
+        std::atomic<int> hits { 0 }, heads { 0 }; // heads: the one-byte size requests
+    };
+
+    TestServer() : juce::Thread ("t3k test server")
+    {
+        listener.createListener (0, "127.0.0.1");
+    }
+    ~TestServer() override
+    {
+        signalThreadShouldExit();
+        listener.close();
+        stopThread (3000);
+    }
+    // Start once the routes are set up (the server thread only reads them).
+    void start() { startThread(); }
+    juce::String url (const juce::String& path) const { return "http://127.0.0.1:" + juce::String (listener.getBoundPort()) + path; }
+    Route& route (const juce::String& path) { return *routes.emplace (path.toStdString(), std::make_unique<Route>()).first->second; }
+
+    void run() override
+    {
+        while (! threadShouldExit())
+        {
+            std::unique_ptr<juce::StreamingSocket> client (listener.waitForNextConnection());
+            if (client == nullptr)
+                continue;
+            juce::String request;
+            char c;
+            while (! request.endsWith ("\r\n\r\n") && client->waitUntilReady (true, 2000) == 1 && client->read (&c, 1, true) == 1)
+                request += c;
+            const auto path = request.fromFirstOccurrenceOf (" ", false, false).upToFirstOccurrenceOf (" ", false, false);
+            const auto it = routes.find (path.toStdString());
+            auto send = [&] (const juce::String& head, const void* data, size_t size) {
+                client->write (head.toRawUTF8(), (int) head.getNumBytesAsUTF8());
+                if (size > 0)
+                    client->write (data, (int) size);
+            };
+            if (it == routes.end())
+            {
+                send ("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", nullptr, 0);
+                continue;
+            }
+            auto& r = *it->second;
+            if (request.containsIgnoreCase ("\r\nRange: bytes=0-0"))
+            {
+                ++r.heads;
+                send ("HTTP/1.1 206 Partial Content\r\nContent-Length: 1\r\nContent-Range: bytes 0-0/" + juce::String ((juce::int64) r.body.getSize())
+                          + "\r\nConnection: close\r\n\r\n",
+                      r.body.getData(), 1);
+                continue;
+            }
+            if (r.hits++ < r.failFirst || r.status != 200)
+            {
+                const auto code = r.status != 200 ? r.status : 503;
+                send ("HTTP/1.1 " + juce::String (code) + " Nope\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", nullptr, 0);
+                continue;
+            }
+            const auto length = r.claimedLength > 0 ? r.claimedLength : (juce::int64) r.body.getSize();
+            send ("HTTP/1.1 200 OK\r\nContent-Length: " + juce::String (length) + "\r\nConnection: close\r\n\r\n", r.body.getData(), r.body.getSize());
+        }
+    }
+
+private:
+    juce::StreamingSocket listener;
+    std::map<std::string, std::unique_ptr<Route>> routes;
+};
+
+juce::MemoryBlock namBody (int weights = 2000)
+{
+    juce::String json = "{\"version\": \"0.5.4\", \"architecture\": \"WaveNet\", \"config\": {}, \"weights\": [";
+    for (int i = 0; i < weights; ++i)
+        json << (i > 0 ? ", " : "") << "0.0123";
+    json << "]}";
+    return { json.toRawUTF8(), json.getNumBytesAsUTF8() };
+}
 } // namespace
 
 TEST ("tone3000: API answers are read into tones, pages, models and a sign-in code")
@@ -166,6 +254,7 @@ TEST ("tone3000: a stopped or failed download still writes the manifest for the 
     const auto tone = t3k::parseTone (juce::JSON::parse (toneJson));
     const t3k::Model m { 1, "Crunch 5", "http://127.0.0.1:1/crunch.nam", {} }; // nothing listens there
     juce::Array<juce::File> written;
+    client.retryDelayMs = 1;
     CHECK (client.download (tone, { m }, folder, [] (int, int) { return false; }, written).getErrorMessage() == "stopped");
     CHECK (t3k::readManifest (folder).licence == "t3k");
     folder.getChildFile (t3k::manifestName).deleteFile();
@@ -277,6 +366,8 @@ TEST ("tone3000: the window in the editor (screenshot)")
     // The second tone is downloaded already: its row gets the "in library" mark.
     const auto downloaded = t3k::folderFor (t3k::parseTone (second));
     CHECK (downloaded.createDirectory().wasOk());
+    downloaded.getChildFile ("Head.nam").replaceWithText ("{\"weights\": []}");
+    t3k::writeManifest (downloaded, t3k::parseTone (second), { downloaded.getChildFile ("Head.nam") });
     window.showPage (t3k::parsePage (juce::var (pageJson)));
     CHECK (! window.isInLibrary (0));
     CHECK (window.isInLibrary (1));
@@ -401,4 +492,201 @@ TEST ("tone3000: the Storage tab sizes the downloads, keeps the loaded one and n
     editor.reset();
     p.clearNam (AmpStackProcessor::ampSlot);
     base.deleteRecursively();
+}
+
+TEST ("tone3000: a download is checked before it counts: cut-off files are retried, then reported, never kept")
+{
+    // Whole and broken files as the check sees them.
+    const auto dir = juce::File::createTempFile ("t3k-complete");
+    dir.createDirectory();
+    const auto body = namBody (50);
+    auto nam = dir.getChildFile ("a.nam");
+    nam.replaceWithData (body.getData(), body.getSize());
+    CHECK (t3k::looksComplete (nam));
+    CHECK (t3k::looksComplete (nam, (juce::int64) body.getSize()));
+    CHECK (! t3k::looksComplete (nam, (juce::int64) body.getSize() + 10));
+    nam.replaceWithData (body.getData(), body.getSize() / 2); // cut off mid-way: no longer valid JSON
+    CHECK (! t3k::looksComplete (nam));
+    const auto part = dir.getChildFile (".a.nam.part");
+    part.replaceWithData (body.getData(), body.getSize());
+    CHECK (t3k::looksComplete (part, -1, ".nam"));
+    juce::MemoryOutputStream wav;
+    wav.write ("RIFF", 4);
+    wav.writeInt (1000); // claims 1008 bytes
+    wav.write ("WAVEfmt ", 8);
+    auto ir = dir.getChildFile ("b.wav");
+    ir.replaceWithData (wav.getData(), wav.getDataSize());
+    CHECK (! t3k::looksComplete (ir));
+    wav.writeRepeatedByte (0, 1000);
+    ir.replaceWithData (wav.getData(), wav.getDataSize());
+    CHECK (t3k::looksComplete (ir));
+    CHECK (t3k::isTransient (0) && t3k::isTransient (429) && t3k::isTransient (503) && ! t3k::isTransient (404) && ! t3k::isTransient (401));
+
+    // Four models against a local server: one fine, one that drops every time, one busy once, one missing.
+    TestServer server;
+    auto& ok = server.route ("/ok.nam");
+    ok.body = namBody();
+    auto& cut = server.route ("/cut.nam");
+    cut.body = namBody();
+    cut.body.setSize (cut.body.getSize() / 3);
+    cut.claimedLength = (juce::int64) namBody().getSize();
+    auto& busy = server.route ("/busy.nam");
+    busy.body = namBody();
+    busy.failFirst = 1;
+    auto& gone = server.route ("/gone.nam");
+    gone.status = 404;
+    server.start();
+    Library lib (juce::File::createTempFile ("t3k-settings"));
+    t3k::Client client (lib);
+    client.retryDelayMs = 1;
+    auto tone = t3k::parseTone (juce::JSON::parse (toneJson));
+    tone.models = 4;
+    juce::Array<t3k::Model> models;
+    models.add ({ 11, "Clean", server.url ("/ok.nam"), "standard" });
+    models.add ({ 12, "Cut", server.url ("/cut.nam"), "standard" });
+    models.add ({ 13, "Busy", server.url ("/busy.nam"), "standard" });
+    models.add ({ 14, "Gone", server.url ("/gone.nam"), "standard" });
+    const auto folder = dir.getChildFile ("Tone (34593)");
+    juce::Array<juce::File> written;
+    const auto r = client.download (tone, models, folder, nullptr, written);
+    INFO (r.getErrorMessage());
+    CHECK (r.failed() && r.getErrorMessage().contains ("2 of 4") && r.getErrorMessage().contains ("Cut") && r.getErrorMessage().contains ("Gone"));
+    CHECK (written.size() == 2);
+    CHECK (t3k::looksComplete (folder.getChildFile ("Clean.nam")) && t3k::looksComplete (folder.getChildFile ("Busy.nam")));
+    CHECK (! folder.getChildFile ("Cut.nam").exists() && ! folder.getChildFile ("Gone.nam").exists());
+    INFO ("hits: cut " << cut.hits.load() << ", busy " << busy.hits.load() << ", ok " << ok.hits.load());
+    CHECK (cut.hits == 3 && busy.hits == 2); // a dropped file gets three tries, a busy server a second one
+    CHECK (folder.findChildFiles (juce::File::findFiles, false, "*.part").isEmpty());
+    // The manifest knows two of the four models are in: the window shows "2 of 4 in", not "in library".
+    auto st = t3k::readStored (folder);
+    CHECK (st.models.size() == 2 && st.models.contains (11) && st.models.contains (13) && st.total == 4 && ! st.isComplete());
+
+    // Again, once the server is fine: what is there is not fetched again, the rest arrives and it is complete.
+    cut.claimedLength = -1;
+    cut.body = namBody();
+    gone.body = namBody();
+    gone.status = 200;
+    written.clear();
+    folder.getChildFile (".Cut.nam.part").replaceWithText ("left by a run that crashed");
+    int calls = 0;
+    CHECK (client.download (tone, models, folder, [&] (int, int) { ++calls; return true; }, written).wasOk());
+    CHECK (ok.hits == 1 && busy.hits == 2);
+    CHECK (written.size() == 4 && calls > 0);
+    CHECK (! folder.getChildFile (".Cut.nam.part").exists());
+    CHECK (t3k::readStored (folder).isComplete());
+
+    // The sizes come from a one-byte request, without downloading the file.
+    juce::Array<t3k::Model> sized { models[0], models[1] };
+    client.sizes (sized);
+    CHECK (sized[0].bytes == (juce::int64) namBody().getSize() && ok.heads == 1 && ok.hits == 1);
+    dir.deleteRecursively();
+}
+
+TEST ("tone3000: downloads are found by their manifest, also in a Sound kit folder two levels down")
+{
+    const auto root = juce::File::createTempFile ("t3k-roots");
+    const auto amps = root.getChildFile ("Amps");
+    const auto kitFolder = amps.getChildFile ("Bass").getChildFile ("Ampeg SVT-CL");
+    kitFolder.createDirectory();
+    kitFolder.getChildFile ("svt.nam").replaceWithText ("{\"weights\": []}");
+    auto tone = t3k::parseTone (juce::JSON::parse (toneJson));
+    t3k::writeManifest (kitFolder, tone, { kitFolder.getChildFile ("svt.nam") }, { 1 }, 3);
+    const auto old = amps.getChildFile ("Old (5)"); // a manifest from before the model ids: complete
+    old.createDirectory();
+    old.getChildFile ("x.nam").replaceWithText ("{}");
+    tone.id = 5;
+    t3k::writeManifest (old, tone, { old.getChildFile ("x.nam") });
+    const auto found = t3k::findStored ({ amps });
+    CHECK (found.size() == 2);
+    CHECK (found.at (34593).folder == kitFolder && found.at (34593).models.size() == 1 && ! found.at (34593).isComplete());
+    CHECK (found.at (5).isComplete() && found.at (5).files == 1 && found.at (5).bytes > 0);
+
+    // The window: the kit folder's tone shows as partly in, and a Download goes into that folder, not a new one.
+    AmpStackProcessor p;
+    Tone3000Panel panel (p);
+    panel.storageRoots = { amps };
+    panel.showPage (t3k::parsePage (juce::JSON::parse (juce::String ("{\"data\": [") + toneJson + "]}")));
+    CHECK (! panel.isInLibrary (0));
+    panel.showTone (t3k::parseTone (juce::JSON::parse (toneJson)), {});
+    CHECK (panel.targetFolder() == kitFolder);
+    t3k::writeManifest (kitFolder, t3k::parseTone (juce::JSON::parse (toneJson)), { kitFolder.getChildFile ("svt.nam") }, { 1, 2, 3 }, 3);
+    panel.refreshStored();
+    CHECK (panel.isInLibrary (0));
+    root.deleteRecursively();
+}
+
+TEST ("tone3000: the connect guide shows without a key, and sign-in problems read as what to do")
+{
+    AmpStackProcessor p;
+    Tone3000Panel panel (p);
+    auto& client = panel.getClient();
+    client.signOut();
+    client.setClientId ({});
+    const bool builtIn = client.getClientId().isNotEmpty();
+    if (! builtIn)
+    {
+        CHECK (panel.isGuideShown());
+        CHECK (panel.getConnectionText() == "No key yet");
+    }
+    client.setClientId ("pk_test");
+    panel.showGuide (false);
+    CHECK (! panel.isGuideShown());
+    CHECK (panel.getConnectionText() == "Not signed in");
+    panel.showGuide (true);
+    CHECK (panel.isGuideShown());
+    p.getLibrary().setText ("t3k_refresh", "r");
+    p.getLibrary().setText ("t3k_user", "Nikolas");
+    CHECK (panel.getConnectionText() == "Signed in as Nikolas");
+    CHECK (Tone3000Panel::signInProblem ("invalid_client").contains ("Publishable key"));
+    CHECK (Tone3000Panel::signInProblem ("no connection to tone3000.com").contains ("internet connection"));
+    CHECK (Tone3000Panel::signInProblem ("expired").contains ("Sign in"));
+    CHECK (Tone3000Panel::signInProblem ("declined").contains ("declined"));
+
+    if (const auto shotDir = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_SCREENSHOT", {}); shotDir.isNotEmpty())
+    {
+        client.signOut();
+        panel.setSize (1200, 760);
+        panel.showGuide (true);
+        panel.setVisible (true);
+        const auto file = juce::File (shotDir).getChildFile ("ampstack-TONE3000-connect.png");
+        file.deleteFile();
+        juce::FileOutputStream stream (file);
+        juce::PNGImageFormat().writeImageToStream (panel.createComponentSnapshot (panel.getLocalBounds(), true, 1.0f), stream);
+    }
+    client.signOut();
+    client.setClientId ({});
+}
+
+TEST ("tone3000: Download all in the Sound kit lists only the TONE3000 items that are missing or incomplete")
+{
+    AmpStackProcessor p;
+    KitPanel kit (p);
+    const auto before = kit.itemsToDownload();
+    for (auto* item : before)
+        CHECK (t3k::toneIdFromUrl (item->url) > 0); // never the OpenAIR spaces
+    // One item with its files from the browser (no manifest): done. Another downloaded in part: still listed.
+    const KitItem* deluxe = nullptr;
+    const KitItem* plexi = nullptr;
+    for (const auto& item : soundKit())
+        if (juce::String (item.id) == "deluxe") deluxe = &item;
+        else if (juce::String (item.id) == "plexi") plexi = &item;
+    const auto deluxeDir = Library::dataDirectory().getChildFile (deluxe->folder);
+    const auto plexiDir = Library::dataDirectory().getChildFile (plexi->folder);
+    deluxeDir.createDirectory();
+    plexiDir.createDirectory();
+    deluxeDir.getChildFile ("deluxe.nam").replaceWithText ("{}");
+    plexiDir.getChildFile ("plexi.nam").replaceWithText ("{}");
+    t3k::Tone tone;
+    tone.id = t3k::toneIdFromUrl (plexi->url);
+    t3k::writeManifest (plexiDir, tone, { plexiDir.getChildFile ("plexi.nam") }, { 1 }, 11);
+    const auto after = kit.itemsToDownload();
+    CHECK (! after.contains (deluxe));
+    CHECK (after.contains (plexi));
+    // Not signed in: it asks for the sign-in instead of starting.
+    bool asked = false;
+    kit.onSignInNeeded = [&] { asked = true; };
+    kit.downloadAll();
+    CHECK (asked && ! kit.isDownloadingAll() && kit.getAllStatus().contains ("sign-in"));
+    deluxeDir.deleteRecursively();
+    plexiDir.deleteRecursively();
 }

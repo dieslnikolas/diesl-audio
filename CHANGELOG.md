@@ -2,6 +2,26 @@
 
 ## 2026-12-07
 
+- **TONE3000 downloads stick the first time.** A download that broke off was saved as if it were whole (the
+  capture then failed to load and had to be downloaded again), and a connection that dropped on a short file was
+  reported as "TONE3000 answered 200" without another try. Now every file is checked before it counts (its size,
+  and a capture must be whole JSON), a dropped or busy download gets three tries, and one failed model no longer
+  stops the rest: the message names each one that failed and why. Files are written as hidden `.part` files until
+  they are whole, so a run cut short leaves nothing the library would take for a capture. A model that is already
+  there in one piece is not fetched again.
+- **TONE3000 window knows what you have.** The "in library" mark reads the downloads' manifests, so tones in the
+  Sound kit's folders count too, a partial download shows as "3 of 10 in" instead of looking complete, and Download
+  on a tone you have in part fills the same folder instead of starting a copy. The list shows the size on disk, the
+  preview the size of each model and the total (asked from TONE3000's file host without downloading).
+- **Connecting TONE3000 is guided.** Without a key the window shows four steps: open tone3000.com/settings, copy the
+  Publishable key, paste it (Paste button), Save and sign in, which also checks the key. A dot in the top bar shows
+  the state (no key, not signed in, signed in, problem), the **?** button opens the steps again, and sign-in errors
+  say what to do (wrong key, no connection, expired code, declined).
+- **Sound kit: Download all.** One button downloads every TONE3000 item that is missing or incomplete, one after
+  another, with progress, skipping what is there and going on past a failure (named at the end; press it again to
+  retry). Without a sign-in it opens the TONE3000 window on its connect steps. Rows show their size on disk.
+- The Storage tab no longer leaves the tone list and the search box showing under it.
+
 - **Diesl Mix in Reaper:** the group input showed up as plain stereo, so routing the groups to 3-10 could not work. It
   now has its 8 channels (declared as 7.1) and refuses a mono / stereo layout there.
 - All open factory branches merged into `main` and installed locally; **the tests were not built or run**. Where two
