@@ -33,7 +33,8 @@ namespace
 } // namespace
 
 // Main stereo in / out; a module that ducks gets a sidechain input too, off until the host routes it (Diesl Mix: one
-// input with the group buses, up to 8 channels). An instrument has a stereo output only.
+// input with the group buses, up to 8 channels). An instrument has a stereo output only. The 8 channels are declared
+// as 7.1: VST3 has no discrete layout, so a host would only see a stereo input.
 juce::AudioProcessor::BusesProperties ModuleProcessor::busesFor (const EffectModule& m)
 {
     if (m.isInstrument())
@@ -42,7 +43,7 @@ juce::AudioProcessor::BusesProperties ModuleProcessor::busesFor (const EffectMod
                      .withInput ("Input", juce::AudioChannelSet::stereo(), true)
                      .withOutput ("Output", juce::AudioChannelSet::stereo(), true);
     if (const int n = m.getSidechainChannels(); m.wantsSidechain())
-        buses = buses.withInput (n > 2 ? "Groups" : "Sidechain", n > 2 ? juce::AudioChannelSet::discreteChannels (n) : juce::AudioChannelSet::stereo(), false);
+        buses = buses.withInput (n > 2 ? "Groups" : "Sidechain", n > 2 ? juce::AudioChannelSet::create7point1() : juce::AudioChannelSet::stereo(), false);
     return buses;
 }
 
@@ -109,8 +110,11 @@ bool ModuleProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     if (layouts.inputBuses.size() > 1)
     {
         const auto side = layouts.getChannelSet (true, 1);
-        sideOk = side.isDisabled() || side == juce::AudioChannelSet::mono() || side == juce::AudioChannelSet::stereo()
-                 || (side.size() > 2 && side.size() <= module->getSidechainChannels());
+        // A module with more than a stereo sidechain refuses mono / stereo there: Reaper proposes stereo first, and
+        // accepting it would hide the other channels.
+        const int most = module->getSidechainChannels();
+        sideOk = side.isDisabled() || (most <= 2 && (side == juce::AudioChannelSet::mono() || side == juce::AudioChannelSet::stereo()))
+                 || (side.size() > 2 && side.size() <= most);
     }
     return inOk && outOk && sideOk && in.size() <= out.size();
 }

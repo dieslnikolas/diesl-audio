@@ -2,6 +2,8 @@
 
 ## 2026-12-07
 
+- **Diesl Mix in Reaper:** the group input showed up as plain stereo, so routing the groups to 3-10 could not work. It
+  now has its 8 channels (declared as 7.1) and refuses a mono / stereo layout there.
 - All open factory branches merged into `main` and installed locally; **the tests were not built or run**. Where two
   branches did the same thing they were joined by hand: one Sound kit scroll, five tabs in the TONE3000 window
   (Storage next to Favourites and Downloaded), and one publisher to the shared registry, which now publishes level
