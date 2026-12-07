@@ -42,6 +42,7 @@ inline ChainSpec bassStackSpec()
         return m;
     };
     spec.afterOutput = 1;
+    spec.group = InstanceRegistry::bass;
     spec.groups = { { "IN", 3 }, { "TONE", 3 }, { "OUT", 1 } };
 
     using G = GateModule::ids;

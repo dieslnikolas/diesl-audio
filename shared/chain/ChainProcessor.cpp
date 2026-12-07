@@ -204,6 +204,7 @@ void ChainProcessor::prepareToPlay (double sr, int samplesPerBlock)
         g->reset (sr, 0.03);
     inGain.setCurrentAndTargetValue (dbToGain (inGainParam->load()));
     outGain.setCurrentAndTargetValue (dbToGain (outGainParam->load()));
+    registry.prepare (sampleRate);
     setLatencySamples (computeLatency());
 }
 
@@ -251,7 +252,9 @@ void ChainProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start, 
             return;
         }
     }
-    inGain.setTargetValue (dbToGain (inGainParam->load()));
+    // Bypassed by another instance (Diesl Mix): the gains go to 0 dB and every block passes the signal through.
+    const bool bypassed = registry.isBypassed();
+    inGain.setTargetValue (bypassed ? 1.0f : dbToGain (inGainParam->load()));
     applyGain (pair, 2, n, inGain);
 
     // The sidechain bus, when the host feeds it, sits after the main input in the buffer.
@@ -265,7 +268,7 @@ void ChainProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start, 
 
     auto run = [&] (size_t i) {
         auto& m = *modules[i];
-        const bool on = m.isOn();
+        const bool on = m.isOn() && ! bypassed;
         if (on && ! wasOn[i])
             m.reset();
         wasOn[i] = on;
@@ -284,7 +287,7 @@ void ChainProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start, 
     const size_t beforeOutput = modules.size() - (size_t) juce::jlimit (0, (int) modules.size(), spec.afterOutput);
     for (size_t i = 0; i < beforeOutput; ++i)
         run (i);
-    outGain.setTargetValue (dbToGain (outGainParam->load()));
+    outGain.setTargetValue (bypassed ? 1.0f : dbToGain (outGainParam->load()));
     applyGain (pair, 2, n, outGain);
     for (size_t i = beforeOutput; i < modules.size(); ++i)
         run (i);
@@ -292,6 +295,7 @@ void ChainProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start, 
     if (channels < 2)
         for (int i = 0; i < n; ++i)
             pair[0][i] = 0.5f * (pair[0][i] + pair[1][i]);
+    registry.process (pair, channels < 2 ? 1 : 2, n);
     for (int c = 0; c < std::min (channels, 2); ++c)
         storeMax (outputPeak, buffer.getMagnitude (c, start, n));
 }
@@ -300,7 +304,7 @@ int ChainProcessor::computeLatency() const
 {
     int latency = 0;
     for (const auto& m : modules)
-        if (m->isOn())
+        if (m->isOn() && ! registry.isBypassed())
             latency += m->getLatencySamples();
     return latency;
 }
@@ -342,6 +346,7 @@ void ChainProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto xml = state.copyState().createXml();
     xml->setAttribute ("block", selectedBlock);
     xml->setAttribute ("preset", currentPreset);
+    xml->setAttribute ("group", registry.getGroup());
     for (auto& m : modules)
     {
         auto* extra = xml->createNewChildElement ("EXTRA");
@@ -359,6 +364,8 @@ void ChainProcessor::setStateInformation (const void* data, int sizeInBytes)
     selectedBlock = juce::jlimit (0, (int) modules.size() - 1, xml->getIntAttribute ("block", 0));
     currentPreset = xml->getStringAttribute ("preset");
     xml->removeAttribute ("preset");
+    registry.setGroup (xml->getIntAttribute ("group", spec.group));
+    xml->removeAttribute ("group");
     for (auto& m : modules)
         if (auto* extra = xml->getChildByAttribute ("module", m->getInfo().shortName))
             m->loadExtraState (*extra);

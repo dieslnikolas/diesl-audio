@@ -23,6 +23,12 @@
   tone, a gear filter (amps, full rigs, pedals, cabinet IRs), paging for long lists, the tone's picture, download and
   favourite counts, **Sign out**, and an "in library" mark on tones you have already downloaded. The menu's TONE3000
   link and the library's "Get more" link open the window instead of the browser.
+- **Every Diesl plugin shows up in the shared registry**: each module plugin (Diesl Comp, EQ, ...) and VoxStack and
+  BassStack tell the other Diesl instances their track name, a group (Drums, Bass, Guitars or Vox), their output
+  level and a 16-band spectrum, ten times a second. Pick the group in a module plugin's top bar, or in VoxStack's and
+  BassStack's menu under "Group in Diesl Mix"; it is saved with the project, and VoxStack starts as Vox, BassStack as
+  Bass. Another instance (Diesl Mix, next) can set an instance's gain or bypass it; those are not saved with the
+  project. AmpStack does not take part yet.
 - **Diesl Synth: 33 new presets**, simple and ready to use in a song: 11 **Ambient** (Warm pad, Dark drone, Shimmer
   swell, Breathing choir, Slow strings, Sine bells, Frozen air, Organ haze, Soft echo pluck, Sub drone, Evolving
   glass), 11 **Synthwave** (Outrun bass, Night drive lead, Juno pad, Brass stab, Neon pluck, Retro sub bass, Hero

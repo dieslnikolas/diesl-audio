@@ -3,6 +3,7 @@
 #include "shared/core/DspMath.h"
 #include "shared/core/SignalTap.h"
 #include "shared/core/EffectModule.h"
+#include "shared/plugin/RegistryLink.h"
 #include "shared/presets/BlockPresets.h"
 
 #include <functional>
@@ -30,6 +31,8 @@ struct ChainSpec
     // A second stereo input (channels 3/4 in Reaper) for the modules that take a sidechain (VoxStack's Vocoder
     // plays a synth from it). Off until the host routes something there.
     bool sidechain = false;
+    // The Diesl Mix group a new instance starts in (InstanceRegistry::vox for VoxStack); the user can change it.
+    int group = InstanceRegistry::none;
 };
 
 // A chain of shared modules as one plugin: input gain, the modules in order (each with its on/off), output gain,
@@ -70,6 +73,7 @@ public:
 
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
+    void updateTrackProperties (const TrackProperties& properties) override { registry.setTrackName (properties.name.value_or (juce::String())); }
 
     const ChainSpec& getSpec() const { return spec; }
     juce::AudioProcessorValueTreeState& getState() { return state; }
@@ -77,6 +81,9 @@ public:
     EffectModule& getModule (int i) { return *modules[(size_t) i]; }
     // The chain presets: every module's parameters and the output, the space of the Reverb with them.
     BlockPresetSpec chainPresetSpec();
+    // This instance in the shared registry (Diesl Mix sees its level and group, and can set its gain or bypass it);
+    // the group is saved with the project.
+    RegistryLink& getRegistryLink() { return registry; }
 
     // Peaks since the editor last took them.
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f };
@@ -135,6 +142,7 @@ private:
     bool lowLatency = false;
     juce::AudioProcessLoadMeasurer loadMeasurer;
     std::vector<float> tunerMono;
+    RegistryLink registry { spec.name, spec.group };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChainProcessor)
 };

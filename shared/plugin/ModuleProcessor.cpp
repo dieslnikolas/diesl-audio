@@ -101,6 +101,7 @@ void ModuleProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     module->prepare (sampleRate, maxBlock, std::max (1, getTotalNumOutputChannels()));
     module->reset();
     wasOn = module->isOn();
+    registry.prepare (sampleRate);
     setLatencySamples (module->getLatencySamples());
 }
 
@@ -129,8 +130,9 @@ void ModuleProcessor::processChunk (juce::AudioBuffer<float>& buffer, const juce
     const int channels = std::min (buffer.getNumChannels(), std::max (1, getMainBusNumOutputChannels()));
     storeMax (inputPeak, peakOf (buffer, channels, start, n));
 
-    // A module that was off has stale state (filters, envelopes); clear it when it comes back.
-    const bool isOn = module->isOn();
+    // A module that was off has stale state (filters, envelopes); clear it when it comes back. Another instance
+    // (Diesl Mix) can bypass it through the registry.
+    const bool isOn = module->isOn() && ! registry.isBypassed();
     if (isOn && ! wasOn)
         module->reset();
     wasOn = isOn;
@@ -177,6 +179,10 @@ void ModuleProcessor::processChunk (juce::AudioBuffer<float>& buffer, const juce
     else
         module->processBypassed();
 
+    float* out[2] {};
+    for (int c = 0; c < std::min (channels, 2); ++c)
+        out[c] = buffer.getWritePointer (c, start);
+    registry.process (out, std::min (channels, 2), n);
     storeMax (outputPeak, peakOf (buffer, channels, start, n));
 }
 
@@ -194,6 +200,7 @@ void ModuleProcessor::getStateInformation (juce::MemoryBlock& destData)
         module->saveExtraState (*xml);
         if (module->supportsLowLatency())
             xml->setAttribute ("lowLatency", lowLatency);
+        xml->setAttribute ("group", registry.getGroup());
         copyXmlToBinary (*xml, destData);
     }
 }
@@ -218,8 +225,10 @@ void ModuleProcessor::setStateInformation (const void* data, int sizeInBytes)
                     child.setProperty ("value", value, nullptr);
                     tree.appendChild (child, nullptr);
                 }
+        tree.removeProperty ("group", nullptr);
         state.replaceState (tree);
         module->loadExtraState (*xml);
+        registry.setGroup (xml->getIntAttribute ("group", InstanceRegistry::none));
         if (module->supportsLowLatency())
             setLowLatency (xml->getBoolAttribute ("lowLatency", false));
         setLatencySamples (module->getLatencySamples());
@@ -249,6 +258,15 @@ ModuleEditor::ModuleEditor (ModuleProcessor& p)
         };
         addAndMakeVisible (lowLatencyButton);
     }
+    groupBox.addItemList (RegistryLink::groupNames(), 1);
+    groupBox.setSelectedItemIndex (p.getRegistryLink().getGroup(), juce::dontSendNotification);
+    groupBox.setTooltip ("Group: which lane of Diesl Mix this track belongs to (Drums, Bass, Guitars, Vox). Saved with the project.");
+    groupBox.setColour (juce::ComboBox::backgroundColourId, palette::panelRaised);
+    groupBox.setColour (juce::ComboBox::outlineColourId, palette::outline);
+    groupBox.setColour (juce::ComboBox::textColourId, palette::text);
+    groupBox.setColour (juce::ComboBox::arrowColourId, palette::textDim);
+    groupBox.onChange = [this] { processor.getRegistryLink().setGroup (groupBox.getSelectedItemIndex()); };
+    addAndMakeVisible (groupBox);
     if (! p.getModule().isInstrument())
         addAndMakeVisible (inMeter);
     addAndMakeVisible (outMeter);
@@ -276,8 +294,7 @@ void ModuleEditor::paint (juce::Graphics& g)
     g.fillAll (palette::background);
 
     // Top bar: the brand mark with the plugin's name (as AmpStack and VoxStack), meters.
-    auto bar = getLocalBounds().removeFromTop (52).reduced (20, 0);
-    paintBrand (g, bar.removeFromLeft (300), juce::String (info.pluginName).fromFirstOccurrenceOf (" ", false, false), colour);
+    paintBrand (g, brandArea, juce::String (info.pluginName).fromFirstOccurrenceOf (" ", false, false), colour);
     g.setColour (palette::textDim);
     g.setFont (DieslLookAndFeel::font (11.5f, true));
     if (! processor.getModule().isInstrument())
@@ -311,6 +328,9 @@ void ModuleEditor::resized()
     auto meters = bar.removeFromRight (2 * 150 + 20).withSizeKeepingCentre (2 * 150 + 20, 10);
     meterLabels = meters.withY (meters.getY() - 16).withHeight (14);
     lowLatencyButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (38, 36));
+    bar.removeFromRight (10);
+    groupBox.setBounds (bar.removeFromRight (120).withSizeKeepingCentre (120, 28));
+    brandArea = bar.withTrimmedRight (10).withWidth (std::min (300, bar.getWidth() - 10));
     inMeter.setBounds (meters.removeFromLeft (150));
     meters.removeFromLeft (20);
     outMeter.setBounds (meters.removeFromLeft (150));

@@ -19,6 +19,7 @@
 #include "shared/modules/mix/MixModule.h"
 #include "shared/modules/space/SpaceModule.h"
 #include "shared/modules/drumbus/DrumBusModule.h"
+#include "shared/tests/AllocationCounter.h"
 #include "shared/tests/ModuleTestHelpers.h"
 
 using namespace diesl;
@@ -171,4 +172,99 @@ TEST ("module plugins: editor opens and renders")
             juce::PNGImageFormat().writeImageToStream (image, stream);
         }
     }
+}
+
+TEST ("registry link: publishes the output's level and spectrum, the track name and group, and applies posted commands")
+{
+    InstanceRegistry registry { juce::File() };
+    RegistryLink link ("Diesl Comp", InstanceRegistry::none, registry);
+    CHECK (link.getSlot() >= 0);
+    link.prepare (sr);
+
+    // A 1 kHz sine of 0.5 is -9 dB RMS; its band is the loudest.
+    auto l = sine (1000.0, sr, 8192, 0.5f), r = l;
+    float* ch[2] { l.data(), r.data() };
+    link.process (ch, 2, 8192);
+    link.tick();
+    auto seen = registry.list();
+    CHECK (seen.size() == 1);
+    if (seen.size() == 1)
+    {
+        CHECK (seen[0].plugin == "Diesl Comp" && seen[0].name == "Diesl Comp" && seen[0].group == InstanceRegistry::none);
+        CHECK_NEAR (seen[0].levelDb, -9.03, 0.2);
+        const auto loudest = std::max_element (seen[0].spectrumDb.begin(), seen[0].spectrumDb.end()) - seen[0].spectrumDb.begin();
+        CHECK (loudest == 9); // 974 Hz - 1.5 kHz
+    }
+
+    // Nothing processed since the last tick (the host stopped): silence, but still alive.
+    link.tick();
+    seen = registry.list();
+    CHECK (seen.size() == 1 && seen[0].levelDb == -100.0f);
+
+    link.setTrackName ("Lead vox");
+    link.setGroup (InstanceRegistry::vox);
+    link.tick();
+    seen = registry.list();
+    CHECK (seen.size() == 1 && seen[0].name == "Lead vox" && seen[0].group == InstanceRegistry::vox);
+    link.setTrackName ({});
+    CHECK (registry.list()[0].name == "Diesl Comp");
+
+    // Diesl Mix turns it down 6 dB: after the ramp the output is half.
+    registry.post (link.getSlot(), InstanceRegistry::Command::gainDb, -6.0206f);
+    link.tick();
+    CHECK_NEAR (link.getPostedGainDb(), -6.0206, 1.0e-4);
+    l = sine (1000.0, sr, 9600, 0.5f);
+    r = l;
+    float* again[2] { l.data(), r.data() };
+    allocations = 0;
+    countAllocations = true;
+    for (int start = 0; start < 9600; start += 480)
+    {
+        float* block[2] { again[0] + start, again[1] + start };
+        link.process (block, 2, 480);
+    }
+    countAllocations = false;
+    CHECK (allocations.load() == 0);
+    CHECK_NEAR (rms (l, 4800), 0.5f / std::sqrt (2.0f) * 0.5f, 1.0e-3);
+
+    registry.post (link.getSlot(), InstanceRegistry::Command::bypass, 1.0f);
+    link.tick();
+    CHECK (link.isBypassed());
+    registry.post (link.getSlot(), InstanceRegistry::Command::bypass, 0.0f);
+    link.tick();
+    CHECK (! link.isBypassed());
+}
+
+TEST ("module plugins: in the registry, the group in the state, a posted bypass passes through")
+{
+    auto& registry = InstanceRegistry::shared();
+    ModuleProcessor p (std::make_unique<SaturationModule>());
+    auto& link = p.getRegistryLink();
+    CHECK (link.getSlot() >= 0);
+    juce::AudioProcessor::TrackProperties track;
+    track.name = "Bass DI";
+    p.updateTrackProperties (track);
+    link.setGroup (InstanceRegistry::bass);
+    link.tick();
+    bool found = false;
+    for (const auto& info : registry.list())
+        if (info.slot == link.getSlot())
+            found = info.plugin == "Diesl Saturatio" /* the registry keeps 15 bytes */ && info.name == "Bass DI" && info.group == InstanceRegistry::bass;
+    CHECK (found);
+
+    juce::MemoryBlock blob;
+    p.getStateInformation (blob);
+    ModuleProcessor q (std::make_unique<SaturationModule>());
+    q.setStateInformation (blob.getData(), (int) blob.getSize());
+    CHECK (q.getRegistryLink().getGroup() == InstanceRegistry::bass);
+
+    // Saturation on changes the signal; bypassed from Diesl Mix it is a bit-exact pass-through.
+    setParam (q.getState(), q.getModule().getInfo().enableId, 1.0f);
+    q.prepareToPlay (sr, 256);
+    registry.post (q.getRegistryLink().getSlot(), InstanceRegistry::Command::bypass, 1.0f);
+    q.getRegistryLink().tick();
+    auto l = sine (330.0, sr, 4000, 0.3f), r = sine (440.0, sr, 4000, 0.2f);
+    const auto l0 = l, r0 = r;
+    runStereo (q, l, r, 256);
+    CHECK (l == l0 && r == r0);
 }

@@ -55,6 +55,7 @@ inline ChainSpec voxStackSpec()
     };
     spec.sidechain = true; // channels 3/4: a synth for the Vocoder's Sidechain carrier
     spec.afterOutput = 1; // the limiter is the very last thing, after the Output level
+    spec.group = InstanceRegistry::vox;
     // The strip's groups: clean up and shape the voice, change it, put it in a space, the safety at the end.
     spec.groups = { { "VOICE", 6 }, { "EFFECTS", 3 }, { "SPACE", 2 }, { "OUT", 1 } };
 
