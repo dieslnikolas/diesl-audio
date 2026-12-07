@@ -11,13 +11,15 @@ namespace ampstack
 namespace
 {
     constexpr int top = 128;
+    constexpr int scrollBar = 8;
 }
 
 // Rows shrink when the window holds more of them (the OpenAIR spaces came after the amps and cabs, the pedal
-// and more amps after that); below 34 px a row puts its title and detail on one line.
+// and more amps after that); below 34 px a row puts its title and detail on one line. Below 30 px the list
+// scrolls instead.
 int KitPanel::rowHeight() const
 {
-    return juce::jlimit (26, 48, (getHeight() - top - 96) / std::max (1, rows.size()));
+    return juce::jlimit (30, 48, view.getHeight() / std::max (1, rows.size()));
 }
 
 KitPanel::KitPanel (AmpStackProcessor& p) : processor (p)
@@ -48,10 +50,14 @@ KitPanel::KitPanel (AmpStackProcessor& p) : processor (p)
         };
         row->check.setTooltip ("Tries every file: captures must load, IRs must read, and each preset using this folder must find its file.");
         row->check.onClick = [this, row] { check (*row); };
-        addAndMakeVisible (row->download);
-        addAndMakeVisible (row->folder);
-        addAndMakeVisible (row->check);
+        list.addAndMakeVisible (row->download);
+        list.addAndMakeVisible (row->folder);
+        list.addAndMakeVisible (row->check);
     }
+    view.setViewedComponent (&list, false);
+    view.setScrollBarsShown (true, false);
+    view.setScrollBarThickness (scrollBar);
+    addAndMakeVisible (view);
 
     closeButton.onClick = [this] { if (onClose) onClose(); };
     addAndMakeVisible (closeButton);
@@ -180,8 +186,10 @@ void KitPanel::check (Row& row)
 
 int KitPanel::rowAt (int y) const
 {
-    const int i = (y - top) / rowHeight();
-    return y >= top && i < rows.size() ? i : -1;
+    if (y < view.getY() || y >= view.getBottom())
+        return -1;
+    const int i = (y - view.getY() + view.getViewPositionY()) / rowHeight();
+    return i < rows.size() ? i : -1;
 }
 
 int KitPanel::nextMissing() const
@@ -200,8 +208,11 @@ bool KitPanel::isInterestedInFileDrag (const juce::StringArray& files)
     return false;
 }
 
-void KitPanel::fileDragMove (const juce::StringArray&, int, int y)
+void KitPanel::fileDragMove (const juce::StringArray&, int x, int y)
 {
+    // Near the top or bottom edge of the list a drag scrolls it, so every row can take a drop.
+    if (view.autoScroll (x - view.getX(), y - view.getY(), 24, 12))
+        list.repaint();
     if (const int row = rowAt (y); row != dragRow)
     {
         dragRow = row;
@@ -322,14 +333,17 @@ void KitPanel::paint (juce::Graphics& g)
     {
         g.setFont (DieslLookAndFeel::font (13.0f));
         g.setColour (dropProblem ? palette::off : palette::on);
-        g.drawFittedText (dropMessage, juce::Rectangle<int> (40, top + rows.size() * rowHeight() + 4, getWidth() - 80, 36),
+        g.drawFittedText (dropMessage, juce::Rectangle<int> (40, view.getBottom() + 4, getWidth() - 80, 36),
                           juce::Justification::topLeft, 2);
     }
+}
 
+void KitPanel::paintRows (juce::Graphics& g)
+{
     for (int i = 0; i < rows.size(); ++i)
     {
         const auto* row = rows[i];
-        auto line = juce::Rectangle<int> (40, top + i * rowHeight(), getWidth() - 80, rowHeight() - 6);
+        auto line = juce::Rectangle<int> (0, i * rowHeight(), list.getWidth(), rowHeight() - 6);
         g.setColour (palette::panel);
         g.fillRoundedRectangle (line.toFloat(), 8.0f);
         // The row a drag would drop into, or else the next item to get.
@@ -399,9 +413,12 @@ void KitPanel::paint (juce::Graphics& g)
 
 void KitPanel::resized()
 {
+    // The list ends above the drop message line and the bottom bar; its scroll bar sits in the right margin.
+    view.setBounds (40, top, getWidth() - 80 + scrollBar + 6, std::max (0, getHeight() - top - 96));
+    list.setSize (getWidth() - 80, rows.size() * rowHeight());
     for (int i = 0; i < rows.size(); ++i)
     {
-        auto line = juce::Rectangle<int> (40, top + i * rowHeight(), getWidth() - 80, rowHeight() - 6);
+        auto line = juce::Rectangle<int> (0, i * rowHeight(), list.getWidth(), rowHeight() - 6);
         auto buttons = line.removeFromRight (420).reduced (6, rowHeight() > 40 ? 8 : (rowHeight() > 30 ? 5 : 1));
         rows[i]->check.setBounds (buttons.removeFromRight (110));
         buttons.removeFromRight (8);
