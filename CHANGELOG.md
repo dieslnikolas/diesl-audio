@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-07
+
+- All open factory branches merged into `main` and installed locally; **the tests were not built or run**. Where two
+  branches did the same thing they were joined by hand: one Sound kit scroll, five tabs in the TONE3000 window
+  (Storage next to Favourites and Downloaded), and one publisher to the shared registry, which now publishes level
+  and band levels from the audio thread. An IR file dropped on the Sound kit is never taken for an amp.
+
 ## 2026-12-02
 
 - **Diesl Space**: the sidechain hints (the plot's "No source on the sidechain" and the Amount help) name the
