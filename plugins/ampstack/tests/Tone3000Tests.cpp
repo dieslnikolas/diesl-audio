@@ -2,9 +2,11 @@
 
 #include "PluginEditor.h"
 #include "SoundKit.h"
+#include "Storage.h"
 #include "Tone3000.h"
 #include "ui/KitPanel.h"
 #include "ui/Tone3000Panel.h"
+#include "shared/core/LibraryFolder.h"
 
 using namespace ampstack;
 
@@ -277,4 +279,89 @@ TEST ("tone3000: the window in the editor (screenshot)")
     window.setOpen (false);
     client.signOut();
     client.setClientId ({});
+}
+
+TEST ("tone3000: the Storage tab sizes the downloads, keeps the loaded one and names what Remove unused deletes")
+{
+    AmpStackProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    // Own roots under the test library: the default ones may be links to the real downloads.
+    const auto base = diesl::libraryFolder().getChildFile ("StorageWindow");
+    base.deleteRecursively();
+    const auto amps = base.getChildFile ("Amps");
+    auto pack = [&amps] (const juce::String& name, int id, int bytes) {
+        const auto folder = amps.getChildFile (name + " (" + juce::String (id) + ")");
+        folder.createDirectory();
+        const auto file = folder.getChildFile ("Crunch.nam");
+        if (bytes > 0)
+        {
+            juce::MemoryBlock data ((size_t) bytes, true);
+            file.replaceWithData (data.getData(), data.getSize());
+        }
+        else
+            juce::File (NAM_EXAMPLE_MODELS).getChildFile ("wavenet_a1_standard.nam").copyFileTo (file);
+        t3k::Tone tone;
+        tone.id = id;
+        tone.title = name;
+        tone.creator = "The Capturer";
+        t3k::writeManifest (folder, tone, { file });
+        return folder;
+    };
+    const auto loaded = pack ("Loaded amp", 1, 0);
+    const auto big = pack ("Unused big", 2, 3000000);
+    const auto small = pack ("Unused small", 3, 2000);
+
+    // Only the processor's loaded file keeps "Loaded amp": no preset or favourite names it.
+    p.loadModel (loaded.getChildFile ("Crunch.nam"));
+    CHECK (p.waitForModel (10000));
+
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    auto* e = dynamic_cast<AmpStackEditor*> (editor.get());
+    CHECK (e != nullptr);
+    if (e == nullptr)
+        return;
+    e->setKitOpen (false);
+    auto& window = e->getTone3000();
+    window.storageRoots = { amps };
+    window.setOpen (true);
+    window.showStorageTab();
+    CHECK (window.isStorageShown());
+    for (int i = 0; i < 200 && window.getPacks().size() != 3; ++i)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+    const auto packs = window.getPacks();
+    CHECK (packs.size() == 3);
+    CHECK (packs.size() == 3 && packs[0].folder == big); // largest first
+    auto inUse = [&packs] (const juce::File& f) {
+        for (const auto& pk : packs)
+            if (pk.folder == f)
+                return pk.inUse;
+        return false;
+    };
+    CHECK (inUse (loaded) && ! inUse (big) && ! inUse (small));
+
+    // The question names every pack it deletes and leaves the loaded one out.
+    const auto question = window.removeUnusedQuestion();
+    CHECK (question.contains ("2 downloads"));
+    CHECK (question.contains ("Unused big (Amps, 2.9 MB)") && question.contains ("Unused small (Amps, 2 KB)"));
+    CHECK (! question.contains ("Loaded amp"));
+
+    if (const auto shotDir = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_SCREENSHOT", {}); shotDir.isNotEmpty())
+    {
+        const auto file = juce::File (shotDir).getChildFile ("ampstack-TONE3000-storage.png");
+        file.deleteFile();
+        juce::FileOutputStream stream (file);
+        juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), stream);
+    }
+
+    CHECK (window.removeUnused() >= 3002000);
+    CHECK (! big.exists() && ! small.exists());
+    CHECK (loaded.getChildFile ("Crunch.nam").existsAsFile());
+    CHECK (window.getPacks().size() == 1);
+    CHECK (window.removeUnusedQuestion().isEmpty());
+    CHECK (window.getStatus().contains ("Removed 2 downloads"));
+
+    window.setOpen (false);
+    editor.reset();
+    p.clearNam (AmpStackProcessor::ampSlot);
+    base.deleteRecursively();
 }

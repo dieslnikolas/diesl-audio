@@ -15,6 +15,10 @@
   name says so, not to the amp head or the cab of the same name.
 - **AmpStack: the Sound kit panel scrolls**, so the kit can grow past what fits on screen. Opening it scrolls to the
   next missing item, and dragging a file near the list's edge scrolls it.
+- **AmpStack: Storage tab in the TONE3000 window.** It lists your TONE3000 downloads largest first with the size of
+  each, the total, and an IN USE badge on the packs that a preset, a favourite or the files playing now use.
+  **Remove unused** shows the space it frees and asks first, naming every pack it deletes (title, folder, size);
+  packs in use and your own captures are never touched. It works without signing in.
 - **Diesl Synth: 33 new presets**, simple and ready to use in a song: 11 **Ambient** (Warm pad, Dark drone, Shimmer
   swell, Breathing choir, Slow strings, Sine bells, Frozen air, Organ haze, Soft echo pluck, Sub drone, Evolving
   glass), 11 **Synthwave** (Outrun bass, Night drive lead, Juno pad, Brass stab, Neon pluck, Retro sub bass, Hero
