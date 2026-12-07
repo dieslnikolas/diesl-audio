@@ -254,8 +254,32 @@ TEST ("tone3000: the window in the editor (screenshot)")
     e->setKitOpen (false);
     auto& window = e->getTone3000();
 
-    // A page as the API gives it, then a signed-in look; nothing here reaches the network.
-    window.showPage (t3k::parsePage (juce::JSON::parse (juce::String ("{\"data\": [") + toneJson + "]}")));
+    // A page of tones as the API gives it, then a signed-in look; nothing here reaches the network.
+    auto second = juce::JSON::parse (toneJson).clone();
+    second.getDynamicObject()->setProperty ("id", 6086);
+    second.getDynamicObject()->setProperty ("title", "EVH 5150 III head only pack");
+    second.getDynamicObject()->setProperty ("downloads_count", 15400);
+    auto third = juce::JSON::parse (toneJson).clone();
+    third.getDynamicObject()->setProperty ("id", 45022);
+    third.getDynamicObject()->setProperty ("title", "Celestion Greenback 1960TV 4x12");
+    third.getDynamicObject()->setProperty ("gear", "ir");
+    third.getDynamicObject()->setProperty ("format", "ir");
+    third.getDynamicObject()->setProperty ("license", "cc-by");
+    auto fourth = juce::JSON::parse (toneJson).clone();
+    fourth.getDynamicObject()->setProperty ("id", 777);
+    fourth.getDynamicObject()->setProperty ("title", "Klon clone (AIDA-X)");
+    fourth.getDynamicObject()->setProperty ("gear", "pedal");
+    fourth.getDynamicObject()->setProperty ("format", "aida-x");
+    juce::Array<juce::var> tones { juce::JSON::parse (toneJson), second, third, fourth };
+    auto* pageJson = new juce::DynamicObject();
+    pageJson->setProperty ("data", tones);
+    pageJson->setProperty ("total", 4);
+    // The second tone is downloaded already: its row gets the "in library" mark.
+    const auto downloaded = t3k::folderFor (t3k::parseTone (second));
+    CHECK (downloaded.createDirectory().wasOk());
+    window.showPage (t3k::parsePage (juce::var (pageJson)));
+    CHECK (! window.isInLibrary (0));
+    CHECK (window.isInLibrary (1));
     auto& client = window.getClient();
     client.setClientId ("pk_test");
     p.getLibrary().setText ("t3k_refresh", "r");
@@ -264,9 +288,10 @@ TEST ("tone3000: the window in the editor (screenshot)")
     const auto tone = t3k::parseTone (juce::JSON::parse (toneJson));
     juce::Array<t3k::Model> models;
     models.add ({ 1, "Crunch 5", "https://www.tone3000.com/m/1", "standard" });
-    models.add ({ 2, "Lead 8", "https://www.tone3000.com/m/2", "standard" });
+    models.add ({ 2, "Crunch 5 lite", "https://www.tone3000.com/m/2", "lite" });
+    models.add ({ 3, "Lead 8", "https://www.tone3000.com/m/3", "standard" });
     window.showTone (tone, models);
-    CHECK (window.getNumTones() == 1);
+    CHECK (window.getNumTones() == 4);
     CHECK (window.targetFolder() == t3k::folderFor (tone));
 
     if (const auto shotDir = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_SCREENSHOT", {}); shotDir.isNotEmpty())
@@ -276,9 +301,21 @@ TEST ("tone3000: the window in the editor (screenshot)")
         juce::FileOutputStream stream (file);
         juce::PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f), stream);
     }
+    // Sign out: the button shows while signed in, and clears the session and the list.
+    juce::TextButton* signOut = nullptr;
+    for (auto* child : window.getChildren())
+        if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText() == "Sign out")
+            signOut = b;
+    CHECK (signOut != nullptr && signOut->isVisible());
+    if (signOut != nullptr)
+        signOut->onClick();
+    CHECK (! client.isSignedIn());
+    CHECK (window.getNumTones() == 0);
+    CHECK (window.getStatus() == "Signed out.");
     window.setOpen (false);
     client.signOut();
     client.setClientId ({});
+    downloaded.deleteRecursively();
 }
 
 TEST ("tone3000: the Storage tab sizes the downloads, keeps the loaded one and names what Remove unused deletes")

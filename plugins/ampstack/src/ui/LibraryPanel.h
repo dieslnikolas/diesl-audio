@@ -21,6 +21,8 @@ public:
     Library::Kind getKind() const { return kind; }
     void focusList() { list.grabKeyboardFocus(); }
     std::function<void()> onHide;
+    // The "get more" link: opens the TONE3000 window (else tone3000.com in the browser).
+    std::function<void()> onGetMore;
     // The file before / after current in the list as shown (wraps); falls back to the whole library.
     juce::File neighbour (Library::Kind k, const juce::File& current, int delta);
 
@@ -54,7 +56,7 @@ private:
 
     juce::TextButton ampsTab { "AMPS" }, pedalsTab { "PEDALS" }, cabsTab { "CABS" };
     IconButton hideButton { "Hide the library (L)", icons::chevron (true) };
-    juce::HyperlinkButton getMoreLink { "Get more here (free on TONE3000)", juce::URL ("https://www.tone3000.com") };
+    juce::HyperlinkButton getMoreLink { "Get more here (free on TONE3000)", juce::URL() };
     juce::TextButton allButton { "All" }, favButton { "Favourites" }, recentButton { "Recent" }, rigButton { "Full rig" };
     juce::TextEditor search;
     juce::ComboBox folderBox; // narrows the list to one pack / folder

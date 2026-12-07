@@ -19,6 +19,10 @@
   each, the total, and an IN USE badge on the packs that a preset, a favourite or the files playing now use.
   **Remove unused** shows the space it frees and asks first, naming every pack it deletes (title, folder, size);
   packs in use and your own captures are never touched. It works without signing in.
+- **TONE3000 window extras** (AmpStack, #9): **Favourites** and **Downloaded** tabs, a **Favourite** button on a
+  tone, a gear filter (amps, full rigs, pedals, cabinet IRs), paging for long lists, the tone's picture, download and
+  favourite counts, **Sign out**, and an "in library" mark on tones you have already downloaded. The menu's TONE3000
+  link and the library's "Get more" link open the window instead of the browser.
 - **Diesl Synth: 33 new presets**, simple and ready to use in a song: 11 **Ambient** (Warm pad, Dark drone, Shimmer
   swell, Breathing choir, Slow strings, Sine bells, Frozen air, Organ haze, Soft echo pluck, Sub drone, Evolving
   glass), 11 **Synthwave** (Outrun bass, Night drive lead, Juno pad, Brass stab, Neon pluck, Retro sub bass, Hero
