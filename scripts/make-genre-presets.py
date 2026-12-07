@@ -39,6 +39,10 @@ TS9 = "@Pedals/Ibanez TS9|drive 0 tone 7"
 BASSMAN = "@Cabs/Fender Bassman 2x12|sm57 - cap edge"
 GREENBACK = "@Cabs/Marshall 4x12 Greenback|sm57 1.75in"
 V30 = "@Cabs/Mesa OS 4x12 V30|mesa_os_4x12"
+# Optional rows: the Dumble ODS #102 Ford (83 captures, "SLAMMIN_DUMBLE_FORD_OD_FORD_S") and the AC30's own
+# Alnico Blue 2x12 ("VOX AC30 BLUE 1" and "2", mix ready).
+DUMBLE = "@Amps/Dumble ODS 102 Ford|"
+ALNICO = "@Cabs/Vox AC30 Alnico Blue 2x12|blue 1"
 # Guitar bodies for the acoustic sim, written by AmpStack itself (src/dsp/AcousticBody.h).
 DREADNOUGHT = "@Cabs/Diesl Acoustic Body|dreadnought body"
 PARLOR = "@Cabs/Diesl Acoustic Body|parlor body"
@@ -64,6 +68,10 @@ def plexi(setting):
 def jcm(gain):
     # JCM800 2203 at master 6, gain 1-10 ("... MV6 G7 - AZG").
     return (JCM + f"mv6 g{gain} -", GREENBACK, {})
+
+def dumble(setting):
+    # Dumble ODS #102 Ford: "cln_main_s", "od_ford_s", "od_carlton_s", ... (_S standard, _XS the lighter models).
+    return (DUMBLE + setting, BASSMAN, {})
 
 def orange(channel):
     # Rockerverb MK3: "clean", "crunch g5", "rock g6", "higain g7", through the V30 4x12 like an Orange PPC412.
@@ -219,6 +227,14 @@ PRESETS = {
     "Metal - Full Rig 5150": (RIG_5150, dict(
         gate_threshold=-50, gate_release=25, eq_lowcut=100, eq_mid1=-1, eq_mid1_freq=400, eq_mid2=1, eq_mid2_freq=1500,
         eq_highcut=8500, **tight_double)),
+    # The two optional rows, one preset each.
+    "Blues - Dumble Overdrive": (dumble("od_ford_s"), dict(
+        gate_threshold=-65, comp_on=1, comp_threshold=-24, comp_ratio=2.5, comp_attack=20, comp_release=180,
+        comp_makeup=3, eq_lowcut=85, eq_mid1=1, eq_mid1_freq=750, eq_high=-1, eq_highcut=7500, **room, **slap)),
+    "Brit Pop - Alnico Chime": (ac30("historic chime", ALNICO), dict(
+        gate_threshold=-66, comp_on=1, comp_threshold=-26, comp_ratio=3, comp_attack=10, comp_makeup=4,
+        eq_lowcut=100, eq_low=-1.5, eq_mid2=2, eq_mid2_freq=2500, eq_high=1.5, eq_highcut=11000,
+        dbl_on=1, dbl_mix=0.6, dbl_width=0.8, dbl_spread=22, **room)),
     "Lead - Singing Marshall": (plexi("high 10"), dict(
         gate_threshold=-60, comp_on=1, comp_threshold=-22, comp_ratio=3, comp_attack=20, comp_makeup=3,
         eq_lowcut=90, eq_mid1=2, eq_mid1_freq=800, eq_highcut=8500, **hall, **dotted)),

@@ -22,6 +22,11 @@
   Cassette lead, Muffled chords, Soft bass, Bedroom pluck, Warped organ, Vinyl choir, Toy box, Night keys). Every
   preset except Init is levelled to the same loudness (within 3 dB), so switching does not jump; the older ones were
   levelled too.
+- **Sound kit scrolls** (AmpStack): the rows sit in a scroll area, so the kit can grow without the last rows hiding
+  under the Done bar. Opening the panel scrolls to the next missing item, and a drag near the list's edge scrolls it.
+- **Two more optional kit rows** (AmpStack): the Dumble ODS #102 Ford amp head and the Vox AC30 Mix Ready IRs
+  (the AC30's Alnico Blue 2x12), each with a preset: **Blues - Dumble Overdrive** and **Brit Pop - Alnico Chime**.
+  Why these two: `docs/sound-kit.md`. Their output is not levelled yet (needs the downloads).
 
 ## 2026-12-01
 

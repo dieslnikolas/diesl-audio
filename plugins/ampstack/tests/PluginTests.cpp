@@ -1022,7 +1022,11 @@ TEST ("sound kit: dropped downloads land in the right folder")
     CHECK (byName ("Marshall Jcm800 + V30 1960.zip") == "jcm800rig");
     CHECK (byName ("Full Rig Peavey 5150 Maxon Mesa OS SM57 - jp_is_out_of_tune.nam") == "5150rig");
     CHECK (byName ("Full Rig Peavey 5150 + Mesa 4x12.zip") == "5150rig");
-    CHECK (byName ("Peavey 5150 Mesa OS SM57.wav") == "none");         // an IR naming both is still ambiguous
+    CHECK (byName ("Peavey 5150 Mesa OS SM57.wav") == "v30");          // an IR is the cab it names
+    CHECK (byName ("SLAMMIN_DUMBLE_FORD_OD_FORD_S.nam") == "dumble");
+    CHECK (byName ("VOX AC30 BLUE 1.wav") == "alnicoblue");           // the AC30's cab, not the AC30 amp
+    CHECK (byName ("VOX AC30 BLUE 2.wav") == "alnicoblue");
+    CHECK (byName ("Vox AC30 Mix Ready.wav") == "alnicoblue");
     CHECK (byName ("AC30 CH Hyper Accuracy - Vox.nam") == "ac30");     // an AC30 capture still goes to the amp
 
     AmpStackProcessor p;
@@ -2473,6 +2477,31 @@ TEST ("sound kit: the full-rig rows are optional, each with a ready-to-play pres
                     auto* cab = xml->getChildByAttribute ("id", ids::cabOn);
                     CHECK (cab != nullptr && cab->getDoubleAttribute ("value") < 0.5);
                 }
+        INFO (id << ": " << presets << " presets");
+        CHECK (presets == 1);
+    }
+}
+
+TEST ("sound kit: the Dumble and the Alnico Blue cab are optional rows with a preset each")
+{
+    for (const auto* id : { "dumble", "alnicoblue" })
+    {
+        const KitItem* item = nullptr;
+        for (const auto& k : soundKit())
+            if (juce::String (k.id) == id)
+                item = &k;
+        CHECK (item != nullptr);
+        if (item == nullptr)
+            continue;
+        CHECK (item->optional);
+        CHECK (t3k::toneIdFromUrl (item->url) > 0);
+        int presets = 0;
+        const auto dir = juce::File (AMPSTACK_SOURCE_DIR).getChildFile ("presets");
+        for (const auto& f : dir.findChildFiles (juce::File::findFiles, true, "*.ampstack"))
+            if (auto xml = juce::XmlDocument::parse (f))
+                for (auto attr : { "model", "impulse" })
+                    if (xml->getStringAttribute (attr).startsWith (juce::String ("@") + item->folder + "|"))
+                        ++presets;
         INFO (id << ": " << presets << " presets");
         CHECK (presets == 1);
     }
