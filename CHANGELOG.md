@@ -35,6 +35,10 @@
   from them, and its group gain knobs set the gain on those tracks. The tracks stay on the master as they are;
   tilt and dip need the buses. Moving a track out of a group, turning Diesl Mix off or removing it puts its tracks
   back at 0 dB. The plugins tag themselves once publishing to the registry is in.
+- **Diesl Synth: the preset menu is Style > Category > preset** (#39). Ambient, Synthwave and Lo-fi each open as a
+  submenu with Pads, Keys, Leads, Plucks & arps, Bass and Textures & FX (Ambient > Pads > Warm pad), with a tick along
+  the way to the current one; the other plugins' preset menus stay as they were. The 40 presets keep their names, so
+  saved projects still find them; Glass drift and Neon pluck had their levels touched up.
 - **Diesl Synth: 33 new presets**, simple and ready to use in a song: 11 **Ambient** (Warm pad, Dark drone, Shimmer
   swell, Breathing choir, Slow strings, Sine bells, Frozen air, Organ haze, Soft echo pluck, Sub drone, Evolving
   glass), 11 **Synthwave** (Outrun bass, Night drive lead, Juno pad, Brass stab, Neon pluck, Retro sub bass, Hero

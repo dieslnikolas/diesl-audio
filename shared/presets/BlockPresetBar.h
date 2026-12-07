@@ -20,6 +20,11 @@ public:
     // Replaces the name button's hover help (a chain's presets change more than one block).
     void setNameTooltip (const juce::String& text) { nameButton.setTooltip (text); }
     juce::String getShownText() const { return nameButton.getButtonText(); }
+    // The preset menu as the name button opens it (re-reads the folders): ids from 1 are factory presets, from
+    // 1000 your own.
+    juce::PopupMenu createMenu();
+    // The factory presets in menu order, as the last createMenu() numbered them (id 1 is the first).
+    const juce::StringArray& getMenuFactoryNames() const { return menuFactory; }
 
     void resized() override;
 
@@ -33,6 +38,7 @@ private:
     void showSaveAs();
 
     BlockPresets presets;
+    juce::StringArray menuFactory, menuUser; // what the open menu's items load
     juce::String current; // last loaded or saved here, kept while the block still matches it
     IconButton prev { "Previous block preset", icons::chevron (false) }, next { "Next block preset", icons::chevron (true) };
     juce::TextButton nameButton;

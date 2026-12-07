@@ -134,6 +134,34 @@ TEST ("block presets: the bar names the matching preset and marks an edit")
     root.deleteRecursively();
 }
 
+TEST ("block presets: a block without categories keeps its flat menu, a header per source")
+{
+    const auto root = freshRoot();
+    ModuleProcessor p (std::make_unique<CompModule>());
+    BlockPresetBar bar (p.getState(), BlockPresetSpec::forModule (p.getModule()), juce::Colours::orange, root);
+    auto menu = bar.createMenu();
+    CHECK (bar.getPresets().getCategories ("Guitar").isEmpty());
+    CHECK (bar.getMenuFactoryNames() == bar.getPresets().getAllNames()); // in menu order, nothing saved yet
+    juce::StringArray headers;
+    int presets = 0;
+    for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+    {
+        const auto& item = it.getItem();
+        CHECK (item.subMenu == nullptr);
+        if (item.isSectionHeader)
+            headers.add (item.text);
+        else if (item.itemID >= 1 && item.itemID < 1000)
+        {
+            CHECK (bar.getMenuFactoryNames()[item.itemID - 1] == item.text);
+            ++presets;
+        }
+    }
+    CHECK (presets == bar.getPresets().getFactoryNames().size());
+    CHECK (headers[0] == "Guitar");
+    CHECK (headers.contains ("Vox") && headers.contains ("Your presets"));
+    root.deleteRecursively();
+}
+
 TEST ("block presets: grouped by source (Guitar, Vox), each factory preset has a hint")
 {
     const auto root = freshRoot();

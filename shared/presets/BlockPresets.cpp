@@ -140,6 +140,14 @@ juce::String BlockPresets::sourceOf (const juce::String& name) const
     return factoryNames.contains (name) ? "Guitar" : juce::String(); // a factory file from an older version
 }
 
+juce::String BlockPresets::categoryOf (const juce::String& name) const
+{
+    for (const auto& p : spec.factory)
+        if (name == p.name && ! userNames.contains (name))
+            return p.category;
+    return {};
+}
+
 juce::String BlockPresets::hintOf (const juce::String& name) const
 {
     for (const auto& p : spec.factory)
@@ -165,12 +173,32 @@ juce::StringArray BlockPresets::getSources() const
     return ordered;
 }
 
-juce::StringArray BlockPresets::getFactoryNames (const juce::String& source) const
+juce::StringArray BlockPresets::getCategories (const juce::String& source) const
+{
+    juce::StringArray categories;
+    for (const auto& p : spec.factory)
+        if (source == p.source && *p.category != 0 && factoryNames.contains (p.name) && ! userNames.contains (p.name))
+            categories.addIfNotAlreadyThere (p.category);
+    return categories;
+}
+
+juce::StringArray BlockPresets::getFactoryNames (const juce::String& source, const juce::String& category) const
 {
     juce::StringArray names;
     for (const auto& n : factoryNames)
-        if (sourceOf (n) == source)
+        if (sourceOf (n) == source && categoryOf (n) == category)
             names.add (n);
+    return names;
+}
+
+juce::StringArray BlockPresets::getFactoryNames (const juce::String& source) const
+{
+    juce::StringArray names;
+    for (const auto& c : getCategories (source))
+        names.addArray (getFactoryNames (source, c));
+    for (const auto& n : factoryNames)
+        if (sourceOf (n) == source)
+            names.addIfNotAlreadyThere (n);
     for (const auto& n : derivedNames)
         if (sourceOf (n) == source)
             names.add (n);

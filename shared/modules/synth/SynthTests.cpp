@@ -1,6 +1,8 @@
 #include "TestFramework.h"
 #include "shared/core/PitchDetector.h"
 #include "shared/modules/synth/SynthModule.h"
+#include "shared/presets/BlockPresetBar.h"
+#include "shared/ui/LookAndFeel.h"
 #include "shared/tests/AllocationCounter.h"
 #include "shared/tests/ModuleTestHelpers.h"
 
@@ -359,11 +361,22 @@ TEST ("synth: every preset loads and plays at a sane level")
     for (const char* name : { "Init", "Synthwave lead", "Synthwave bass", "Ambient pad", "Glass drift", "Indie keys", "Punk-friendly bass",
                               "Outrun bass", "Juno pad", "Warm pad", "Dark drone", "Dusty keys", "Soft bass" })
         CHECK (presets.getFactoryNames().contains (name));
-    // At least ten ready-to-use sounds for each style the synth is for.
+    // At least ten ready-to-use sounds for each style the synth is for, every one filed under a category, the
+    // categories in the same order in every style.
+    const juce::StringArray categories { "Pads", "Keys", "Leads", "Plucks & arps", "Bass", "Textures & FX" };
     for (const char* source : { "Ambient", "Synthwave", "Lo-fi" })
     {
         INFO (source);
         CHECK_GT (presets.getFactoryNames (source).size(), 9);
+        int last = -1;
+        for (const auto& category : presets.getCategories (source))
+        {
+            INFO (category);
+            CHECK_GT (categories.indexOf (category), last);
+            last = categories.indexOf (category);
+        }
+        for (const auto& name : presets.getFactoryNames (source))
+            CHECK (categories.contains (presets.categoryOf (name)));
     }
     // The effects travel with the presets.
     CHECK (presets.getParameterIds().contains (ReverbModule::ids::on));
@@ -394,7 +407,117 @@ TEST ("synth: every preset loads and plays at a sane level")
             CHECK_GT (level, -23.0f);
             CHECK_LT (level, -17.0f);
         }
-        CHECK_LT (top, 0.9f);
+        CHECK_LT (db (top), -1.0f);
+    }
+}
+
+TEST ("synth: the preset menu is Style > Category > preset")
+{
+    ModuleProcessor p (std::make_unique<SynthModule>());
+    BlockPresetBar bar (p.getState(), BlockPresetSpec::forModule (p.getModule()), juce::Colours::hotpink, presetRoot());
+    bar.setSize (BlockPresetBar::preferredWidth, BlockPresetBar::preferredHeight);
+    bar.getPresets().load ("Warm pad");
+    auto menu = bar.createMenu();
+    const auto& names = bar.getMenuFactoryNames();
+    CHECK (names.size() == bar.getPresets().getFactoryNames().size());
+
+    // The top level: Init and the other plugins' leftovers under headers, the three styles as submenus.
+    juce::StringArray styles;
+    const juce::PopupMenu* ambient = nullptr;
+    for (juce::PopupMenu::MenuItemIterator it (menu); it.next();)
+        if (auto* sub = it.getItem().subMenu.get())
+        {
+            styles.add (it.getItem().text);
+            CHECK (it.getItem().isTicked == (it.getItem().text == "Ambient")); // the way to the current preset
+            if (it.getItem().text == "Ambient")
+                ambient = sub;
+        }
+    CHECK (styles == juce::StringArray ({ "Ambient", "Synthwave", "Lo-fi" }));
+    CHECK (ambient != nullptr);
+    if (ambient == nullptr)
+        return;
+
+    // Ambient > Pads > Warm pad, each item loading the preset its id points at.
+    int categories = 0, presetsInStyle = 0;
+    for (juce::PopupMenu::MenuItemIterator it (*ambient); it.next();)
+    {
+        auto* sub = it.getItem().subMenu.get();
+        CHECK (sub != nullptr);
+        if (sub == nullptr)
+            continue;
+        ++categories;
+        CHECK (it.getItem().isTicked == it.getItem().text.startsWith ("Pads"));
+        for (juce::PopupMenu::MenuItemIterator item (*sub); item.next();)
+        {
+            const auto& i = item.getItem();
+            CHECK (i.subMenu == nullptr);
+            CHECK (i.itemID >= 1 && i.itemID <= names.size() && names[i.itemID - 1] == i.text);
+            CHECK (bar.getPresets().sourceOf (i.text) == "Ambient");
+            CHECK (i.shortcutKeyDescription.isNotEmpty());
+            CHECK (i.isTicked == (i.text == "Warm pad"));
+            ++presetsInStyle;
+        }
+    }
+    CHECK (categories == bar.getPresets().getCategories ("Ambient").size());
+    CHECK (presetsInStyle == bar.getPresets().getFactoryNames ("Ambient").size());
+
+    // AMPSTACK_SCREENSHOT=dir: the open menu (top level, Ambient, Ambient > Pads) drawn side by side.
+    if (const auto shotDir = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_SCREENSHOT", {}); shotDir.isNotEmpty())
+    {
+        DieslLookAndFeel lf;
+        auto draw = [&lf] (const juce::PopupMenu& m, const juce::String& open) {
+            const int width = 360;
+            std::vector<std::pair<const juce::PopupMenu::Item*, int>> rows;
+            int height = 8;
+            for (juce::PopupMenu::MenuItemIterator it (m); it.next();)
+            {
+                int w = 0, h = 0;
+                lf.getIdealPopupMenuItemSize (it.getItem().text, it.getItem().isSeparator, -1, w, h);
+                rows.push_back ({ &it.getItem(), h });
+                height += h;
+            }
+            juce::Image image (juce::Image::ARGB, width, height, true);
+            juce::Graphics g (image);
+            lf.drawPopupMenuBackground (g, width, height);
+            int y = 4;
+            for (auto [item, h] : rows)
+            {
+                const juce::Rectangle<int> area (0, y, width, h);
+                if (item->isSectionHeader)
+                    lf.drawPopupMenuSectionHeader (g, area, item->text);
+                else
+                    lf.drawPopupMenuItem (g, area, item->isSeparator, item->isEnabled, item->text == open, item->isTicked,
+                                          item->subMenu != nullptr, item->text, item->shortcutKeyDescription, nullptr, nullptr);
+                y += h;
+            }
+            return image;
+        };
+        const juce::PopupMenu* pads = nullptr;
+        juce::String padsLabel;
+        for (juce::PopupMenu::MenuItemIterator it (*ambient); it.next();)
+            if (it.getItem().text.startsWith ("Pads"))
+                pads = it.getItem().subMenu.get(), padsLabel = it.getItem().text;
+        CHECK (pads != nullptr);
+        if (pads == nullptr)
+            return;
+        const juce::Image columns[] { draw (menu, "Ambient"), draw (*ambient, padsLabel), draw (*pads, "Warm pad") };
+        int width = 0, height = 0;
+        for (const auto& c : columns)
+            width += c.getWidth(), height = std::max (height, c.getHeight());
+        juce::Image shot (juce::Image::ARGB, width, height, true);
+        juce::Graphics g (shot);
+        g.fillAll (palette::background);
+        int x = 0, y = 0;
+        for (const auto& c : columns)
+        {
+            g.drawImageAt (c, x, y);
+            x += c.getWidth();
+            y += 24; // each submenu opens next to its item, a little lower
+        }
+        const auto file = juce::File (shotDir).getChildFile ("Diesl-Synth-Menu.png");
+        file.deleteFile();
+        juce::FileOutputStream stream (file);
+        juce::PNGImageFormat().writeImageToStream (shot, stream);
     }
 }
 

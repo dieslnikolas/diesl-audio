@@ -13,7 +13,8 @@ class EffectModule;
 
 // A shipped block preset: the values it sets (plain values, as the knobs show them). Parameters of the block
 // that are not listed go to their defaults. source groups the menu (what the preset is for: Guitar, Vox, later
-// Bus, Drums, Instruments), hint is a few words on what it suits, shown next to it in the menu.
+// Bus, Drums, Instruments), hint is a few words on what it suits, shown next to it in the menu. A source whose
+// presets have a category (the synth's styles: Ambient > Pads) becomes a submenu with one submenu per category.
 struct FactoryBlockPreset
 {
     const char* name;
@@ -23,12 +24,14 @@ struct FactoryBlockPreset
     // A file the preset plays with, as the host stores it (AmpStack: a library reference like
     // "@Spaces/York Minster|minster1"); empty for presets that are only values.
     const char* file = "";
+    const char* category = ""; // "Pads", "Bass": the submenu inside the source; empty for a flat source
 };
 
 // Menu order of the sources; anything else comes after these.
 inline const juce::StringArray& blockPresetSources()
 {
-    static const juce::StringArray sources { "Guitar", "Vox", "Bus", "Drums", "Instruments" };
+    static const juce::StringArray sources { "Basic", "Guitar", "Vox", "Bus", "Drums", "Instruments",
+                                                     "Ambient", "Synthwave", "Lo-fi" };
     return sources;
 }
 
@@ -84,10 +87,15 @@ public:
     juce::StringArray getFactoryNames() const { return factoryNames; }
     juce::StringArray getUserNames() const { return userNames; }
     juce::StringArray getAllNames() const; // factory by source, then user: the menu and prev / next order
-    // Factory presets of one source, in menu order; the sources that have presets, in menu order.
+    // Factory presets of one source, in menu order (category by category where it has them); the sources that
+    // have presets, in menu order.
     juce::StringArray getFactoryNames (const juce::String& source) const;
     juce::StringArray getSources() const;
+    // The categories of a source in the shipped order (empty for a flat source) and the presets of one of them.
+    juce::StringArray getCategories (const juce::String& source) const;
+    juce::StringArray getFactoryNames (const juce::String& source, const juce::String& category) const;
     juce::String sourceOf (const juce::String& name) const; // empty for user presets
+    juce::String categoryOf (const juce::String& name) const; // empty for user presets and flat sources
     juce::String hintOf (const juce::String& name) const;
     bool isFactory (const juce::String& name) const
     {

@@ -155,9 +155,13 @@ tracking), two envelopes, two LFOs (free or synced), unison up to 4 with detune 
 with glide, then the shared Chorus, Delay and Reverb. About 40 presets, levelled to the same loudness and carrying
 their effects: **Ambient** (Warm pad, Dark drone, Shimmer swell, Breathing choir, Sine bells, ...), **Synthwave**
 (Outrun bass, Juno pad, Night drive lead, Brass stab, Neon pluck, Hero lead, ...), **Lo-fi** (Dusty keys, Tremolo
-piano, Wobbly pad, Cassette lead, Soft bass, Vinyl choir, ...), plus Init, Indie keys and Punk-friendly bass.
+piano, Wobbly pad, Cassette lead, Soft bass, Vinyl choir, ...), plus Init, Indie keys and Punk-friendly bass. The
+preset menu sorts the styles as **Style > Category > preset**, with the same categories in every style: Pads, Keys,
+Leads, Plucks & arps, Bass, Textures & FX.
 
 ![Diesl Synth](docs/screenshots/Diesl-Synth.png)
+
+![Diesl Synth preset menu](docs/screenshots/Diesl-Synth-Menu.png)
 
 The **De-esser** is a new module (and the Diesl De-esser plugin): split-band, it turns only the hiss above Frequency
 down while an S is over the threshold, by at most Range; Listen plays what it takes away.
