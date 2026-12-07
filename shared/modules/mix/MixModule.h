@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MixDsp.h"
+#include "MixTags.h"
 #include "shared/core/EffectModule.h"
 
 namespace diesl
@@ -12,7 +13,9 @@ namespace diesl
 // darker), one of them can be dipped where it clashes with another, and the plugin sums them. After the sum a tilt of
 // the whole mix and the master limiter (Input sets how loud, Ceiling the top).
 // The page shows each group's level, share and spectrum, and where two groups fight for the same frequencies.
-class MixModule : public EffectModule
+// Groups from "Tagged tracks" takes the groups from the shared registry instead: the Diesl instances tagged Drums,
+// Bass, ... are listed per group, and each group's gain goes to them (they stay on 1/2; tilt and dip need the buses).
+class MixModule : public EffectModule, private juce::Timer
 {
 public:
     struct ids
@@ -32,12 +35,18 @@ public:
         static constexpr auto dipDepth = "mix_dip_depth";
         static constexpr auto input = "mix_input";
         static constexpr auto ceiling = "mix_ceiling";
+        static constexpr auto source = "mix_source";
     };
     static const ModuleInfo info;
     // The dip's group menu (Drums, Bass, Guitars, Vox).
     static juce::StringArray dipGroupNames();
+    // Where the groups come from (Buses 3-10, Tagged tracks).
+    static juce::StringArray sourceNames();
     // The colour of each lane on the page (Rest, Drums, Bass, Guitars, Vox).
     static juce::Colour laneColour (int lane);
+
+    explicit MixModule (InstanceRegistry& registry = InstanceRegistry::shared()) : tags (registry) {}
+    ~MixModule() override { stopTimer(); }
 
     const ModuleInfo& getInfo() const override { return info; }
     void addParameters (juce::AudioProcessorValueTreeState::ParameterLayout&) const override;
@@ -59,8 +68,18 @@ public:
     juce::Point<int> getEditorSize() const override { return { 1100, 760 }; }
 
     MixBus& getBus() { return bus; }
+    // The tagged instances per group (message thread).
+    const MixTags& getTags() const { return tags; }
+    bool usesTags() const { return source != nullptr && source->load() > 0.5f; }
+    // What the timer does ten times a second, public for the tests: lists the tagged instances and, when the groups
+    // come from them and the plugin is on, posts each group's gain to them.
+    void tick();
 
 private:
+    void timerCallback() override { tick(); }
+
+    MixTags tags;
+    std::atomic<float>* source = nullptr;
     MixBus bus;
     const float* const* groups = nullptr;
     int groupChannels = 0;
