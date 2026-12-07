@@ -75,6 +75,7 @@ jobs:
           max-size: 1G
 
       - name: Configure
+        # No -DDIESL_LTO=ON on purpose: LTO links cannot come from ccache and cost ~100 s each (AGENTS.md, #36).
         run: |
           args=(-G Ninja -DCMAKE_BUILD_TYPE=Release
                 -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)

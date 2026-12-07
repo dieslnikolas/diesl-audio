@@ -7,7 +7,13 @@
     one module's `.cpp` that is seconds, after a core header (`EffectModule.h`, `LookAndFeel.h`) under a minute.
   - after a change that reaches every plugin, or a fresh clone: `scripts/deploy.sh` (all plugins; a clean build of the
     20 Diesl plugins alone is about 6 min on 16 cores). ccache is used when it is installed.
-  - release: `scripts/deploy.sh --release` with LTO (slow: about 2 min per plugin link).
+  - release: `scripts/deploy.sh --release` with LTO. Measured 2026-12-02 on 16 cores, GCC 16, no ccache, all 28
+    targets: clean build 6 min 40 s with LTO vs 8 min 20 s without (LTO skips codegen for unused code), but a rebuild
+    after one shared `.cpp` takes 2 min 46 s vs 4 s, because every plugin link (~100-145 s each) redoes codegen.
+    `--release` and day-to-day share `build/`, so switching between them recompiles everything.
+  - CI (`.github/workflows/build.yml`) builds without LTO: its links cannot come from ccache, the 2-3 core runners
+    would spend ~45 CPU-min on Linux links alone (more for the macOS universal build at 10x minutes), and the DSP
+    gain is unmeasured.
   Tests must pass before installing; add a test with every DSP change.
 - The module plugins share one compiled copy of `shared/` (`diesl_module_code` in `shared/DieslShared.cmake`). Shared
   code must not use `JucePlugin_*` macros; the stacks and the tests still compile `shared/` themselves.
