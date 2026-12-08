@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AmpStack model="@Amps/Vox AC30|pedal clean" impulse="@Cabs/Fender Bassman 2x12|sm57 - cap edge">
+<AmpStack model="@Amps/Guitar/Vox AC30|pedal clean" impulse="@Cabs/Guitar/Fender Bassman 2x12|sm57 - cap edge">
   <PARAM id="amp_input" value="0.0"/>
   <PARAM id="amp_normalise" value="1.0"/>
   <PARAM id="amp_on" value="1.0"/>

@@ -919,7 +919,7 @@ TEST ("presets: every factory preset points into the sound kit, at a concrete fi
     juce::StringArray kitFolders;
     for (const auto& item : soundKit())
         kitFolders.add (item.folder);
-    kitFolders.add ("Cabs/Diesl Acoustic Body"); // written by AmpStack itself (the acoustic sim's guitar bodies)
+    kitFolders.add ("Cabs/Guitar/Diesl Acoustic Body"); // written by AmpStack itself (the acoustic sim's guitar bodies)
 
     const auto dir = juce::File (AMPSTACK_SOURCE_DIR).getChildFile ("presets");
     int checked = 0, resolved = 0;
@@ -1041,14 +1041,14 @@ TEST ("sound kit: dropped downloads land in the right folder")
     const auto lib = Library::dataDirectory();
 
     INFO (panel.addFiles ({ capture.getFullPathName() }, -1));
-    CHECK (lib.getChildFile ("Amps/Marshall JCM800 2203/JCM800 2203 - P5 B5 M5 T5 MV6 G10 - AZG - 700.nam").existsAsFile());
+    CHECK (lib.getChildFile ("Amps/Guitar/Marshall JCM800 2203/JCM800 2203 - P5 B5 M5 T5 MV6 G10 - AZG - 700.nam").existsAsFile());
     CHECK (panel.addFiles ({ chime.getFullPathName() }, -1).contains ("drop it onto its row"));
     panel.addFiles ({ chime.getFullPathName() }, 1); // row 1 = the AC30 pack
-    CHECK (lib.getChildFile ("Amps/Vox AC30/02. Historic Chime - Gain 2.nam").existsAsFile());
+    CHECK (lib.getChildFile ("Amps/Guitar/Vox AC30/02. Historic Chime - Gain 2.nam").existsAsFile());
     CHECK (panel.addFiles ({ chime.getFullPathName() }, 7).contains ("wrong kind")); // row 7 is a cabinet
 
-    lib.getChildFile ("Amps/Marshall JCM800 2203/JCM800 2203 - P5 B5 M5 T5 MV6 G10 - AZG - 700.nam").deleteFile();
-    lib.getChildFile ("Amps/Vox AC30/02. Historic Chime - Gain 2.nam").deleteFile();
+    lib.getChildFile ("Amps/Guitar/Marshall JCM800 2203/JCM800 2203 - P5 B5 M5 T5 MV6 G10 - AZG - 700.nam").deleteFile();
+    lib.getChildFile ("Amps/Guitar/Vox AC30/02. Historic Chime - Gain 2.nam").deleteFile();
     src.deleteRecursively();
 }
 
@@ -1297,6 +1297,38 @@ TEST ("eq: the after-EQ spectrum shows a high cut")
           << " after " << at (after, 10000));
     CHECK_NEAR (at (after, 500), at (before, 500), 3.0);
     CHECK_GT (at (before, 10000) - at (after, 10000), 20.0); // a 2 kHz high cut is ~28 dB down at 10 kHz
+}
+
+TEST ("library: guitar packs live in Amps/Guitar and Cabs/Guitar; old references and loose packs move along")
+{
+    CHECK (diesl::libraryPath ("Amps/Marshall JCM800") == "Amps/Guitar/Marshall JCM800");
+    CHECK (diesl::libraryPath ("Cabs/Mesa OS 4x12 V30") == "Cabs/Guitar/Mesa OS 4x12 V30");
+    CHECK (diesl::libraryPath ("Amps/Bass/Ampeg SVT-CL") == "Amps/Bass/Ampeg SVT-CL");
+    CHECK (diesl::libraryPath ("Amps/Guitar/Vox AC30") == "Amps/Guitar/Vox AC30");
+    CHECK (diesl::libraryPath ("Spaces/York Minster") == "Spaces/York Minster");
+    CHECK (Library::standardFolder (Library::Kind::amp) == Library::dataDirectory().getChildFile ("Amps/Guitar"));
+
+    // A library from before: packs loose in Amps and Cabs, bass already in its folder.
+    const auto root = juce::File::createTempFile ("oldlib");
+    root.getChildFile ("Amps/Old Plexi/plexi crunch.nam").create();
+    root.getChildFile ("Amps/Bass/SVT/svt.nam").create();
+    root.getChildFile ("Cabs/Old 4x12/sm57.wav").create();
+    root.getChildFile ("Cabs/Guitar/Old 4x12/r121.wav").create(); // already there: the loose one adds its files
+    diesl::tidyLibrary (root);
+    CHECK (root.getChildFile ("Amps/Guitar/Old Plexi/plexi crunch.nam").existsAsFile());
+    CHECK (! root.getChildFile ("Amps/Old Plexi").exists());
+    CHECK (root.getChildFile ("Amps/Bass/SVT/svt.nam").existsAsFile());
+    CHECK (root.getChildFile ("Cabs/Guitar/Old 4x12/sm57.wav").existsAsFile());
+    CHECK (root.getChildFile ("Cabs/Guitar/Old 4x12/r121.wav").existsAsFile());
+    CHECK (! root.getChildFile ("Cabs/Old 4x12").exists());
+    root.deleteRecursively();
+
+    // An old reference finds the pack in its new place.
+    const auto pack = Library::dataDirectory().getChildFile ("Amps/Guitar/Ref Test/ref crunch.nam");
+    pack.create();
+    CHECK (Library::resolve ("@Amps/Ref Test|crunch", true) == pack);
+    CHECK (Library::resolve ("@Amps/Guitar/Ref Test|crunch", true) == pack);
+    pack.getParentDirectory().deleteRecursively();
 }
 
 TEST ("library: scans folders, favourites, recent, stepping")

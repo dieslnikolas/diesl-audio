@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AmpStack model="@Amps/Vox AC30|historic chime" impulse="@Cabs/Vox AC30 Alnico Blue 2x12|blue 1">
+<AmpStack model="@Amps/Guitar/Vox AC30|historic chime" impulse="@Cabs/Guitar/Vox AC30 Alnico Blue 2x12|blue 1">
   <PARAM id="amp_input" value="0.0"/>
   <PARAM id="amp_normalise" value="1.0"/>
   <PARAM id="amp_on" value="1.0"/>

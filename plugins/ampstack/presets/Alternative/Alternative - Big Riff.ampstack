@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AmpStack model="@Amps/Peavey 6505+|midforward-gain-04" impulse="@Cabs/Mesa OS 4x12 V30|mesa_os_4x12">
+<AmpStack model="@Amps/Guitar/Peavey 6505+|midforward-gain-04" impulse="@Cabs/Guitar/Mesa OS 4x12 V30|mesa_os_4x12">
   <PARAM id="amp_input" value="0.0"/>
   <PARAM id="amp_normalise" value="1.0"/>
   <PARAM id="amp_on" value="1.0"/>

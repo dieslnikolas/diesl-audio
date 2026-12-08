@@ -167,10 +167,16 @@ void ModuleProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 {
     juce::ScopedNoDenormals noDenormals;
     juce::AudioProcessLoadMeasurer::ScopedTimer cpu (loadMeasurer, buffer.getNumSamples());
+    double ppq = -1.0;
     if (auto* head = getPlayHead())
         if (auto pos = head->getPosition())
+        {
             if (auto bpm = pos->getBpm(); bpm.hasValue())
                 module->setTempo (*bpm);
+            if (auto at = pos->getPpqPosition(); at.hasValue())
+                ppq = std::max (0.0, *at);
+        }
+    module->setPlayPosition (ppq);
     const int numIn = module->isInstrument() ? 0 : getMainBusNumInputChannels(), numOut = getMainBusNumOutputChannels();
     // A mono input feeds both outputs.
     for (int c = numIn; c < numOut; ++c)

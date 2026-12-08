@@ -2,6 +2,15 @@
 
 ## 2026-12-09
 
+- **Diesl Drums: Dust, Swing and Humanize.** A new **Lo-fi / groove** section under the pads, for every kit. **Dust**
+  is lo-fi on one knob: lower sample rate (to about 11 kHz) and bit depth (to 8 bits), soft tape saturation, a closing
+  low-pass, vinyl crackle and hiss. **Swing** moves the off-beat 16ths later while the DAW plays (about 67 % is the
+  triplet shuffle, 100 % the hardest); **Humanize** plays each note up to 15 ms late and up to 15 % softer or harder,
+  at random. New presets **Dusty boom bap** (the Lo-fi kit) and **Bedroom tape** (the acoustic kit on a worn tape).
+- **Library: guitar gear in its own folders.** Guitar amps and cabs now live in `Amps/Guitar` and `Cabs/Guitar`, next
+  to `Amps/Bass` and `Cabs/Bass`. AmpStack moves the packs that sat loose in `Amps` and `Cabs` on its first start;
+  presets and saved projects that point at the old place still find their files. The storage manager lists the bass
+  packs too. (Nothing vocal is downloaded, so there is no Vox folder.)
 - **Diesl Synth: oscillators on / off, unison per oscillator, twelve LFO-driven 80s presets.** Each oscillator has an
   ON switch (it fades, no click) and its own **Unison** (now up to 8 copies) and **Detune**, so a clean Osc 1 can sit
   under a supersaw Osc 2; Width stays in Voices for both. Projects saved before keep their sound (Osc 2 takes the

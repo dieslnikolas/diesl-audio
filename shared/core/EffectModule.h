@@ -112,6 +112,9 @@ public:
 
     // Host tempo in BPM (the Delay's sync), set before each process().
     virtual void setTempo (double) {}
+    // Where the host's timeline is at the start of the block, in quarter notes; negative when the host does not say
+    // (an instrument's swing needs it).
+    virtual void setPlayPosition (double /*ppq*/) {}
     // Delay the module adds and reports to the host (Pitch), in samples at the prepared rate.
     virtual int getLatencySamples() const { return 0; }
     // How long it keeps sounding after the input stops (delay, reverb), for the host.

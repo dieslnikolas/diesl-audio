@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AmpStack model="@Amps/Peavey 5150 Mesa 4x12 (full rig)|maxon mesa os sm57" impulse="">
+<AmpStack model="@Amps/Guitar/Peavey 5150 Mesa 4x12 (full rig)|maxon mesa os sm57" impulse="">
   <PARAM id="amp_input" value="0.0"/>
   <PARAM id="amp_normalise" value="1.0"/>
   <PARAM id="amp_on" value="1.0"/>

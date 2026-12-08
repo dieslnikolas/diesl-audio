@@ -53,6 +53,8 @@ juce::Array<juce::File> defaultRoots()
     juce::Array<juce::File> roots;
     for (auto kind : { Library::Kind::amp, Library::Kind::pedal, Library::Kind::cab })
         roots.add (Library::standardFolder (kind));
+    roots.add (Library::dataDirectory().getChildFile ("Amps/Bass"));
+    roots.add (Library::dataDirectory().getChildFile ("Cabs/Bass"));
     roots.add (Library::dataDirectory().getChildFile ("Spaces"));
     return roots;
 }

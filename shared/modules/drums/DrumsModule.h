@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DrumEngine.h"
+#include "DrumsLofi.h"
 #include "SampleKits.h"
 #include "SynthKits.h"
 #include "shared/core/EffectModule.h"
@@ -29,6 +30,10 @@ public:
         static constexpr auto room = "drm_room";
         static constexpr auto kit = "drm_kit";     // drums::KitChoice
         static constexpr auto notes = "drm_notes"; // where the map starts: kick on 36 (GM), 48 or 60
+        // The lo-fi side: Dust (one knob), Swing and Humanise for the incoming notes.
+        static constexpr auto dust = "drm_dust";
+        static constexpr auto swing = "drm_swing";
+        static constexpr auto humanize = "drm_humanize";
         // One set per pad, in drums::Piece order.
         static constexpr const char* padOn[drums::numPieces] { "drm_kick_on", "drm_snare_on", "drm_rim_on", "drm_hihat_on", "drm_tom1_on",
                                                                "drm_tom2_on", "drm_tom3_on", "drm_crash1_on", "drm_crash2_on", "drm_ride_on",
@@ -75,6 +80,12 @@ public:
 
     bool isInstrument() const override { return true; }
     void handleMidi (const juce::MidiMessage&) override;
+    void setTempo (double bpm) override { tempo = bpm; }
+    void setPlayPosition (double ppq) override
+    {
+        blockPpq = ppq;
+        samplesIntoBlock = 0;
+    }
     double getTailSeconds() const override { return 6.0 + reverb.getTailSeconds(); }
     juce::Point<int> getEditorSize() const override { return { 1380, 860 }; }
     size_t getMemoryEstimate (double rate) const override;
@@ -153,7 +164,13 @@ private:
     KitStatus status;
 
     juce::AudioProcessorValueTreeState* state = nullptr;
-    std::atomic<float>* master = nullptr, *overheads = nullptr, *room = nullptr, *kitParam = nullptr, *notesParam = nullptr;
+    std::atomic<float>* master = nullptr, *overheads = nullptr, *room = nullptr, *kitParam = nullptr, *notesParam = nullptr,
+                      *dustParam = nullptr, *swingParam = nullptr, *humanizeParam = nullptr;
+    drums::Dust dust;
+    drums::Groove groove;
+    double rate = 48000.0, tempo = 120.0, blockPpq = -1.0;
+    int samplesIntoBlock = 0; // since setPlayPosition: where a MIDI event between two process() calls sits
+    void playNote (int note, float velocity, const drums::MixSettings&);
     std::atomic<int> shownChoice { -1 }; // the kit loaded or loading
     juce::File acousticFolder;           // where the acoustic kit is read from (the library's, or the tests')
     juce::File sampleRoot;               // the same for the sample kit packs

@@ -520,7 +520,7 @@ TEST ("drums: the Kit parameter switches kits, every electronic preset plays the
     ModuleProcessor p (std::make_unique<DrumsModule>());
     auto& drums = drumsOf (p);
     BlockPresets presets (p.getState(), BlockPresetSpec::forModule (p.getModule()), presetRoot());
-    for (const char* name : { "Synthwave", "Outrun", "Ambient", "Low roar", "Universe", "Deep space", "Lo-fi", "Dusty tape" })
+    for (const char* name : { "Synthwave", "Outrun", "Ambient", "Low roar", "Universe", "Deep space", "Lo-fi", "Dusty tape", "Dusty boom bap" })
     {
         CHECK (presets.load (name));
         drums.applyPendingKitChange();
@@ -753,12 +753,14 @@ TEST ("drums: the real DRSKit loads and every preset plays the groove at a sane 
     for (int h = 0; h < numHits; ++h)
     {
         INFO (hitName ((Hit) h) << ": " << kit->hits[(size_t) h].samples.size() << " hits");
-        CHECK (kit->has ((Hit) h));
+        CHECK (kit->has ((Hit) h) == ((Hit) h != Hit::clap && (Hit) h != Hit::perc)); // DRSKit has no clap or perc
     }
     BlockPresets presets (p.getState(), BlockPresetSpec::forModule (p.getModule()), presetRoot());
     for (const auto& name : presets.getFactoryNames())
     {
         presets.load (name);
+        if (drumsOf (p).getKitChoice() != KitChoice::acoustic)
+            continue; // the other kits' presets are levelled in their own tests
         p.reset();
         p.prepareToPlay (sr, 512);
         const int n = (int) sr * 4;
@@ -944,5 +946,81 @@ TEST ("drums: the sample kit presets play the groove at the acoustic kit's level
         CHECK_LT (db (top), -3.0f);
         CHECK_GT (db (rms (l)), -28.0f);
         CHECK_LT (db (rms (l)), -24.0f);
+    }
+}
+
+TEST ("drums: Dust crushes and darkens, 0 leaves the sound untouched")
+{
+    auto sine = [] (double hz, int n) {
+        std::vector<float> v ((size_t) n);
+        for (int i = 0; i < n; ++i)
+            v[(size_t) i] = 0.3f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * hz * i / sr);
+        return v;
+    };
+    const int n = (int) sr;
+    for (const double hz : { 200.0, 12000.0 })
+    {
+        auto cleanL = sine (hz, n), cleanR = cleanL;
+        Dust off;
+        off.prepare (sr);
+        for (int i = 0; i < n; i += 512)
+            off.process (cleanL.data() + i, cleanR.data() + i, std::min (512, n - i), 0.0f);
+        CHECK (cleanL == sine (hz, n)); // 0: untouched, bit for bit
+
+        auto l = sine (hz, n), r = l;
+        Dust full;
+        full.prepare (sr);
+        for (int i = 0; i < n; i += 512)
+            full.process (l.data() + i, r.data() + i, std::min (512, n - i), 1.0f);
+        CHECK (finite (l.data(), n));
+        const float before = rms (cleanL.data() + n / 2, n / 2), after = rms (l.data() + n / 2, n / 2);
+        INFO (hz << " Hz: " << db (before) << " dB clean, " << db (after) << " dB with full Dust");
+        if (hz < 1000.0)
+            CHECK_NEAR (db (after), db (before), 3.0); // the body stays
+        else
+            CHECK_LT (db (after), db (before) - 12.0f); // the highs go
+    }
+}
+
+TEST ("drums: Swing delays the off-beat 16ths, Humanise only a little; notes start on their own sample")
+{
+    // 120 BPM: a 16th is 6000 samples. One snare on the off-beat 16th (ppq 0.25) and one on the beat (ppq 1.0).
+    auto onsetOf = [] (float swing, double ppq) {
+        ModuleProcessor p (std::make_unique<DrumsModule>());
+        auto& d = drumsOf (p);
+        setParam (p.getState(), DrumsModule::ids::kit, (float) KitChoice::synthwave);
+        d.applyPendingKitChange();
+        CHECK (d.waitForKit (20000));
+        setParam (p.getState(), DrumsModule::ids::swing, swing);
+        setParam (p.getState(), ReverbModule::ids::on, 0.0f);
+        d.prepare (sr, 8192, 2);
+        d.setTempo (120.0);
+        d.setPlayPosition (ppq);
+        std::vector<float> l (16000), r (16000);
+        float* ch[2] { l.data(), r.data() };
+        d.handleMidi (juce::MidiMessage::noteOn (10, 38, (juce::uint8) 100));
+        float* first[2] { ch[0], ch[1] };
+        d.process (first, 2, 8000);
+        float* second[2] { ch[0] + 8000, ch[1] + 8000 };
+        d.process (second, 2, 8000);
+        for (int i = 0; i < (int) l.size(); ++i)
+            if (std::abs (l[(size_t) i]) > 1.0e-4f)
+                return i;
+        return -1;
+    };
+    const int straight = onsetOf (0.0f, 0.25), swung = onsetOf (1.0f, 0.25), onBeat = onsetOf (1.0f, 1.0), triplet = onsetOf (0.67f, 0.25);
+    INFO ("onsets: straight " << straight << ", swung " << swung << ", on the beat " << onBeat << ", 67 % " << triplet);
+    CHECK (straight >= 0 && straight < 50);
+    CHECK_NEAR (swung - straight, 3000, 50);  // half a 16th
+    CHECK_NEAR (onBeat, straight, 50);        // the beat stays put
+    CHECK_NEAR (triplet - straight, 2010, 50); // the triplet shuffle
+
+    Groove g;
+    for (int i = 0; i < 200; ++i)
+    {
+        float v = 0.5f;
+        const int wait = g.delayFor (-1.0, 120.0, sr, 1.0f, 1.0f, v); // no position: no swing, only humanise
+        CHECK (wait >= 0 && wait <= (int) (0.015 * sr) + 1);
+        CHECK (v >= 0.5f * 0.85f - 1.0e-4f && v <= 0.5f * 1.15f + 1.0e-4f);
     }
 }

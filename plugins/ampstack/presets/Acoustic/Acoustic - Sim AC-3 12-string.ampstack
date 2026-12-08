@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AmpStack model="@Amps/Acoustic Sim Zoom AC-3 (full rig)|" impulse="">
+<AmpStack model="@Amps/Guitar/Acoustic Sim Zoom AC-3 (full rig)|" impulse="">
   <PARAM id="amp_input" value="0.0"/>
   <PARAM id="amp_normalise" value="1.0"/>
   <PARAM id="amp_on" value="1.0"/>

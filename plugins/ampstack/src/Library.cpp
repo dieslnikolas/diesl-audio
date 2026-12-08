@@ -44,7 +44,7 @@ juce::File Library::dataDirectory()
 
 juce::File Library::standardFolder (Kind kind)
 {
-    return dataDirectory().getChildFile (kind == Kind::amp ? "Amps" : (kind == Kind::pedal ? "Pedals" : "Cabs"));
+    return dataDirectory().getChildFile (kind == Kind::amp ? "Amps/Guitar" : (kind == Kind::pedal ? "Pedals" : "Cabs/Guitar"));
 }
 
 Library::Library (juce::File settingsFile)
@@ -62,6 +62,8 @@ Library::Library (juce::File settingsFile)
 
 void Library::seedDefaults()
 {
+    // The guitar packs from before Amps/Guitar and Cabs/Guitar move there first.
+    diesl::tidyLibrary (dataDirectory());
     // The standard folders always exist and are always watched; "Folders..." only adds extra ones.
     for (auto kind : { Kind::amp, Kind::pedal, Kind::cab })
         standardFolder (kind).createDirectory();

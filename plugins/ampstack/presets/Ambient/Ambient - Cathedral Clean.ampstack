@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AmpStack model="@Amps/Fender Deluxe Reverb|cleanest - fender" impulse="@Cabs/Fender Bassman 2x12|sm57 - cap edge" space="@Spaces/York Minster|minster1_000_ortf_48k">
+<AmpStack model="@Amps/Guitar/Fender Deluxe Reverb|cleanest - fender" impulse="@Cabs/Guitar/Fender Bassman 2x12|sm57 - cap edge" space="@Spaces/York Minster|minster1_000_ortf_48k">
   <PARAM id="amp_input" value="0.0"/>
   <PARAM id="amp_normalise" value="1.0"/>
   <PARAM id="amp_on" value="1.0"/>

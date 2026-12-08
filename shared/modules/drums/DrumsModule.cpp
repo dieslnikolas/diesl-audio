@@ -78,6 +78,10 @@ void DrumsModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLa
     // The clap and perc pads came later still.
     addPad ((int) Piece::clap);
     addPad ((int) Piece::perc);
+    // And the lo-fi side (2026-12-09).
+    addFloat (layout, ids::dust, "Drums Dust", Range (0.0f, 1.0f), 0.0f, formatPercent);
+    addFloat (layout, ids::swing, "Drums Swing", Range (0.0f, 1.0f), 0.0f, formatPercent);
+    addFloat (layout, ids::humanize, "Drums Humanize", Range (0.0f, 1.0f), 0.0f, formatPercent);
 }
 
 juce::String DrumsModule::help (const juce::String& id)
@@ -94,6 +98,15 @@ juce::String DrumsModule::help (const juce::String& id)
                "makes itself: House (909-style), Synthwave (80s, gated snare, Simmons toms), Ambient earthy and Ambient space, Lo-fi (dusty and "
                "crushed); or real drum machines from free downloads in the Sound kit: the 80s Pop Drums kits A-D and 80s gated (58 MB), "
                "House TR-8 and Techno Airbase (252 MB).";
+    if (id == ids::dust)
+        return "Lo-fi on one knob: a lower sample rate and bit depth, soft tape saturation, a closing low-pass, vinyl crackle "
+               "and hiss. A little is a dusty sample, all of it an old record. 0 is clean.";
+    if (id == ids::swing)
+        return "Moves the off-beat 16ths later, for a shuffled, laid-back groove from straight MIDI: about 30 % is a light "
+               "swing, 67 % the triplet shuffle, 100 % the hardest. Needs the song's position (it works while the DAW plays).";
+    if (id == ids::humanize)
+        return "Plays every note a little late (up to 15 ms) and a little softer or harder (up to 15 %), at random, so a "
+               "programmed pattern sounds played.";
     if (id == ids::notes)
         return "Where the drum map starts. GM puts the kick on 36 (C2 in Reaper), snare 38 (D), hi-hats 42 / 44 / 46 (F#, G#, A#); "
                "an octave up moves the whole map, for a keyboard or a groove that starts the kick on C3 or C4.";
@@ -145,6 +158,9 @@ void DrumsModule::attach (juce::AudioProcessorValueTreeState& s)
     master = param (s, ids::master);
     overheads = param (s, ids::overheads);
     room = param (s, ids::room);
+    dustParam = param (s, ids::dust);
+    swingParam = param (s, ids::swing);
+    humanizeParam = param (s, ids::humanize);
     for (int p = 0; p < numPieces; ++p)
         pads[p] = { param (s, ids::padOn[p]), param (s, ids::level[p]), param (s, ids::pan[p]), param (s, ids::tune[p]), param (s, ids::decay[p]) };
     eq.attach (s);
@@ -182,6 +198,9 @@ MixSettings DrumsModule::readSettings() const
 void DrumsModule::prepare (double sampleRate, int maxBlock, int numChannels)
 {
     engine.prepare (sampleRate);
+    rate = sampleRate;
+    dust.prepare (sampleRate);
+    groove.clear();
     scratch.assign ((size_t) maxBlock, 0.0f);
     eq.prepare (sampleRate, maxBlock, 2);
     bus.prepare (sampleRate, maxBlock, 2);
@@ -192,6 +211,8 @@ void DrumsModule::prepare (double sampleRate, int maxBlock, int numChannels)
 void DrumsModule::reset()
 {
     engine.reset();
+    dust.reset();
+    groove.clear();
     eq.reset();
     bus.reset();
     reverb.reset();
@@ -201,11 +222,26 @@ void DrumsModule::handleMidi (const juce::MidiMessage& m)
 {
     if (! m.isNoteOn())
         return;
+    // Swing and Humanise: the note may wait (in samples from the next process() call, which starts where it sits).
+    float velocity = m.getFloatVelocity();
+    const double ppq = blockPpq >= 0.0 ? blockPpq + samplesIntoBlock / rate * tempo / 60.0 : -1.0;
+    const int wait = groove.delayFor (ppq, tempo, rate, val (swingParam), val (humanizeParam), velocity);
+    const int note = m.getNoteNumber() - (getNoteOffset() - 36);
+    if (wait > 0)
+    {
+        groove.push (note, velocity, wait);
+        return;
+    }
     const juce::SpinLock::ScopedTryLockType lock (kitLock);
     if (! lock.isLocked())
         return; // the kit is being swapped right now
     engine.setKit (kit.get(), kitGeneration);
-    engine.noteOn (m.getNoteNumber() - (getNoteOffset() - 36), m.getFloatVelocity(), readSettings());
+    playNote (note, velocity, readSettings());
+}
+
+void DrumsModule::playNote (int note, float velocity, const MixSettings& settings)
+{
+    engine.noteOn (note, velocity, settings);
 }
 
 void DrumsModule::process (float* const* channels, int numChannels, int n)
@@ -224,10 +260,23 @@ void DrumsModule::process (float* const* channels, int numChannels, int n)
             for (int p = 0; p < numPieces; ++p)
                 if (const float v = padTriggers[(size_t) p].exchange (0.0f); v > 0.0f)
                     engine.noteOn (noteForPiece ((Piece) p), v, settings);
-            engine.render (left, right, n, settings);
+            // The notes Swing and Humanise held back start on their own sample.
+            int done = 0;
+            while (done < n)
+            {
+                const int due = std::max (done, groove.nextDue (n));
+                if (due > done)
+                    engine.render (left + done, right + done, due - done, settings);
+                done = due;
+                if (done < n)
+                    groove.fire (done, [&] (int note, float velocity) { playNote (note, velocity, settings); });
+            }
         }
     }
+    groove.advance (n);
+    samplesIntoBlock += n;
 
+    dust.process (left, right, n, val (dustParam));
     float* stereo[2] { left, right };
     for (EffectModule* fx : { (EffectModule*) &eq, (EffectModule*) &bus, (EffectModule*) &reverb })
         if (fx->isOn())
@@ -626,6 +675,16 @@ std::vector<FactoryBlockPreset> DrumsModule::factoryPresets()
                   { pad (ids::level, P::hihat), -7.0f }, { pad (ids::tune, P::snare), -1.0f },
                   { E::on, 1 }, { E::lowCut, 50 }, { E::high, -3.0f }, { E::highCut, 6500 },
                   { B::on, 1 }, { B::punch, 0.2f }, { B::smash, 0.6f }, { B::mix, 0.4f }, { ids::master, 0.0f } }),
+        preset ("Dusty boom bap", "Lo-fi", "the lo-fi kit through Dust, a lazy swing, played by hand: boom bap and chill beats",
+                { { ids::kit, (float) KitChoice::lofi }, { ids::room, 0.7f }, { pad (ids::level, P::hihat), -4.0f }, { pad (ids::level, P::kick), 1.0f },
+                  { ids::dust, 0.55f }, { ids::swing, 0.55f }, { ids::humanize, 0.35f },
+                  { E::on, 1 }, { E::lowCut, 40 }, { E::low, 2.0f },
+                  { B::on, 1 }, { B::punch, 0.4f }, { B::smash, 0.5f }, { B::mix, 0.35f }, { B::warmth, 0.5f }, { ids::master, -5.3f } }),
+        preset ("Bedroom tape", "Lo-fi", "the real acoustic kit on a worn tape: dusty, dark, a light shuffle (acoustic download)",
+                { { ids::overheads, 0.8f }, { ids::room, 0.6f }, { pad (ids::level, P::hihat), -3.0f },
+                  { ids::dust, 0.45f }, { ids::swing, 0.3f }, { ids::humanize, 0.25f },
+                  { E::on, 1 }, { E::lowCut, 50 }, { E::high, -2.0f }, { E::highCut, 9000 },
+                  { B::on, 1 }, { B::punch, 0.25f }, { B::smash, 0.4f }, { B::mix, 0.3f }, { B::warmth, 0.7f }, { ids::master, 0.0f } }),
         preset ("Ambient", "Ambient", "soft and deep, a long dark room: for slow, airy songs",
                 { { ids::kit, (float) KitChoice::ambient }, { ids::room, 1.0f }, { pad (ids::level, P::hihat), -2.0f },
                   { R::on, 1 }, { R::size, 0.8f }, { R::decay, 4.0f }, { R::predelay, 20 }, { R::mix, 0.25f },
@@ -971,6 +1030,10 @@ namespace
             mics->knob (DrumsModule::ids::overheads, "Overheads");
             mics->knob (DrumsModule::ids::room, "Room");
             mics->knob (DrumsModule::ids::master, "Master");
+            auto* groove = section (s, m, "LO-FI / GROOVE", drumColour);
+            groove->knob (DrumsModule::ids::dust, "Dust");
+            groove->knob (DrumsModule::ids::swing, "Swing");
+            groove->knob (DrumsModule::ids::humanize, "Humanize");
             auto* eqSection = section (s, m, "KIT BUS: EQ", juce::Colour (EqModule::info.colour));
             eqSection->toggle (EqModule::ids::on, "EQ");
             eqSection->knob (EqModule::ids::lowCut, "Low cut");
@@ -1009,11 +1072,14 @@ namespace
                     line.removeFromLeft (10);
                 }
             }
-            const int weights[] { 3, 4, 4, 3 };
+            // Kit, Lo-fi / groove, EQ, Drum Bus, Reverb: as wide as their knobs.
+            const int weights[] { 3, 3, 4, 4, 3 };
+            static_assert (std::size (weights) == 5);
+            jassert (sections.size() == (int) std::size (weights));
             const int room = bottom.getWidth() - 10 * (sections.size() - 1);
-            for (int i = 0; i < sections.size(); ++i)
+            for (int i = 0; i < std::min (sections.size(), (int) std::size (weights)); ++i)
             {
-                sections[i]->setBounds (bottom.removeFromLeft (room * weights[i] / 14));
+                sections[i]->setBounds (bottom.removeFromLeft (room * weights[i] / 17));
                 bottom.removeFromLeft (10);
             }
         }

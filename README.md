@@ -49,8 +49,11 @@ A full guitar chain in one native plugin (VST3, standalone):
   in Low latency mode (menu > Settings) it jumps single periods with short crossfades: about 3 ms on pick attacks and
   roughly half the delay on held notes, for a bit more wobble.
 - **Doubler**: turns a mono take into a wide double-tracked pair (two drifting voices, slightly different tone).
-- **Library folder** `Music/AmpStack` (same on Linux, macOS and Windows): `Amps/`, `Pedals/`, `Cabs/` are created on first run
-  and always watched; drop files in (subfolders are fine). `Presets/Factory` and `Presets/User` hold the presets.
+- **Library folder** `Music/AmpStack` (same on Linux, macOS and Windows): `Amps/Guitar/`, `Pedals/`, `Cabs/Guitar/` are
+  created on first run and always watched; drop files in (subfolders are fine). Bass gear sits next to them in
+  `Amps/Bass/` and `Cabs/Bass/`, the drum kits in `Drums/`, the reverb spaces in `Spaces/`. Guitar packs from before
+  the Guitar folders (loose in `Amps/` and `Cabs/`) move there on AmpStack's first start; presets and saved projects
+  that point at the old place still find them. `Presets/Factory` and `Presets/User` hold the presets.
   Settings live in `~/.config/DieslAudio` (Linux), `~/Library/Application Support/Diesl Audio` (macOS) or
   `%APPDATA%\Diesl Audio` (Windows).
 - **Presets**: plain XML files; factory presets are never overwritten, saving one makes a user copy.
@@ -118,7 +121,7 @@ The Reverb's **Gate** makes it the 80s gated reverb: each hit opens a big tail t
 (presets Gated snare, Gated toms, Gated return).
 
 **AmpStack's acoustic sim** turns an electric guitar into an acoustic: with the amp off, the Cab plays a guitar body
-(Dreadnought or Parlor, impulse responses AmpStack writes into `Cabs/Diesl Acoustic Body`), the EQ takes the pickup's
+(Dreadnought or Parlor, impulse responses AmpStack writes into `Cabs/Guitar/Diesl Acoustic Body`), the EQ takes the pickup's
 mid honk out and adds the string sparkle. Presets Acoustic - Sim Dreadnought, Sim Parlor and Sim 12-string (an octave
 up mixed in).
 
@@ -189,7 +192,11 @@ optional 252 MB row in the Sound kit): **House TR-8** (Roland TR-8; presets Hous
 (Jomox Airbase 99; presets Techno, Warehouse). For synthwave, five **80s kits** play real drum machine
 samples from the free **80s Pop Drums** pack (an optional 58 MB row in the Sound kit): **80s pop A-D** and **80s
 gated** (a snare through a real 80s gated reverb), presets Darksynth, Midnight, Gated 80s, 80s pop, 80s machine and
-80s roomy. Stereo out.
+80s roomy. A **Lo-fi / groove** section works on every kit: **Dust** (lo-fi on one knob: lower sample rate and bit
+depth, tape saturation, a closing low-pass, vinyl crackle), **Swing** (the off-beat 16ths later, from a light swing
+to the hard MPC shuffle; it follows the song's position) and **Humanize** (every note a little late and a little
+softer or harder, at random). Presets **Dusty boom bap** (the Lo-fi kit) and **Bedroom tape** (the acoustic kit on a
+worn tape). Stereo out.
 
 ![Diesl Drums](docs/screenshots/Diesl-Drums.png)
 

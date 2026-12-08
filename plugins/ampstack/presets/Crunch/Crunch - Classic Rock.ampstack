@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<AmpStack model="@Amps/Marshall 1959 Plexi|high 6" impulse="@Cabs/Marshall 4x12 Greenback|sm57 1.75in">
+<AmpStack model="@Amps/Guitar/Marshall 1959 Plexi|high 6" impulse="@Cabs/Guitar/Marshall 4x12 Greenback|sm57 1.75in">
   <PARAM id="amp_input" value="0.0"/>
   <PARAM id="amp_normalise" value="1.0"/>
   <PARAM id="amp_on" value="1.0"/>

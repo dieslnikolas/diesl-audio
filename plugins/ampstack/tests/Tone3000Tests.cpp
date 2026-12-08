@@ -297,7 +297,7 @@ TEST ("tone3000: the Sound kit's Download on a TONE3000 row asks for the sign-in
     const auto& item = soundKit()[(size_t) jcm800];
     const int toneId = t3k::toneIdFromUrl (item.url);
     CHECK (toneId == 1071);
-    CHECK (juce::String (item.folder) == "Amps/Marshall JCM800 2203");
+    CHECK (juce::String (item.folder) == "Amps/Guitar/Marshall JCM800 2203");
     // The rows' buttons sit in the scrolled list inside the panel.
     auto press = [&] {
         int row = 0;

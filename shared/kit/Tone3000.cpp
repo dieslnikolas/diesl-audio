@@ -129,7 +129,9 @@ juce::File folderFor (const Tone& tone)
 {
     // The id keeps two tones of one title apart (each folder has one manifest).
     const auto name = safeName (tone.title.isNotEmpty() ? tone.title : "Tone") + " (" + juce::String (tone.id) + ")";
-    return libraryFolder().getChildFile (categoryFor (tone)).getChildFile (name);
+    // Amps and cabs from the browser are for guitar (BassStack's come from its Sound kit, into Amps/Bass, Cabs/Bass).
+    const auto category = categoryFor (tone);
+    return libraryFolder().getChildFile (category == "Amps" || category == "Cabs" ? category + "/Guitar" : category).getChildFile (name);
 }
 
 bool isTone3000Url (const juce::String& url)
