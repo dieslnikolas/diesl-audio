@@ -5,7 +5,7 @@
 #include "shared/plugin/ModuleProcessor.h"
 #include "SoundKit.h"
 #include "Tone3000.h"
-#include "ui/KitPanel.h"
+#include "PluginEditor.h"
 #include "shared/ui/UnsavedPanel.h"
 #include "shared/core/Spectrum.h"
 
@@ -1030,7 +1030,7 @@ TEST ("sound kit: dropped downloads land in the right folder")
     CHECK (byName ("AC30 CH Hyper Accuracy - Vox.nam") == "ac30");     // an AC30 capture still goes to the amp
 
     AmpStackProcessor p;
-    KitPanel panel (p);
+    diesl::SoundKitPanel panel (kitItemsWithChecks(), kitOptions (p));
     const auto src = juce::File::createTempFile ("kitdrop");
     src.createDirectory();
     const auto capture = src.getChildFile ("JCM800 2203 - P5 B5 M5 T5 MV6 G10 - AZG - 700.nam");
@@ -1054,7 +1054,7 @@ TEST ("sound kit: dropped downloads land in the right folder")
 TEST ("sound kit: the rows scroll and none hides under the Done bar")
 {
     AmpStackProcessor p;
-    KitPanel panel (p);
+    diesl::SoundKitPanel panel (kitItemsWithChecks(), kitOptions (p));
     panel.setSize (1148, 624); // the editor's default size, as in the SOUNDKIT screenshot
     juce::Viewport* view = nullptr;
     juce::Component* done = nullptr;
@@ -2421,7 +2421,7 @@ TEST ("reverb: a missing space is reported and its reference survives saving")
 TEST ("sound kit: the list scrolls, every row can be reached and none hides under the Done bar")
 {
     AmpStackProcessor p;
-    KitPanel panel (p);
+    diesl::SoundKitPanel panel (kitItemsWithChecks(), kitOptions (p));
     panel.setBounds (0, 0, 1248, 640); // about the editor's kit area
     juce::Viewport* viewport = nullptr;
     juce::TextButton* done = nullptr;
@@ -2462,7 +2462,7 @@ TEST ("sound kit: the full-rig rows are optional, each with a ready-to-play pres
         if (item == nullptr)
             continue;
         CHECK (item->optional);
-        CHECK (item->kind == Library::Kind::amp);
+        CHECK (kindOf (*item) == Library::Kind::amp);
         CHECK (t3k::toneIdFromUrl (item->url) > 0);
         CHECK (Library::nameSaysFullRig (item->folder)); // the presets know it is a full rig before the download
         int presets = 0;
@@ -2515,8 +2515,8 @@ TEST ("sound kit: the OpenAIR spaces are optional rows with credits")
         {
             ++spaces;
             CHECK (item.optional);
-            CHECK (item.kind == Library::Kind::cab);
-            const juce::String credit (item.credit != nullptr ? item.credit : "");
+            CHECK (kindOf (item) == Library::Kind::cab);
+            const juce::String credit (item.credit);
             CHECK (credit.contains ("CC BY 4.0"));
             CHECK (juce::String (item.url).startsWith ("https://webfiles.york.ac.uk/OPENAIR/IRs/"));
         }

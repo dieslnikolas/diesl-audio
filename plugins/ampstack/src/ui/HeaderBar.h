@@ -1,5 +1,7 @@
 #pragma once
 
+#include "shared/kit/SoundKitPanel.h"
+
 #include "../PluginProcessor.h"
 #include "shared/ui/GainControl.h"
 #include "shared/ui/UnsavedPanel.h"
@@ -16,8 +18,8 @@ public:
 
     IconButton tunerButton { "Tuner", icons::tuningFork() };
     IconButton lowLatencyButton { "Low latency mode", icons::bolt() };
-    // Shown while the sound kit is incomplete, every time the plugin opens; opens the Sound kit.
-    juce::TextButton kitWarning;
+    // Opens the Sound kit; red with a count while something the presets need is missing (the same in every Diesl plugin).
+    diesl::SoundKitButton kitWarning;
     // Called when the "Show the library panel" setting changes.
     std::function<void()> onLibraryToggled;
     std::function<void()> onOpenKit;
@@ -47,7 +49,6 @@ private:
     IconButton moreButton { "Menu: presets, settings, links, what's new", icons::hamburger() };
     GainControl input, output;
     juce::String cpuText, ramText, latText;
-    int kitCheckCountdown = 0;
     juce::Rectangle<int> cpuArea;
     std::unique_ptr<juce::AlertWindow> saveDialog;
     UnsavedPanel unsavedPanel;

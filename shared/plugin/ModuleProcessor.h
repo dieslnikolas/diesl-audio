@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shared/core/EffectModule.h"
+#include "shared/kit/SoundKitPanel.h"
 #include "shared/plugin/RegistryLink.h"
 #include "shared/presets/BlockPresetBar.h"
 #include "shared/ui/LookAndFeel.h"
@@ -88,6 +89,10 @@ public:
 
     static constexpr int baseWidth = 920, baseHeight = 600;
 
+    // The Sound kit, for a module with downloads (Diesl Reverb's spaces, Diesl Drums' acoustic kit); else nullptr.
+    SoundKitPanel* getKitPanel() { return kitPanel.get(); }
+    void setKitOpen (bool open);
+
 private:
     void timerCallback() override;
 
@@ -100,6 +105,8 @@ private:
     LevelMeter inMeter, outMeter;
     std::unique_ptr<juce::Component> page;
     BlockPresetBar presetBar;
+    std::unique_ptr<SoundKitButton> kitButton;
+    std::unique_ptr<SoundKitPanel> kitPanel;
     juce::Rectangle<int> panelArea, meterLabels, brandArea;
 };
 

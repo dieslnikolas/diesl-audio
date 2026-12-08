@@ -295,8 +295,31 @@ ModuleEditor::ModuleEditor (ModuleProcessor& p)
         addAndMakeVisible (inMeter);
     addAndMakeVisible (outMeter);
     addAndMakeVisible (presetBar);
+    // The Sound kit, when the module plays downloads: a button in the top bar, the panel over the page.
+    if (auto items = p.getModule().getKitItems(); ! items.empty())
+    {
+        const juce::String name (p.getModule().getInfo().pluginName);
+        kitButton = std::make_unique<SoundKitButton> (items);
+        kitButton->onClick = [this] { setKitOpen (! kitPanel->isOpen()); };
+        addAndMakeVisible (*kitButton);
+        SoundKitPanel::Options options;
+        options.intro = "The free downloads " + name + " plays";
+        options.allSet = "All set: everything " + name + " plays is in place. Download fetches a row again, Check tries its files.";
+        kitPanel = std::make_unique<SoundKitPanel> (std::move (items), std::move (options));
+        kitPanel->onClose = [this] { setKitOpen (false); };
+        kitPanel->onChanged = [this] {
+            processor.getModule().kitChanged();
+            kitButton->update();
+        };
+        addChildComponent (*kitPanel);
+        p.getModule().onOpenKit = [this] { setKitOpen (true); };
+    }
+
+    // Created after the Sound kit, so the page sees onOpenKit set.
     page = p.getModule().createPage (p.getState());
     addAndMakeVisible (*page);
+    if (kitPanel != nullptr)
+        kitPanel->toFront (false);
 
     setResizable (true, true);
     const auto size = p.getModule().getEditorSize();
@@ -307,6 +330,8 @@ ModuleEditor::ModuleEditor (ModuleProcessor& p)
 
 ModuleEditor::~ModuleEditor()
 {
+    processor.getModule().onOpenKit = nullptr; // the module outlives its editor
+    kitPanel.reset();
     page.reset();
     setLookAndFeel (nullptr);
 }
@@ -354,6 +379,11 @@ void ModuleEditor::resized()
     lowLatencyButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (38, 36));
     bar.removeFromRight (10);
     groupBox.setBounds (bar.removeFromRight (120).withSizeKeepingCentre (120, 28));
+    if (kitButton != nullptr)
+    {
+        bar.removeFromRight (10);
+        kitButton->setBounds (bar.removeFromRight (130).withSizeKeepingCentre (130, 30));
+    }
     brandArea = bar.withTrimmedRight (10).withWidth (std::min (300, bar.getWidth() - 10));
     inMeter.setBounds (meters.removeFromLeft (150));
     meters.removeFromLeft (20);
@@ -367,6 +397,17 @@ void ModuleEditor::resized()
     presetBar.setBounds (header.removeFromTop (30).removeFromRight (BlockPresetBar::preferredWidth));
     inner.removeFromTop (16);
     page->setBounds (inner);
+    if (kitPanel != nullptr)
+        kitPanel->setBounds (r.reduced (16, 0).withTrimmedBottom (16));
+}
+
+void ModuleEditor::setKitOpen (bool open)
+{
+    if (kitPanel == nullptr)
+        return;
+    kitPanel->setOpen (open);
+    if (open)
+        kitPanel->toFront (true);
 }
 
 void ModuleEditor::timerCallback()

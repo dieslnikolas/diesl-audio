@@ -43,6 +43,11 @@ inline ChainSpec bassStackSpec()
     };
     spec.afterOutput = 1;
     spec.group = InstanceRegistry::bass;
+    // The Sound kit's Check loads each capture the way the Amp block does.
+    spec.loadCapture = [] (const juce::File& f) {
+        std::string error;
+        return ampstack::NamAmp::load (f.getFullPathName().toStdString(), 48000.0, 512, error) == nullptr ? juce::String (error) : juce::String();
+    };
     spec.groups = { { "IN", 3 }, { "TONE", 3 }, { "OUT", 1 } };
 
     using G = GateModule::ids;
@@ -54,7 +59,7 @@ inline ChainSpec bassStackSpec()
     using T = CompModule::Type;
     const auto type = [] (T t) { return (float) t; };
     const auto O = ChainProcessor::ids::outGain;
-    // The free TONE3000 downloads of the sound kit (plugins/ampstack/src/SoundKit.h): capture, then cab.
+    // The free TONE3000 downloads of BassStack's Sound kit (BassAmpModule::kitItems): capture, then cab.
     constexpr auto svt = "@Amps/Bass/Ampeg SVT-CL|\n@Cabs/Bass/Ampeg 8x10|";
     constexpr auto sansamp = "@Amps/Bass/SansAmp Bass Driver|\n@Cabs/Bass/Ampeg 8x10|";
 

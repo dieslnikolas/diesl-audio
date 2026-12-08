@@ -1,21 +1,16 @@
 #pragma once
 
 #include "DrumKit.h"
+#include "shared/kit/Download.h"
 
 namespace diesl::drums
 {
 
 // Getting the free kit into the library: download the zip (resuming a broken download), unpack the parts the plugin
 // plays, delete the zip. Runs on a worker thread; shouldStop is polled, progress gets 0..1.
-struct InstallCallbacks
-{
-    std::function<bool()> shouldStop;
-    std::function<void (float)> progress;
-};
-
-// Downloads url into target through target.part, which survives a stop or a failure and is continued next time
-// (HTTP Range). Done when the size is expectedBytes.
-bool downloadFile (const juce::URL& url, const juce::File& target, juce::int64 expectedBytes, const InstallCallbacks&, juce::String& error);
+using InstallCallbacks = kit::Progress;
+// The download itself (resuming a broken one): shared/kit/Download.h.
+using kit::downloadFile;
 
 // Unpacks the entries the kit needs from its zip into a folder (the library's Drums folder: the zip's top folder
 // lands as spec.folder).

@@ -4,7 +4,7 @@
 #include "SoundKit.h"
 #include "Storage.h"
 #include "Tone3000.h"
-#include "ui/KitPanel.h"
+#include "PluginEditor.h"
 #include "ui/Tone3000Panel.h"
 #include "shared/core/LibraryFolder.h"
 
@@ -164,16 +164,16 @@ TEST ("tone3000: every Sound kit capture has a tone id, downloads land in the ri
     CHECK (t3k::toneIdFromUrl ("https://www.openair.hosted.york.ac.uk/?page_id=1") == 0);
 
     auto tone = t3k::parseTone (juce::JSON::parse (toneJson));
-    CHECK (t3k::kindFor (tone) == Library::Kind::amp);
+    CHECK (kindFor (tone) == Library::Kind::amp);
     CHECK (t3k::folderFor (tone) == Library::standardFolder (Library::Kind::amp).getChildFile ("Marshall 2203 (no cab) (34593)"));
     auto twin = tone; // another tone of the same title gets its own folder (and manifest)
     twin.id = 40000;
     CHECK (t3k::folderFor (twin) != t3k::folderFor (tone));
     tone.gear = "pedal";
-    CHECK (t3k::kindFor (tone) == Library::Kind::pedal);
+    CHECK (kindFor (tone) == Library::Kind::pedal);
     tone.gear = "cab";
     tone.format = "ir";
-    CHECK (t3k::kindFor (tone) == Library::Kind::cab);
+    CHECK (kindFor (tone) == Library::Kind::cab);
     CHECK (t3k::folderFor (tone).getParentDirectory() == Library::standardFolder (Library::Kind::cab));
     tone.gear = "space";
     CHECK (t3k::folderFor (tone).getParentDirectory() == Library::dataDirectory().getChildFile ("Spaces"));
@@ -223,7 +223,7 @@ TEST ("tone3000: the manifest keeps creator and licence next to the files")
 
 TEST ("tone3000: no key or sign-in means no network call")
 {
-    Library lib (juce::File::createTempFile ("t3k-settings"));
+    t3k::Settings lib (juce::File::createTempFile ("t3k-settings"));
     t3k::Client client (lib);
     CHECK (! client.isSignedIn());
     t3k::DeviceCode code;
@@ -246,7 +246,7 @@ TEST ("tone3000: no key or sign-in means no network call")
 
 TEST ("tone3000: a stopped or failed download still writes the manifest for the files in the folder")
 {
-    Library lib (juce::File::createTempFile ("t3k-settings"));
+    t3k::Settings lib (juce::File::createTempFile ("t3k-settings"));
     t3k::Client client (lib);
     const auto folder = juce::File::createTempFile ("t3k-partial");
     folder.createDirectory();
@@ -286,13 +286,10 @@ TEST ("tone3000: gear and licence read as words, Try picks the standard model")
     CHECK (t3k::pickModel (models) == 1);
 }
 
-TEST ("tone3000: the Sound kit's Download opens the window on its tone, the files go into the kit folder")
+TEST ("tone3000: the Sound kit's Download on a TONE3000 row asks for the sign-in first; the window still opens on a kit tone")
 {
     AmpStackProcessor p;
-    KitPanel kit (p);
-    int opened = 0;
-    juce::File folder;
-    kit.onOpenTone = [&] (int id, const juce::File& f) { opened = id; folder = f; };
+    diesl::SoundKitPanel kit (kitItemsWithChecks(), kitOptions (p));
     // The JCM800 row: its Download button (the kit's rows come in order, each with one "Download" button).
     int jcm800 = 0;
     while (juce::String (soundKit()[(size_t) jcm800].id) != "jcm800")
@@ -302,18 +299,32 @@ TEST ("tone3000: the Sound kit's Download opens the window on its tone, the file
     CHECK (toneId == 1071);
     CHECK (juce::String (item.folder) == "Amps/Marshall JCM800 2203");
     // The rows' buttons sit in the scrolled list inside the panel.
-    int row = 0;
-    std::function<void (juce::Component&)> press = [&] (juce::Component& c) {
-        for (auto* child : c.getChildren())
-        {
-            if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText() == "Download" && row++ == jcm800)
-                b->onClick();
-            press (*child);
-        }
+    auto press = [&] {
+        int row = 0;
+        std::function<void (juce::Component&)> visit = [&] (juce::Component& c) {
+            for (auto* child : c.getChildren())
+            {
+                if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText().startsWith ("Download") && row++ == jcm800)
+                    b->onClick();
+                visit (*child);
+            }
+        };
+        visit (kit);
     };
-    press (kit);
-    CHECK (opened == toneId);
-    CHECK (folder == Library::dataDirectory().getChildFile (item.folder));
+    // AmpStack: its TONE3000 window is the way to sign in, no download starts.
+    int asked = 0;
+    kit.onSignInNeeded = [&] { ++asked; };
+    press();
+    CHECK (asked == 1);
+    CHECK (! kit.isDownloading());
+    CHECK (kit.getStatus().contains ("sign-in"));
+    // Without one (BassStack, the Diesl plugins), the panel shows its own connect steps.
+    kit.onSignInNeeded = nullptr;
+    press();
+    CHECK (kit.isConnectShown());
+    CHECK (! kit.isDownloading());
+    const auto folder = Library::dataDirectory().getChildFile (item.folder);
+    const int opened = toneId;
 
     // Not signed in: the window says how to get there and makes no network call.
     Tone3000Panel panel (p);
@@ -373,8 +384,8 @@ TEST ("tone3000: the window in the editor (screenshot)")
     CHECK (window.isInLibrary (1));
     auto& client = window.getClient();
     client.setClientId ("pk_test");
-    p.getLibrary().setText ("t3k_refresh", "r");
-    p.getLibrary().setText ("t3k_user", "Nikolas");
+    t3k::Settings::shared().setText ("t3k_refresh", "r");
+    t3k::Settings::shared().setText ("t3k_user", "Nikolas");
     window.setOpen (true);
     const auto tone = t3k::parseTone (juce::JSON::parse (toneJson));
     juce::Array<t3k::Model> models;
@@ -536,7 +547,7 @@ TEST ("tone3000: a download is checked before it counts: cut-off files are retri
     auto& gone = server.route ("/gone.nam");
     gone.status = 404;
     server.start();
-    Library lib (juce::File::createTempFile ("t3k-settings"));
+    t3k::Settings lib (juce::File::createTempFile ("t3k-settings"));
     t3k::Client client (lib);
     client.retryDelayMs = 1;
     auto tone = t3k::parseTone (juce::JSON::parse (toneJson));
@@ -634,8 +645,8 @@ TEST ("tone3000: the connect guide shows without a key, and sign-in problems rea
     CHECK (panel.getConnectionText() == "Not signed in");
     panel.showGuide (true);
     CHECK (panel.isGuideShown());
-    p.getLibrary().setText ("t3k_refresh", "r");
-    p.getLibrary().setText ("t3k_user", "Nikolas");
+    t3k::Settings::shared().setText ("t3k_refresh", "r");
+    t3k::Settings::shared().setText ("t3k_user", "Nikolas");
     CHECK (panel.getConnectionText() == "Signed in as Nikolas");
     CHECK (Tone3000Panel::signInProblem ("invalid_client").contains ("Publishable key"));
     CHECK (Tone3000Panel::signInProblem ("no connection to tone3000.com").contains ("internet connection"));
@@ -657,17 +668,16 @@ TEST ("tone3000: the connect guide shows without a key, and sign-in problems rea
     client.setClientId ({});
 }
 
-TEST ("tone3000: Download all in the Sound kit lists only the TONE3000 items that are missing or incomplete")
+TEST ("tone3000: Download all in the Sound kit lists only the items that are missing or incomplete")
 {
     AmpStackProcessor p;
-    KitPanel kit (p);
+    diesl::SoundKitPanel kit (kitItemsWithChecks(), kitOptions (p));
     const auto before = kit.itemsToDownload();
-    for (auto* item : before)
-        CHECK (t3k::toneIdFromUrl (item->url) > 0); // never the OpenAIR spaces
+    CHECK (before.size() == (int) soundKit().size()); // nothing is there in the tests' library: every row, the spaces too
     // One item with its files from the browser (no manifest): done. Another downloaded in part: still listed.
     const KitItem* deluxe = nullptr;
     const KitItem* plexi = nullptr;
-    for (const auto& item : soundKit())
+    for (const auto& item : kit.getItems()) // the panel's own rows (with AmpStack's checks)
         if (juce::String (item.id) == "deluxe") deluxe = &item;
         else if (juce::String (item.id) == "plexi") plexi = &item;
     const auto deluxeDir = Library::dataDirectory().getChildFile (deluxe->folder);
@@ -686,7 +696,7 @@ TEST ("tone3000: Download all in the Sound kit lists only the TONE3000 items tha
     bool asked = false;
     kit.onSignInNeeded = [&] { asked = true; };
     kit.downloadAll();
-    CHECK (asked && ! kit.isDownloadingAll() && kit.getAllStatus().contains ("sign-in"));
+    CHECK (asked && ! kit.isDownloading() && kit.getStatus().contains ("sign-in"));
     deluxeDir.deleteRecursively();
     plexiDir.deleteRecursively();
 }

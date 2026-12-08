@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shared/core/LibraryFolder.h"
+#include "shared/kit/SoundKit.h"
 
 #include <array>
 
@@ -38,6 +39,35 @@ inline const std::array<OpenAirSpace, 4>& openAirSpaces()
           "Audiolab, University of York, Damian T. Murphy - openairlib.net, CC BY 4.0" },
     } };
     return spaces;
+}
+
+// The spaces as Sound kit rows (every host with a Reverb shows them; optional: the Reverb plays without them).
+inline KitItems spaceKitItems()
+{
+    static const std::pair<const char*, juce::StringArray> keywords[] {
+        { "typing", { "terrys_typing", "typing room" } },
+        { "stairway", { "stairwell", "stairway" } },
+        { "spokane", { "spokane" } },
+        { "minster", { "minster" } },
+    };
+    KitItems items;
+    for (const auto& s : openAirSpaces())
+    {
+        KitItem item;
+        item.id = s.id;
+        item.type = KitItem::Type::ir;
+        item.folder = s.folder;
+        item.title = s.title;
+        item.usedFor = juce::String ("Reverb, Real space: ") + s.usedFor;
+        item.url = s.url;
+        item.credit = s.credit;
+        item.optional = true;
+        for (const auto& [id, words] : keywords)
+            if (item.id == id)
+                item.keywords = words;
+        items.push_back (item);
+    }
+    return items;
 }
 
 inline juce::File spacesFolder() { return libraryFolder().getChildFile ("Spaces"); }

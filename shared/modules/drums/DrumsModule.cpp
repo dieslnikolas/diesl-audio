@@ -1,6 +1,7 @@
 #include "DrumsModule.h"
 
 #include "KitInstall.h"
+#include "shared/ui/LookAndFeel.h"
 #include "shared/ui/Widgets.h"
 
 #include <map>
@@ -13,7 +14,7 @@ using namespace drums;
 
 const ModuleInfo DrumsModule::info {
     "Drums", "DRUMS", "Diesl Drums",
-    "One real acoustic kit on the General MIDI drum map: a pad per piece, overheads and room, a kit bus.",
+    "An acoustic kit and three electronic ones (House, Synthwave, Ambient) on the General MIDI drum map: a pad per piece, overheads and room, a kit bus.",
     ids::on, 0xfff2b134
 };
 
@@ -65,6 +66,13 @@ void DrumsModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLa
     eq.addParameters (layout);
     bus.addParameters (layout);
     reverb.addParameters (layout);
+    // Added after the first release: at the end, so the older parameters keep their place.
+    juce::StringArray kits;
+    for (int k = 0; k < numKitChoices; ++k)
+        kits.add (kitChoiceName ((KitChoice) k));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::kit, 1 }, "Drums Kit", kits, 0));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::notes, 1 }, "Drums Notes",
+                                                              juce::StringArray { "Kick on C2 (36, GM)", "Kick on C3 (48)", "Kick on C4 (60)" }, 0));
 }
 
 juce::String DrumsModule::help (const juce::String& id)
@@ -76,6 +84,12 @@ juce::String DrumsModule::help (const juce::String& id)
                "have no mics of their own, so they stay as they are.";
     if (id == ids::room)
         return "The room mics further back: more makes the kit bigger and further away, less makes it dry and close.";
+    if (id == ids::kit)
+        return "Which kit plays: the acoustic DRSKit (a download, in the Sound kit) or one of the electronic kits the plugin "
+               "makes itself: House (909-style), Synthwave (80s, gated snare, Simmons toms), Ambient (soft and deep).";
+    if (id == ids::notes)
+        return "Where the drum map starts. GM puts the kick on 36 (C2 in Reaper), snare 38 (D), hi-hats 42 / 44 / 46 (F#, G#, A#); "
+               "an octave up moves the whole map, for a keyboard or a groove that starts the kick on C3 or C4.";
     for (int p = 0; p < numPieces; ++p)
     {
         if (id == ids::padOn[p])
@@ -108,6 +122,7 @@ juce::StringArray DrumsModule::getPresetParameterIds() const
     static const juce::StringArray all = [this] {
         auto names = parameterIdsOf (*this);
         names.removeString (ids::on);
+        names.removeString (ids::notes); // how the MIDI is laid out, not how the kit sounds
         return names;
     }();
     return all;
@@ -115,7 +130,11 @@ juce::StringArray DrumsModule::getPresetParameterIds() const
 
 void DrumsModule::attach (juce::AudioProcessorValueTreeState& s)
 {
+    state = &s;
     enable = param (s, ids::on);
+    kitParam = param (s, ids::kit);
+    notesParam = param (s, ids::notes);
+    s.addParameterListener (ids::kit, this);
     master = param (s, ids::master);
     overheads = param (s, ids::overheads);
     room = param (s, ids::room);
@@ -179,7 +198,7 @@ void DrumsModule::handleMidi (const juce::MidiMessage& m)
     if (! lock.isLocked())
         return; // the kit is being swapped right now
     engine.setKit (kit.get(), kitGeneration);
-    engine.noteOn (m.getNoteNumber(), m.getFloatVelocity(), readSettings());
+    engine.noteOn (m.getNoteNumber() - (getNoteOffset() - 36), m.getFloatVelocity(), readSettings());
 }
 
 void DrumsModule::process (float* const* channels, int numChannels, int n)
@@ -260,21 +279,57 @@ bool DrumsModule::waitForKit (int timeoutMs) const
     return false;
 }
 
+KitChoice DrumsModule::getKitChoice() const
+{
+    return kitParam != nullptr ? (KitChoice) juce::jlimit (0, numKitChoices - 1, juce::roundToInt (kitParam->load())) : KitChoice::acoustic;
+}
+
+int DrumsModule::getNoteOffset() const
+{
+    return 36 + 12 * (notesParam != nullptr ? juce::jlimit (0, 2, juce::roundToInt (notesParam->load())) : 0);
+}
+
+void DrumsModule::handleAsyncUpdate()
+{
+    if ((int) getKitChoice() != shownChoice)
+        loadKit();
+}
+
 void DrumsModule::loadKit()
 {
-    loadKitFrom (kitFolder (drsKit()));
+    const auto choice = getKitChoice();
+    if (choice == KitChoice::acoustic)
+        return loadKitFrom (acousticFolder != juce::File() ? acousticFolder : kitFolder (drsKit()));
+    shownChoice = (int) choice;
+    cancel = false;
+    setStatus (KitState::loading, 0.0f);
+    jobs.addJob ([this, choice] { runMake (choice); });
 }
 
 void DrumsModule::loadKitFrom (const juce::File& folder)
 {
+    acousticFolder = folder;
+    shownChoice = (int) KitChoice::acoustic;
     if (! isKitInstalled (drsKit(), folder))
     {
         setStatus (KitState::missing, 0.0f);
+        swapIn (nullptr); // silent until the kit is there, not the electronic kit picked before
         return;
     }
     cancel = false;
     setStatus (KitState::loading, 0.0f);
     jobs.addJob ([this, folder] { runLoad (folder); });
+}
+
+void DrumsModule::swapIn (std::shared_ptr<const Kit> loaded)
+{
+    {
+        const juce::SpinLock::ScopedLockType lock (kitLock);
+        std::swap (kit, loaded);
+        loadedKit = kit.get();
+        ++kitGeneration;
+    }
+    loaded.reset(); // the old kit goes here, not on the audio thread
 }
 
 void DrumsModule::runLoad (const juce::File& folder)
@@ -301,62 +356,84 @@ void DrumsModule::runLoad (const juce::File& folder)
         setStatus (KitState::failed, 0.0f, error);
         return;
     }
-    {
-        const juce::SpinLock::ScopedLockType lock (kitLock);
-        std::swap (kit, loaded);
-        loadedKit = kit.get();
-        ++kitGeneration;
-    }
-    loaded.reset(); // the old kit goes here, not on the audio thread
+    if (shownChoice != (int) KitChoice::acoustic)
+        return; // another kit was picked meanwhile
+    swapIn (std::move (loaded));
     setStatus (KitState::ready, 1.0f, juce::File::descriptionOfSizeInBytes ((juce::int64) getLoadedKit()->bytes()) + " in memory");
 }
 
-void DrumsModule::downloadKit()
+void DrumsModule::runMake (KitChoice choice)
 {
-    const auto state = getKitStatus().state;
-    if (state == KitState::downloading || state == KitState::unpacking || state == KitState::loading)
-        return;
-    if (downloadRunning.exchange (true))
+    std::shared_ptr<const Kit> made;
     {
-        setStatus (KitState::failed, 0.0f, "Another Diesl Drums is downloading the kit; it loads here once it is there");
-        return;
+        const std::scoped_lock lock (cacheMutex);
+        const auto key = juce::String ("synth:") + kitChoiceName (choice);
+        made = kitCache[key].lock();
+        if (made == nullptr)
+        {
+            made = makeSynthKit (choice, 48000.0, [this] { return cancel.load(); });
+            if (made != nullptr)
+                kitCache[key] = made;
+        }
     }
-    cancel = false;
-    setStatus (KitState::downloading, 0.0f);
-    jobs.addJob ([this] {
-        const auto& spec = drsKit();
-        const auto zip = kitZip (spec);
-        InstallCallbacks cb;
-        cb.shouldStop = [this] { return cancel.load(); };
-        juce::String error;
-        bool ok = true;
-        if (! zip.existsAsFile() || zip.getSize() != spec.zipBytes)
-        {
-            cb.progress = [this] (float p) { setStatus (KitState::downloading, p); };
-            ok = downloadFile (juce::URL (spec.url), zip, spec.zipBytes, cb, error);
-        }
-        if (ok)
-        {
-            setStatus (KitState::unpacking, 0.0f);
-            cb.progress = [this] (float p) { setStatus (KitState::unpacking, p); };
-            ok = unpackKit (spec, zip, kitFolder (spec).getParentDirectory(), cb, error);
-            if (ok)
-                zip.deleteFile();
-        }
-        downloadRunning = false;
-        if (! ok)
-        {
-            setStatus (cancel.load() ? KitState::missing : KitState::failed, 0.0f, cancel.load() ? juce::String() : error);
-            return;
-        }
-        setStatus (KitState::loading, 0.0f);
-        runLoad (kitFolder (spec));
-    });
+    if (made == nullptr || shownChoice != (int) choice)
+        return;
+    swapIn (std::move (made));
+    setStatus (KitState::ready, 1.0f, juce::File::descriptionOfSizeInBytes ((juce::int64) getLoadedKit()->bytes()) + " in memory");
 }
 
-void DrumsModule::cancelDownload()
+KitItem DrumsModule::acousticKitItem()
 {
-    cancel = true;
+    const auto& spec = drsKit();
+    KitItem item;
+    item.id = spec.id;
+    item.type = KitItem::Type::archive;
+    item.folder = spec.folder;
+    item.title = spec.title;
+    item.usedFor = "the Acoustic kit: Paiste cymbals, 13 mics (a 2.6 GB zip, about 1.8 GB on disk)";
+    item.url = spec.url;
+    item.credit = spec.credit;
+    item.keywords = { "drskit" };
+    item.bytes = spec.zipBytes;
+    item.install = [] (const kit::Progress& p, juce::String& error) { return installAcousticKit (p.shouldStop, p.progress, error); };
+    item.isInstalled = [] { return isKitInstalled (drsKit(), kitFolder (drsKit())); };
+    return item;
+}
+
+void DrumsModule::kitChanged()
+{
+    const auto s = getKitStatus().state;
+    if (getKitChoice() == KitChoice::acoustic && (s == KitState::missing || s == KitState::failed))
+        loadKit();
+}
+
+bool DrumsModule::installAcousticKit (const std::function<bool()>& shouldStop, const std::function<void (float)>& progress, juce::String& error)
+{
+    if (downloadRunning.exchange (true))
+    {
+        error = "Another Diesl Drums is downloading the kit; it loads here once it is there";
+        return false;
+    }
+    const auto& spec = drsKit();
+    const auto zip = kitZip (spec);
+    InstallCallbacks cb;
+    cb.shouldStop = shouldStop;
+    bool ok = true;
+    // Download is most of the work, unpacking the last 15 %.
+    if (! zip.existsAsFile() || zip.getSize() != spec.zipBytes)
+    {
+        cb.progress = [&progress] (float p) { if (progress) progress (0.85f * p); };
+        ok = downloadFile (juce::URL (spec.url), zip, spec.zipBytes, cb, error);
+    }
+    if (ok)
+    {
+        cb.progress = [&progress] (float p) { if (progress) progress (0.85f + 0.15f * p); };
+        ok = unpackKit (spec, zip, kitFolder (spec).getParentDirectory(), cb, error);
+        if (ok)
+            zip.deleteFile();
+    }
+    downloadRunning = false;
+    return ok;
 }
 
 // --- Factory presets -------------------------------------------------------------------------------
@@ -368,7 +445,7 @@ std::vector<FactoryBlockPreset> DrumsModule::factoryPresets()
     using R = ReverbModule::ids;
     // What every preset starts from, as a fresh plugin: the kit bus off and the EQ's cuts open.
     auto preset = [] (const char* name, const char* source, const char* hint, std::vector<std::pair<const char*, float>> values) {
-        std::vector<std::pair<const char*, float>> all { { E::on, 0 }, { E::lowCut, 20 }, { E::highCut, 20000 }, { B::on, 0 }, { R::on, 0 } };
+        std::vector<std::pair<const char*, float>> all { { ids::kit, 0 }, { E::on, 0 }, { E::lowCut, 20 }, { E::highCut, 20000 }, { B::on, 0 }, { R::on, 0 } };
         for (const auto& [id, v] : values)
         {
             auto it = std::find_if (all.begin(), all.end(), [id] (const auto& e) { return juce::String (e.first) == id; });
@@ -414,6 +491,34 @@ std::vector<FactoryBlockPreset> DrumsModule::factoryPresets()
                 { { ids::overheads, 1.2f }, { ids::room, 1.2f }, { pad (ids::level, P::kick), -3.0f }, { pad (ids::tune, P::snare), -2.0f },
                   { pad (ids::tune, P::tom1), -1.0f }, { pad (ids::tune, P::tom2), -1.0f }, { pad (ids::tune, P::tom3), -1.0f },
                   { R::on, 1 }, { R::size, 0.5f }, { R::decay, 1.8f }, { R::mix, 0.15f }, { ids::master, 1.1f } }),
+        // The electronic kits (made by the plugin, nothing to download).
+        preset ("House", "House", "a 909-style kit: punchy kick, clap, crisp hats, a little glue",
+                { { ids::kit, (float) KitChoice::house }, { ids::room, 0.5f }, { pad (ids::level, P::hihat), -2.0f },
+                  { B::on, 1 }, { B::punch, 0.4f }, { B::smash, 0.2f }, { B::mix, 0.25f }, { B::warmth, 0.2f }, { ids::master, 0.0f } }),
+        preset ("Deep house", "House", "warmer and darker: soft hats, a short room on the clap",
+                { { ids::kit, (float) KitChoice::house }, { ids::overheads, 0.8f }, { ids::room, 0.8f },
+                  { pad (ids::level, P::hihat), -5.0f }, { pad (ids::tune, P::hihat), -2.0f }, { pad (ids::tune, P::kick), -1.0f },
+                  { E::on, 1 }, { E::lowCut, 25 }, { E::high, -3.0f }, { E::highCut, 12000 },
+                  { B::on, 1 }, { B::punch, 0.3f }, { B::warmth, 0.5f }, { B::mix, 0.3f },
+                  { R::on, 1 }, { R::size, 0.3f }, { R::decay, 0.8f }, { R::mix, 0.08f }, { ids::master, 0.0f } }),
+        preset ("Synthwave", "Synthwave", "an 80s machine: the snare in its big gated room, Simmons toms",
+                { { ids::kit, (float) KitChoice::synthwave }, { ids::room, 0.9f }, { pad (ids::level, P::hihat), -3.0f },
+                  { B::on, 1 }, { B::punch, 0.35f }, { B::smash, 0.3f }, { B::mix, 0.3f }, { ids::master, 0.0f } }),
+        preset ("Outrun", "Synthwave", "bigger and wetter: more gated room, a long plate, bright",
+                { { ids::kit, (float) KitChoice::synthwave }, { ids::room, 1.3f }, { ids::overheads, 1.2f },
+                  { pad (ids::level, P::hihat), -4.0f }, { E::on, 1 }, { E::lowCut, 30 }, { E::high, 2.0f },
+                  { B::on, 1 }, { B::punch, 0.5f }, { B::smash, 0.4f }, { B::mix, 0.35f },
+                  { R::on, 1 }, { R::size, 0.7f }, { R::decay, 2.6f }, { R::predelay, 30 }, { R::mix, 0.15f }, { ids::master, 0.0f } }),
+        preset ("Ambient", "Ambient", "soft and deep, a long dark room: for slow, airy songs",
+                { { ids::kit, (float) KitChoice::ambient }, { ids::room, 1.0f }, { pad (ids::level, P::hihat), -2.0f },
+                  { R::on, 1 }, { R::size, 0.8f }, { R::decay, 4.0f }, { R::predelay, 20 }, { R::mix, 0.25f },
+                  { R::tone, 3500 }, { ids::master, 0.0f } }),
+        preset ("Low roar", "Ambient", "far away and wide: a low kick, hushed hats, cymbals swelling into a huge space",
+                { { ids::kit, (float) KitChoice::ambient }, { ids::overheads, 1.3f }, { ids::room, 1.4f },
+                  { pad (ids::tune, P::kick), -2.0f }, { pad (ids::level, P::hihat), -6.0f }, { pad (ids::level, P::snare), -2.0f },
+                  { pad (ids::tune, P::snare), -2.0f }, { E::on, 1 }, { E::lowCut, 30 }, { E::high, -4.0f }, { E::highCut, 9000 },
+                  { R::on, 1 }, { R::size, 1.0f }, { R::decay, 7.0f }, { R::predelay, 40 }, { R::mix, 0.35f },
+                  { R::tone, 3000 }, { ids::master, 0.0f } }),
     };
 }
 
@@ -423,46 +528,53 @@ namespace
 {
     const juce::Colour drumColour (DrumsModule::info.colour);
 
-    juce::String stateText (const DrumsModule::KitStatus& s)
+    juce::String stateText (const DrumsModule::KitStatus& s, KitChoice choice)
     {
         const auto percent = juce::String (juce::roundToInt (s.progress * 100.0f)) + " %";
         switch (s.state)
         {
-            case DrumsModule::KitState::missing: return "Not downloaded yet: " + juce::File::descriptionOfSizeInBytes (drsKit().zipBytes) + " zip, about 1.8 GB on disk";
-            case DrumsModule::KitState::downloading: return "Downloading " + percent + " (closing the plugin pauses it; Download goes on later)";
+            case DrumsModule::KitState::missing: return "Not downloaded yet (" + juce::File::descriptionOfSizeInBytes (drsKit().zipBytes)
+                                                        + "): get it in the Sound kit, or pick an electronic kit";
+            case DrumsModule::KitState::downloading: return "Downloading " + percent;
             case DrumsModule::KitState::unpacking: return "Unpacking " + percent;
-            case DrumsModule::KitState::loading: return "Loading the kit " + percent;
+            case DrumsModule::KitState::loading: return choice == KitChoice::acoustic ? "Loading the kit " + percent : juce::String ("Making the kit...");
             case DrumsModule::KitState::ready: return "Ready, " + s.message;
             case DrumsModule::KitState::failed: return s.message;
         }
         return {};
     }
 
-    // The kit row: which kit, its licence, its state, and Download / Folder (like a Sound kit row).
+    void styleBox (juce::ComboBox& box)
+    {
+        box.setColour (juce::ComboBox::backgroundColourId, palette::panel);
+        box.setColour (juce::ComboBox::outlineColourId, palette::outline);
+        box.setColour (juce::ComboBox::textColourId, palette::text);
+        box.setColour (juce::ComboBox::arrowColourId, palette::textDim);
+    }
+
+    // The kit row: which kit plays (and what it is), its state, where the notes start, and the Sound kit.
     class KitRow : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
     {
     public:
-        explicit KitRow (DrumsModule& m) : module (m)
+        KitRow (juce::AudioProcessorValueTreeState& s, DrumsModule& m) : module (m)
         {
-            for (auto* b : { &download, &folder })
+            for (int k = 0; k < numKitChoices; ++k)
+                kitBox.addItem (kitChoiceName ((KitChoice) k), k + 1);
+            kitBox.setTooltip (DrumsModule::help (DrumsModule::ids::kit));
+            notesBox.addItemList (s.getParameter (DrumsModule::ids::notes)->getAllValueStrings(), 1);
+            notesBox.setTooltip (DrumsModule::help (DrumsModule::ids::notes));
+            for (auto* box : { &kitBox, &notesBox })
             {
-                b->setColour (juce::TextButton::buttonColourId, palette::panelRaised);
-                b->setColour (juce::TextButton::textColourOffId, palette::text);
-                addAndMakeVisible (b);
+                styleBox (*box);
+                addAndMakeVisible (box);
             }
-            download.onClick = [this] {
-                const auto s = module.getKitStatus().state;
-                if (s == DrumsModule::KitState::downloading || s == DrumsModule::KitState::unpacking)
-                    module.cancelDownload();
-                else
-                    module.downloadKit();
-            };
-            folder.setTooltip ("Opens the folder the kit goes into (Music/AmpStack/Drums). The zip from drumgizmo.org can go in as it is.");
-            folder.onClick = [] {
-                drumsFolder().createDirectory();
-                drumsFolder().startAsProcess();
-            };
-            setTooltip (juce::String (drsKit().credit) + ". Licence: " + drsKit().licence + ".");
+            kitAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (s, DrumsModule::ids::kit, kitBox);
+            notesAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (s, DrumsModule::ids::notes, notesBox);
+            soundKit.setColour (juce::TextButton::buttonColourId, palette::panelRaised);
+            soundKit.setColour (juce::TextButton::textColourOffId, palette::text);
+            soundKit.setTooltip ("Opens the Sound kit: the acoustic kit's download (and Check), like every Diesl plugin's downloads");
+            soundKit.onClick = [this] { if (module.onOpenKit) module.onOpenKit(); };
+            addAndMakeVisible (soundKit);
             update();
             startTimerHz (8);
         }
@@ -474,23 +586,21 @@ namespace
             g.fillRoundedRectangle (r, 10.0f);
             g.setColour (palette::outline);
             g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
-            auto text = getLocalBounds().reduced (14, 8);
-            text.removeFromRight (buttonsWidth + 10);
+            auto text = textArea;
             g.setColour (drumColour);
-            g.fillRoundedRectangle (text.removeFromLeft (4).toFloat().reduced (0.0f, 4.0f), 2.0f);
-            text.removeFromLeft (10);
+            g.fillRoundedRectangle (getLocalBounds().reduced (14, 12).removeFromLeft (4).toFloat(), 2.0f);
+            const auto choice = module.getKitChoice();
             auto top = text.removeFromTop (text.getHeight() / 2);
-            g.setColour (palette::text);
-            g.setFont (DieslLookAndFeel::font (14.0f, true));
-            g.drawText (drsKit().title, top.removeFromLeft (220), juce::Justification::centredLeft);
             g.setColour (palette::textDim);
             g.setFont (DieslLookAndFeel::font (12.0f));
-            g.drawFittedText ("Paiste cymbals, 13 mics. Free, " + juce::String (drsKit().licence), top, juce::Justification::centredLeft, 1, 0.8f);
+            const juce::String about = choice == KitChoice::acoustic
+                                           ? "Paiste cymbals, 13 mics. " + juce::String (drsKit().credit) + ", " + drsKit().licence
+                                           : juce::String (kitChoiceDescription (choice));
+            g.drawFittedText (about, top, juce::Justification::centredLeft, 1, 0.8f);
 
             const auto s = module.getKitStatus();
-            const bool busy = s.state == DrumsModule::KitState::downloading || s.state == DrumsModule::KitState::unpacking
-                              || s.state == DrumsModule::KitState::loading;
-            if (busy)
+            const bool busy = s.state == DrumsModule::KitState::loading;
+            if (busy && choice == KitChoice::acoustic)
             {
                 auto bar = text.removeFromLeft (180).withSizeKeepingCentre (180, 6).toFloat();
                 g.setColour (palette::background);
@@ -499,39 +609,46 @@ namespace
                 g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * juce::jlimit (0.0f, 1.0f, s.progress)), 3.0f);
                 text.removeFromLeft (10);
             }
-            g.setColour (s.state == DrumsModule::KitState::failed ? palette::danger
+            g.setColour (s.state == DrumsModule::KitState::failed || s.state == DrumsModule::KitState::missing ? palette::danger
                          : s.state == DrumsModule::KitState::ready ? palette::on : palette::text);
             g.setFont (DieslLookAndFeel::font (12.5f, s.state != DrumsModule::KitState::ready));
-            g.drawFittedText (stateText (s), text, juce::Justification::centredLeft, 1, 0.8f);
+            g.drawFittedText (stateText (s, choice), text, juce::Justification::centredLeft, 1, 0.8f);
         }
 
         void resized() override
         {
-            auto r = getLocalBounds().reduced (12, 0).removeFromRight (buttonsWidth).withSizeKeepingCentre (buttonsWidth, 30);
-            folder.setBounds (r.removeFromRight (90));
-            r.removeFromRight (8);
-            download.setBounds (r);
+            auto r = getLocalBounds().reduced (14, 0);
+            r.removeFromLeft (14);
+            kitBox.setBounds (r.removeFromLeft (200).withSizeKeepingCentre (200, 30));
+            r.removeFromLeft (14);
+            auto right = r.removeFromRight (soundKit.isVisible() ? 330 : 210);
+            if (soundKit.isVisible())
+            {
+                soundKit.setBounds (right.removeFromRight (110).withSizeKeepingCentre (110, 30));
+                right.removeFromRight (10);
+            }
+            notesBox.setBounds (right.withSizeKeepingCentre (right.getWidth(), 30));
+            r.removeFromRight (10);
+            textArea = r.reduced (0, 8);
         }
 
     private:
-        static constexpr int buttonsWidth = 250;
-
         void update()
         {
-            const auto s = module.getKitStatus();
-            const bool busy = s.state == DrumsModule::KitState::downloading || s.state == DrumsModule::KitState::unpacking;
-            download.setButtonText (busy ? "Pause" : s.state == DrumsModule::KitState::ready ? "Downloaded"
-                                                     : "Download " + juce::File::descriptionOfSizeInBytes (drsKit().zipBytes));
-            download.setEnabled (s.state != DrumsModule::KitState::ready && s.state != DrumsModule::KitState::loading);
-            download.setTooltip (busy ? "Stops the download; Download goes on from where it stopped"
-                                      : juce::String ("Downloads the kit from drumgizmo.org into the library, unpacks the pieces it plays and loads it"));
+            const bool canOpen = module.onOpenKit != nullptr;
+            if (soundKit.isVisible() != canOpen)
+            {
+                soundKit.setVisible (canOpen);
+                resized();
+            }
         }
 
         void timerCallback() override
         {
-            // Another Diesl Drums finished the download: load it here too.
+            // The acoustic kit arrived (the Sound kit, or another Diesl Drums, downloaded it): load it here too.
             const auto s = module.getKitStatus();
-            if ((s.state == DrumsModule::KitState::missing || s.state == DrumsModule::KitState::failed) && ++checks % 16 == 0
+            if (module.getKitChoice() == KitChoice::acoustic
+                && (s.state == DrumsModule::KitState::missing || s.state == DrumsModule::KitState::failed) && ++checks % 16 == 0
                 && isKitInstalled (drsKit(), kitFolder (drsKit())))
                 module.loadKit();
             update();
@@ -539,7 +656,10 @@ namespace
         }
 
         DrumsModule& module;
-        juce::TextButton download, folder { "Folder" };
+        juce::ComboBox kitBox, notesBox;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> kitAttachment, notesAttachment;
+        juce::TextButton soundKit { "Sound kit" };
+        juce::Rectangle<int> textArea;
         int checks = 0;
     };
 
@@ -560,12 +680,7 @@ namespace
                 const auto* id = tables[k][(int) p];
                 addAndMakeVisible (knobs.add (new Knob (s, id, names[k], drumColour, DrumsModule::help (id))));
             }
-            juce::StringArray notes;
-            for (int n = 0; n < 128; ++n)
-                if (const int h = hitForNote (n); h >= 0 && pieceOf ((Hit) h) == p)
-                    notes.add (juce::String (n));
-            noteText = "MIDI " + notes.joinIntoString (" ");
-            setTooltip ("Click to play it (higher up is harder). Notes: " + notes.joinIntoString (", "));
+            updateNotes();
             startTimerHz (30);
         }
 
@@ -584,7 +699,7 @@ namespace
             g.fillRoundedRectangle (hit.reduced (2.0f), 7.0f);
             g.setColour (flash > 0.3f ? palette::background : palette::textDim);
             g.setFont (DieslLookAndFeel::font (11.5f, true));
-            g.drawText (noteText, hitArea, juce::Justification::centred);
+            g.drawFittedText (noteText, hitArea.reduced (6, 0), juce::Justification::centred, 2, 0.8f);
         }
 
         void resized() override
@@ -608,8 +723,29 @@ namespace
         }
 
     private:
+        // The notes that play this pad where the map starts now: "C2 36" (Reaper's names, middle C = C4).
+        void updateNotes()
+        {
+            offset = module.getNoteOffset();
+            juce::StringArray notes, all;
+            for (int n = 0; n < 128; ++n)
+                if (const int h = hitForNote (n - (offset - 36)); h >= 0 && pieceOf ((Hit) h) == piece)
+                {
+                    all.add (noteName (n) + " (" + juce::String (n) + ", " + hitName ((Hit) h) + ")");
+                    if (n - (offset - 36) != 22 && n - (offset - 36) != 26) // the EZdrummer edge notes stay in the tooltip
+                        notes.add (noteName (n) + " " + juce::String (n));
+                }
+            noteText = notes.joinIntoString ("   ");
+            setTooltip ("Click to play it (higher up is harder). Notes: " + all.joinIntoString (", "));
+        }
+
         void timerCallback() override
         {
+            if (module.getNoteOffset() != offset)
+            {
+                updateNotes();
+                repaint();
+            }
             const int count = module.getEngine().hitCounts[(size_t) piece].load();
             if (count != lastCount)
             {
@@ -628,6 +764,7 @@ namespace
         juce::OwnedArray<Knob> knobs;
         juce::Rectangle<int> hitArea;
         juce::String noteText;
+        int offset = 36;
         int lastCount = 0;
         float flash = 0.0f;
     };
@@ -691,7 +828,7 @@ namespace
     class DrumsPage : public juce::Component
     {
     public:
-        DrumsPage (juce::AudioProcessorValueTreeState& s, DrumsModule& m) : kitRow (m)
+        DrumsPage (juce::AudioProcessorValueTreeState& s, DrumsModule& m) : kitRow (s, m)
         {
             addAndMakeVisible (kitRow);
             for (int p = 0; p < numPieces; ++p)

@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-08
+
+- **One Sound kit for every plugin that needs downloads.** The Sound kit was AmpStack's alone. Now every plugin with
+  files to fetch has a **SOUND KIT** button in its top bar (red with "x/y" while something required is missing) and
+  the same window: Download, Download all, Open folder, Check, drag and drop. Each plugin lists only its own items:
+  AmpStack its amps, cabs and spaces, BassStack its bass captures and cab, VoxStack and Diesl Reverb the real
+  spaces, Diesl Drums the acoustic kit. The TONE3000 sign-in is shared by all of them (`Tone3000.settings`, taken
+  over from AmpStack's settings once), so signing in once is enough.
+- **Diesl Drums: three new kits made in the plugin, nothing to download.** House (909-style punchy kick, clap,
+  tight hats), Synthwave (big gated-reverb snare and toms, 80s machine) and Ambient (soft, dark, roomy, in the Low
+  Roar direction). Pick the kit in the kit row; the acoustic DRSKit stays as before and is downloaded in the Sound
+  kit. New presets: House, Deep house, Synthwave, Outrun, Ambient, Low roar.
+- **Diesl Drums: the usual drum map, named.** Kick 36, snare 38, clap 39, hats 42 / 44 / 46 and so on (General
+  MIDI). Every pad shows its notes by name (C2 36, D2 38, ...), and the new note setting moves the whole map up an
+  octave or two (kick on C3 = 48 or C4 = 60) for hosts and pattern tools that start there.
+
 ## 2026-12-07
 
 - **TONE3000 downloads stick the first time.** A download that broke off was saved as if it were whole (the

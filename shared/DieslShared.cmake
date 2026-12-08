@@ -29,7 +29,11 @@ set(DIESL_SHARED_SOURCES
   "${DIESL_SHARED_DIR}/modules/tape/TapeModule.cpp"
   "${DIESL_SHARED_DIR}/modules/mix/MixModule.cpp"
   "${DIESL_SHARED_DIR}/modules/space/SpaceModule.cpp"
-  "${DIESL_SHARED_DIR}/modules/drumbus/DrumBusModule.cpp")
+  "${DIESL_SHARED_DIR}/modules/drumbus/DrumBusModule.cpp"
+  "${DIESL_SHARED_DIR}/kit/Download.cpp"
+  "${DIESL_SHARED_DIR}/kit/SoundKit.cpp"
+  "${DIESL_SHARED_DIR}/kit/SoundKitPanel.cpp"
+  "${DIESL_SHARED_DIR}/kit/Tone3000.cpp")
 
 # Diesl Synth, the one instrument: only in its own plugin (and the tests), not in every target.
 set(DIESL_SYNTH_SOURCES
@@ -39,6 +43,7 @@ set(DIESL_SYNTH_SOURCES
 # Diesl Drums: the kit player and its download, only in its own plugin (and the tests).
 set(DIESL_DRUMS_SOURCES
   "${DIESL_SHARED_DIR}/modules/drums/DrumKit.cpp"
+  "${DIESL_SHARED_DIR}/modules/drums/SynthKits.cpp"
   "${DIESL_SHARED_DIR}/modules/drums/DrumEngine.cpp"
   "${DIESL_SHARED_DIR}/modules/drums/KitInstall.cpp"
   "${DIESL_SHARED_DIR}/modules/drums/DrumsModule.cpp")
@@ -68,7 +73,12 @@ set(DIESL_SHARED_TEST_SOURCES
   "${DIESL_SHARED_DIR}/modules/drums/DrumsTests.cpp"
   "${DIESL_SHARED_DIR}/presets/BlockPresetTests.cpp"
   "${DIESL_SHARED_DIR}/core/InstanceRegistryTests.cpp"
+  "${DIESL_SHARED_DIR}/kit/SoundKitTests.cpp"
   "${DIESL_SHARED_DIR}/tests/AllocationCounter.cpp")
+
+# The Sound kit downloads from TONE3000 with this publishable key (client id) of a TONE3000 API app, built in (safe to
+# ship); without one the user pastes their own once and every Diesl plugin uses it.
+set(AMPSTACK_T3K_CLIENT_ID "" CACHE STRING "Publishable key (client id) of the TONE3000 API app")
 
 set(DIESL_COMMON_DEFINITIONS
   JUCE_WEB_BROWSER=0
@@ -76,7 +86,13 @@ set(DIESL_COMMON_DEFINITIONS
   JUCE_VST3_CAN_REPLACE_VST2=0
   JUCE_DISPLAY_SPLASH_SCREEN=0
   JUCE_REPORT_APP_USAGE=0
-  DONT_SET_USING_JUCE_NAMESPACE=1)
+  DONT_SET_USING_JUCE_NAMESPACE=1
+  AMPSTACK_T3K_CLIENT_ID="${AMPSTACK_T3K_CLIENT_ID}")
+
+# A plugin with a Sound kit downloads over HTTPS: on Linux via libcurl, loaded lazily (the headers are needed to build).
+set(DIESL_NETWORK_DEFINITIONS ${DIESL_COMMON_DEFINITIONS})
+list(REMOVE_ITEM DIESL_NETWORK_DEFINITIONS JUCE_USE_CURL=0)
+list(APPEND DIESL_NETWORK_DEFINITIONS JUCE_USE_CURL=1 JUCE_LOAD_CURL_SYMBOLS_LAZILY=1)
 
 set(DIESL_JUCE_MODULES
   juce::juce_audio_utils
@@ -124,8 +140,7 @@ function(diesl_add_module_plugin target)
   target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}")
   set(_definitions ${DIESL_COMMON_DEFINITIONS})
   if(ARG_NETWORK)
-    list(REMOVE_ITEM _definitions JUCE_USE_CURL=0)
-    list(APPEND _definitions JUCE_USE_CURL=1 JUCE_LOAD_CURL_SYMBOLS_LAZILY=1)
+    set(_definitions ${DIESL_NETWORK_DEFINITIONS})
   endif()
   target_compile_definitions(${target} PUBLIC ${_definitions} JUCE_MODAL_LOOPS_PERMITTED=0)
   target_compile_options(${target} PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS} ${DIESL_MSVC_FLAGS})

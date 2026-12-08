@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "shared/kit/SoundKit.h"
 #include "shared/presets/BlockPresets.h"
 
 namespace diesl
@@ -64,6 +65,14 @@ public:
     virtual bool usesFile() const { return false; }
     virtual juce::String getFileReference() const { return {}; }
     virtual void loadFileReference (const juce::String&) {}
+
+    // The free downloads this block plays (its rows in the host's Sound kit: the Reverb's spaces, a bass amp's captures,
+    // the drum kit). Every host with such a block shows a Sound kit with them.
+    virtual KitItems getKitItems() const { return {}; }
+    // The host's Sound kit finished a download or files were dropped there (message thread): pick them up.
+    virtual void kitChanged() {}
+    // Opens the host's Sound kit (from a button on the block's page); set by every host whose blocks have kit items.
+    std::function<void()> onOpenKit;
 
     // A sidechain input (the Compressor's ducking): the plugin gets a second input bus, and the key signal is
     // handed over before each process() (nullptr / 0 when there is none).

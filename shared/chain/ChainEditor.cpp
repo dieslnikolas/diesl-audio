@@ -76,6 +76,11 @@ public:
         r.removeFromRight (10);
         cpuArea = r.removeFromRight (70);
         r.removeFromRight (10);
+        if (editor.kitButton != nullptr)
+        {
+            editor.kitButton->setBounds (r.removeFromRight (120).withSizeKeepingCentre (120, 34));
+            r.removeFromRight (10);
+        }
         tunerButton.setBounds (r.removeFromRight (44).withSizeKeepingCentre (42, 40));
         r.removeFromRight (6);
         lowLatencyButton.setBounds (r.removeFromRight (44).withSizeKeepingCentre (42, 40));
@@ -242,6 +247,8 @@ private:
         links.addItem (30, "Open the Spaces folder (the Reverb's real spaces)");
         links.addItem (31, "Diesl Audio on GitHub");
         juce::PopupMenu menu;
+        if (editor.kitPanel != nullptr)
+            menu.addItem (50, "Sound kit: downloads and checks");
         menu.addSubMenu ("Presets", presetsMenu);
         menu.addSubMenu ("Settings", settingsMenu);
         menu.addSubMenu ("Group in Diesl Mix", groupMenu);
@@ -269,6 +276,7 @@ private:
                     s.setValue ("tuner_mute", processor.tunerMute.load());
                     break;
                 case 12: processor.setLowLatency (! processor.isLowLatency()); break;
+                case 50: editor.setKitOpen (true); break;
                 case 30:
                 {
                     const auto dir = libraryFolder().getChildFile ("Spaces");
@@ -366,8 +374,32 @@ private:
 ChainEditor::ChainEditor (ChainProcessor& p) : juce::AudioProcessorEditor (p), processor (p)
 {
     setLookAndFeel (&lookAndFeel);
+    // The Sound kit: what every block plays, each item once.
+    KitItems items;
+    for (int i = 0; i < p.getNumModules(); ++i)
+        addKitItems (items, p.getModule (i).getKitItems());
+    if (! items.empty())
+    {
+        kitButton = std::make_unique<SoundKitButton> (items);
+        kitButton->onClick = [this] { setKitOpen (! kitPanel->isOpen()); };
+        SoundKitPanel::Options options;
+        options.intro = "The free downloads " + p.getSpec().name + "'s presets play";
+        options.allSet = "All set: everything " + p.getSpec().name + "'s presets play is in place. Optional rows add more (the Reverb's real spaces).";
+        options.loadCapture = p.getSpec().loadCapture;
+        kitPanel = std::make_unique<SoundKitPanel> (std::move (items), std::move (options));
+        kitPanel->onClose = [this] { setKitOpen (false); };
+        kitPanel->onChanged = [this] {
+            for (int i = 0; i < processor.getNumModules(); ++i)
+                processor.getModule (i).kitChanged();
+            kitButton->update();
+        };
+        for (int i = 0; i < p.getNumModules(); ++i)
+            p.getModule (i).onOpenKit = [this] { setKitOpen (true); };
+    }
     header = std::make_unique<Header> (*this, p);
     addAndMakeVisible (*header);
+    if (kitButton != nullptr)
+        header->addAndMakeVisible (*kitButton);
     std::vector<BlockStrip::Block> blocks;
     for (int i = 0; i < p.getNumModules(); ++i)
     {
@@ -393,6 +425,8 @@ ChainEditor::ChainEditor (ChainProcessor& p) : juce::AudioProcessorEditor (p), p
 ChainEditor::~ChainEditor()
 {
     processor.tunerActive = false;
+    for (int i = 0; i < processor.getNumModules(); ++i)
+        processor.getModule (i).onOpenKit = nullptr; // the modules outlive the editor
     tuner.reset();
     page.reset();
     blockPresets.reset();
@@ -432,6 +466,8 @@ void ChainEditor::selectBlock (int index)
     addAndMakeVisible (*page);
     if (tuner != nullptr)
         tuner->toFront (false);
+    if (kitPanel != nullptr && kitPanel->isOpen())
+        kitPanel->toFront (false);
     if (strip != nullptr)
         strip->setSelected (selected);
     resized();
@@ -454,6 +490,20 @@ void ChainEditor::setTunerOpen (bool open)
 }
 
 bool ChainEditor::isTunerOpen() const { return tuner != nullptr; }
+
+void ChainEditor::setKitOpen (bool open)
+{
+    if (kitPanel == nullptr)
+        return;
+    if (open && kitPanel->getParentComponent() == nullptr)
+        addChildComponent (*kitPanel);
+    kitPanel->setOpen (open);
+    if (open)
+    {
+        resized();
+        kitPanel->toFront (true);
+    }
+}
 
 void ChainEditor::guardPresetChange (std::function<void()> change)
 {
@@ -523,6 +573,8 @@ void ChainEditor::resized()
     header->setBounds (r.removeFromTop (68));
     strip->setBounds (r.removeFromTop (100));
 
+    if (kitPanel != nullptr)
+        kitPanel->setBounds (r.reduced (16, 0).withTrimmedBottom (16));
     panelArea = r.reduced (16, 0).withTrimmedBottom (16);
     if (tuner != nullptr)
         tuner->setBounds (panelArea);

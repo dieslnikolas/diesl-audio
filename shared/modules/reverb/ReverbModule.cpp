@@ -299,13 +299,24 @@ void ReverbModule::loadSpaceReference (const juce::String& ref)
     {
         clearSpace();
         setStatus ({ {}, LoadState::failed, "Not in your library yet: " + ref.substring (1).upToFirstOccurrenceOf ("|", false, false)
-                                                + ". Menu > Sound kit shows where to get it." });
+                                                + ". Get it in the Sound kit." });
     }
     else if (file != getSpaceStatus().file || getSpaceStatus().state == LoadState::failed)
         loadSpace (file);
     // The reference stays as the preset wrote it, so it survives saving even before the download.
     const juce::ScopedLock sl (spaceLock);
     spaceRef = isLibraryReference (ref) ? ref : juce::String();
+}
+
+void ReverbModule::kitChanged()
+{
+    juce::String ref;
+    {
+        const juce::ScopedLock sl (spaceLock);
+        ref = spaceRef;
+    }
+    if (ref.isNotEmpty() && ! isSpaceLoaded() && resolveLibraryReference (ref) != juce::File())
+        loadSpaceReference (ref);
 }
 
 juce::String ReverbModule::getSpaceReference() const
@@ -636,11 +647,6 @@ public:
         };
         kitButton.setTooltip ("Opens the Sound kit: four free spaces from the OpenAIR library, one click each");
         kitButton.onClick = [this] { openKit(); };
-        if (! module.onOpenKit)
-        {
-            kitButton.setButtonText ("Get spaces");
-            kitButton.setTooltip ("Four free spaces from the OpenAIR library (download links), and the folder they go into");
-        }
         addChildComponent (box);
         addAndMakeVisible (kitButton);
         refresh();
@@ -724,26 +730,13 @@ private:
         }
     }
 
-    // AmpStack opens its Sound kit; the Diesl Reverb offers the downloads and the folder itself.
+    // Every host with a Reverb has a Sound kit with its spaces; without one (a bare host in the tests), the folder.
     void openKit()
     {
         if (module.onOpenKit)
             return module.onOpenKit();
-        juce::PopupMenu menu;
-        int id = 1;
-        for (const auto& s : openAirSpaces())
-            menu.addItem (id++, juce::String ("Download: ") + s.title);
-        menu.addSeparator();
-        menu.addItem (100, "Open the Spaces folder (put the .wav files there, one folder each)");
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&kitButton), [] (int result) {
-            if (result >= 1 && result <= (int) openAirSpaces().size())
-                juce::URL (openAirSpaces()[(size_t) result - 1].url).launchInDefaultBrowser();
-            else if (result == 100)
-            {
-                spacesFolder().createDirectory();
-                spacesFolder().startAsProcess();
-            }
-        });
+        spacesFolder().createDirectory();
+        spacesFolder().startAsProcess();
     }
 
     ReverbModule& module;

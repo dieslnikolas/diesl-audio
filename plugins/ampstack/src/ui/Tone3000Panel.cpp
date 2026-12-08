@@ -13,7 +13,7 @@ namespace
     }
 } // namespace
 
-Tone3000Panel::Tone3000Panel (AmpStackProcessor& p) : processor (p), client (p.getLibrary())
+Tone3000Panel::Tone3000Panel (AmpStackProcessor& p) : processor (p)
 {
     closeButton.onClick = [this] { if (onClose) onClose(); };
     signInButton.setTooltip ("Signs in with your free TONE3000 account: the page opens in the browser, confirm the code there");
@@ -584,7 +584,7 @@ void Tone3000Panel::download (bool tryOne)
         }, *written);
         return [this, r, written, tone, folder, tryOne] {
             downloading = false;
-            const auto kind = t3k::kindFor (tone);
+            const auto kind = kindFor (tone);
             if (tone.gear != "space")
                 processor.getLibrary().rescan (kind);
             if (r.failed())

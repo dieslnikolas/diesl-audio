@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DrumEngine.h"
+#include "SynthKits.h"
 #include "shared/core/EffectModule.h"
 #include "shared/modules/drumbus/DrumBusModule.h"
 #include "shared/modules/eq/EqModule.h"
@@ -9,12 +10,14 @@
 namespace diesl
 {
 
-// Diesl Drums: a simple drum plugin with one free, real kit (DRSKit from DrumGizmo, downloaded into the library),
-// instead of EZdrummer. MIDI in on the General MIDI drum map, so grooves play without remapping; velocity picks
-// among the recorded hits (round robin, never the same twice in a row) and the hi-hat chokes. One pad per piece
+// Diesl Drums: a simple drum plugin instead of EZdrummer, with four kits: one free, real kit (DRSKit from DrumGizmo,
+// downloaded into the library through the Sound kit) and three electronic ones it makes itself (House, Synthwave,
+// Ambient). MIDI in on the General MIDI drum map (kick 36, snare 38, hats 42 / 44 / 46), or an octave or two higher,
+// so grooves play without remapping; velocity picks among the hits (round robin, never the same twice in a row)
+// and the hi-hat chokes. One pad per piece
 // (level, pan, tune, decay, on/off; a click plays it), the overhead and room mics as two knobs, then the kit bus:
 // the shared EQ, Drum Bus (whose smash is the Comp's FET) and Reverb. Stereo out.
-class DrumsModule : public EffectModule
+class DrumsModule : public EffectModule, private juce::AsyncUpdater, private juce::AudioProcessorValueTreeState::Listener
 {
 public:
     struct ids
@@ -23,6 +26,8 @@ public:
         static constexpr auto master = "drm_master";
         static constexpr auto overheads = "drm_overheads";
         static constexpr auto room = "drm_room";
+        static constexpr auto kit = "drm_kit";     // drums::KitChoice
+        static constexpr auto notes = "drm_notes"; // where the map starts: kick on 36 (GM), 48 or 60
         // One set per pad, in drums::Piece order.
         static constexpr const char* padOn[drums::numPieces] { "drm_kick_on", "drm_snare_on", "drm_rim_on", "drm_hihat_on", "drm_tom1_on",
                                                                "drm_tom2_on", "drm_tom3_on", "drm_crash1_on", "drm_crash2_on", "drm_ride_on" };
@@ -59,7 +64,7 @@ public:
     std::unique_ptr<juce::Component> createPage (juce::AudioProcessorValueTreeState&) override;
     std::vector<FactoryBlockPreset> getFactoryPresets() const override { return factoryPresets(); }
     static std::vector<FactoryBlockPreset> factoryPresets();
-    // Every parameter but the plugin's on/off, the kit bus too: a preset is a whole kit sound.
+    // Every parameter but the plugin's on/off and the note map, the kit bus too: a preset is a whole kit sound.
     juce::StringArray getPresetParameterIds() const override;
 
     bool isInstrument() const override { return true; }
@@ -69,6 +74,11 @@ public:
     size_t getMemoryEstimate (double rate) const override;
     void saveExtraState (juce::XmlElement& xml) const override { reverb.saveExtraState (xml); }
     void loadExtraState (const juce::XmlElement& xml) override { reverb.loadExtraState (xml); }
+
+    // The acoustic kit is the one download: its row in the Sound kit installs it; once there it loads.
+    KitItems getKitItems() const override { return { acousticKitItem() }; }
+    static KitItem acousticKitItem();
+    void kitChanged() override;
 
     // The knobs as the engine takes them.
     drums::MixSettings readSettings() const;
@@ -82,22 +92,36 @@ public:
         juce::String message;
     };
     KitStatus getKitStatus() const;
-    // Loads the kit from the library when it is there (on the loader thread); every Diesl Drums in the host shares it.
+    // The kit the Kit parameter picks.
+    drums::KitChoice getKitChoice() const;
+    // Loads the picked kit (on the loader thread): the acoustic one from the library when it is there, an electronic
+    // one is made. Every Diesl Drums in the host shares a kit. Called by itself when the Kit parameter changes.
     void loadKit();
-    // The same from another folder (the tests' small kit).
+    // The acoustic kit from another folder (the tests' small kit).
     void loadKitFrom (const juce::File& folder);
-    // Downloads, unpacks and loads the kit (a zip already in the Drums folder is used as it is).
-    void downloadKit();
-    void cancelDownload();
+    // Downloads and unpacks the acoustic kit on the calling thread (the Sound kit's worker): a zip already in the
+    // Drums folder is used as it is, a broken download goes on where it stopped. One at a time per process.
+    static bool installAcousticKit (const std::function<bool()>& shouldStop, const std::function<void (float)>& progress, juce::String& error);
+    // The first note of the map (36, 48 or 60): the kick; every other piece keeps its GM distance from it.
+    int getNoteOffset() const;
+    // A Kit change is applied on the message thread; this applies one that is still pending now (the tests).
+    void applyPendingKitChange() { handleUpdateNowIfNeeded(); }
     bool waitForKit (int timeoutMs) const;
     const drums::Kit* getLoadedKit() const;
     // A click on a pad: played at the start of the next block.
     void triggerPad (drums::Piece, float velocity);
     const drums::Engine& getEngine() const { return engine; }
 
+    // Opens the host's Sound kit (the acoustic kit's download lives there).
+    std::function<void()> onOpenKit;
+
 private:
     void setStatus (KitState, float progress, const juce::String& message = {});
     void runLoad (const juce::File& folder);
+    void runMake (drums::KitChoice);
+    void swapIn (std::shared_ptr<const drums::Kit>);
+    void parameterChanged (const juce::String&, float) override { triggerAsyncUpdate(); }
+    void handleAsyncUpdate() override;
 
     drums::Engine engine;
     EqModule eq;
@@ -117,7 +141,10 @@ private:
     mutable juce::CriticalSection statusLock;
     KitStatus status;
 
-    std::atomic<float>* master = nullptr, *overheads = nullptr, *room = nullptr;
+    juce::AudioProcessorValueTreeState* state = nullptr;
+    std::atomic<float>* master = nullptr, *overheads = nullptr, *room = nullptr, *kitParam = nullptr, *notesParam = nullptr;
+    std::atomic<int> shownChoice { -1 }; // the kit loaded or loading
+    juce::File acousticFolder;           // where the acoustic kit is read from (the library's, or the tests')
     struct Pad
     {
         std::atomic<float>* on = nullptr, *level = nullptr, *pan = nullptr, *tune = nullptr, *decay = nullptr;

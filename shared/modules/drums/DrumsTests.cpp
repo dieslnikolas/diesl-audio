@@ -1,6 +1,7 @@
 #include "TestFramework.h"
 #include "shared/modules/drums/DrumsModule.h"
 #include "shared/modules/drums/KitInstall.h"
+#include "shared/modules/drums/SynthKits.h"
 #include "shared/tests/AllocationCounter.h"
 #include "shared/tests/ModuleTestHelpers.h"
 
@@ -180,7 +181,7 @@ TEST ("drums: General MIDI drum notes play the right pieces")
         INFO ("note " << note);
         CHECK (hitForNote (note) == (int) hit);
     }
-    for (int note : { 0, 39, 54, 60, 127 })
+    for (int note : { 0, 54, 60, 127 })
         CHECK (hitForNote (note) == -1);
     // A click on a pad plays that pad, and the hi-hat pieces share one pad.
     for (int p = 0; p < numPieces; ++p)
@@ -428,6 +429,9 @@ TEST ("drums: presets load and play, the kit bus travels with them, state round 
     {
         CHECK (presets.load (name));
         CHECK (presets.findMatch() == name);
+        // An electronic preset picks its kit (made by the plugin); the acoustic ones come back to the mini kit.
+        drumsOf (p).applyPendingKitChange();
+        CHECK (drumsOf (p).waitForKit (20000));
         p.reset();
         p.prepareToPlay (sr, 512);
         const int n = (int) sr * 4;
@@ -452,6 +456,135 @@ TEST ("drums: presets load and play, the kit bus travels with them, state round 
     };
     for (int i = 0; i < p.getParameters().size(); ++i)
         CHECK_NEAR (plain (q.getParameters()[i]), plain (p.getParameters()[i]), 1.0e-3 * std::max (1.0f, std::abs (plain (p.getParameters()[i]))));
+}
+
+TEST ("drums: the electronic kits are made: every hit sounds, layers get louder, a sane size")
+{
+    for (int k = 1; k < numKitChoices; ++k)
+    {
+        const auto choice = (KitChoice) k;
+        const auto start = juce::Time::getMillisecondCounterHiRes();
+        auto kit = makeSynthKit (choice, sr);
+        CHECK (kit != nullptr);
+        if (kit == nullptr)
+            continue;
+        INFO (kitChoiceName (choice) << ": made in " << (juce::Time::getMillisecondCounterHiRes() - start) << " ms, "
+              << kit->bytes() / 1000000 << " MB");
+        CHECK_LT (kit->bytes(), (size_t) 120000000);
+        for (int h = 0; h < numHits; ++h)
+        {
+            const auto& a = kit->hits[(size_t) h];
+            CHECK (kit->has ((Hit) h));
+            for (size_t i = 0; i < a.samples.size(); ++i)
+            {
+                const auto& smp = a.samples[i];
+                CHECK (smp.frames > 0);
+                CHECK ((int) smp.data.size() == smp.frames * Sample::stems);
+                CHECK (std::isfinite (smp.gain));
+                if (i > 0)
+                    CHECK (smp.strength >= a.samples[i - 1].strength * 0.9f);
+            }
+            // Cymbals have no close mic, the rest do.
+            const auto piece = pieceOf ((Hit) h);
+            CHECK (a.hasClose == ! (piece == Piece::crash1 || piece == Piece::crash2 || piece == Piece::ride));
+        }
+        // The same kit every time.
+        auto again = makeSynthKit (choice, sr);
+        CHECK (again->hits[0].samples[0].data == kit->hits[0].samples[0].data);
+    }
+    CHECK (makeSynthKit (KitChoice::acoustic, sr) == nullptr);
+}
+
+TEST ("drums: the Kit parameter switches kits, every electronic preset plays the groove at the acoustic kit's level")
+{
+    ModuleProcessor p (std::make_unique<DrumsModule>());
+    auto& drums = drumsOf (p);
+    BlockPresets presets (p.getState(), BlockPresetSpec::forModule (p.getModule()), presetRoot());
+    for (const char* name : { "House", "Deep house", "Synthwave", "Outrun", "Ambient", "Low roar" })
+    {
+        CHECK (presets.load (name));
+        drums.applyPendingKitChange();
+        CHECK (drums.waitForKit (20000));
+        CHECK (drums.getKitChoice() != KitChoice::acoustic);
+        CHECK (drums.getLoadedKit() != nullptr && drums.getLoadedKit()->name == kitChoiceName (drums.getKitChoice()));
+        p.reset();
+        p.prepareToPlay (sr, 512);
+        const int n = (int) sr * 4;
+        std::vector<float> l ((size_t) n), r ((size_t) n);
+        play (p, l, r, groove());
+        const float top = std::max (peak (l, 0, n), peak (r, 0, n));
+        INFO (name << ": peak " << db (top) << " dB, RMS " << db (rms (l)) << " dB");
+        CHECK (finite (l.data(), n) && finite (r.data(), n));
+        // The same window as the real DRSKit's presets: switching kits does not jump in loudness.
+        CHECK_LT (db (top), -3.0f);
+        CHECK_GT (db (rms (l)), -28.0f);
+        CHECK_LT (db (rms (l)), -24.0f);
+        const auto renderDir = juce::SystemStats::getEnvironmentVariable ("DIESL_DRUMS_RENDER", {});
+        if (renderDir.isNotEmpty())
+        {
+            juce::AudioBuffer<float> audio (2, n);
+            audio.copyFrom (0, 0, l.data(), n);
+            audio.copyFrom (1, 0, r.data(), n);
+            const auto file = juce::File (renderDir).getChildFile ("groove-" + juce::String (name).replaceCharacter (' ', '-') + ".wav");
+            file.deleteFile();
+            std::unique_ptr<juce::AudioFormatWriter> writer (juce::WavAudioFormat().createWriterFor (new juce::FileOutputStream (file), sr, 2, 24, {}, 0));
+            writer->writeFromAudioSampleBuffer (audio, 0, n);
+        }
+    }
+    // Back to the acoustic kit: missing in the tests' library, so silence, not the electronic kit from before.
+    CHECK (presets.load ("Natural"));
+    drums.applyPendingKitChange();
+    CHECK (drums.getKitChoice() == KitChoice::acoustic);
+    CHECK (drums.getKitStatus().state == DrumsModule::KitState::missing);
+    CHECK (drums.getLoadedKit() == nullptr);
+}
+
+TEST ("drums: the note map starts on 36 (GM), 48 or 60; the clap (39) plays the rim pad")
+{
+    ModuleProcessor p (std::make_unique<DrumsModule>());
+    auto& drums = drumsOf (p);
+    drums.loadKitFrom (miniKit());
+    CHECK (drums.waitForKit (20000));
+    p.prepareToPlay (sr, 512);
+    CHECK (drums.getNoteOffset() == 36);
+    CHECK (hitForNote (39) == (int) Hit::sideStick);
+    CHECK (noteName (36) == "C2");
+    CHECK (noteName (42) == "F#2");
+
+    auto hits = [&] (Piece piece) { return drums.getEngine().hitCounts[(size_t) piece].load(); };
+    auto playNote = [&] (int note) {
+        std::vector<float> l (512), r (512);
+        play (p, l, r, { { 0, on (note) } });
+    };
+    auto* notes = p.getState().getParameter (DrumsModule::ids::notes);
+    for (int octave = 0; octave < 3; ++octave)
+    {
+        notes->setValueNotifyingHost (notes->convertTo0to1 ((float) octave));
+        const int kickNote = 36 + 12 * octave;
+        CHECK (drums.getNoteOffset() == kickNote);
+        const int kicks = hits (Piece::kick), snares = hits (Piece::snare), hats = hits (Piece::hihat);
+        playNote (kickNote);
+        playNote (kickNote + 2);  // D: snare
+        playNote (kickNote + 6);  // F#: closed hat
+        playNote (kickNote + 8);  // G#: pedal hat
+        playNote (kickNote + 10); // A#: open hat
+        CHECK (hits (Piece::kick) == kicks + 1);
+        CHECK (hits (Piece::snare) == snares + 1);
+        CHECK (hits (Piece::hihat) == hats + 3);
+        if (octave > 0)
+        {
+            // The GM kick note plays nothing then (it would be a note below the map).
+            const int before = hits (Piece::kick);
+            playNote (36);
+            CHECK (hits (Piece::kick) == before);
+        }
+    }
+    // The note map is not part of a preset: loading one keeps it.
+    BlockPresets presets (p.getState(), BlockPresetSpec::forModule (p.getModule()), presetRoot());
+    CHECK (! presets.getParameterIds().contains (DrumsModule::ids::notes));
+    CHECK (presets.getParameterIds().contains (DrumsModule::ids::kit));
+    presets.load ("Punk rock");
+    CHECK (drums.getNoteOffset() == 60);
 }
 
 TEST ("drums: the kit zip unpacks only the pieces the plugin plays; a finished download is kept")

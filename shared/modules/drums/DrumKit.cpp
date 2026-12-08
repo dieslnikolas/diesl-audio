@@ -46,7 +46,7 @@ int hitForNote (int note)
     switch (note)
     {
         case 35: case 36: return (int) Hit::kick;
-        case 37: return (int) Hit::sideStick;
+        case 37: case 39: return (int) Hit::sideStick; // side stick, hand clap
         case 38: case 40: return (int) Hit::snare;
         case 22: case 42: return (int) Hit::hatClosed;
         case 44: return (int) Hit::hatPedal;
@@ -61,6 +61,11 @@ int hitForNote (int note)
         case 53: return (int) Hit::rideBell;
         default: return -1;
     }
+}
+
+juce::String noteName (int note)
+{
+    return juce::MidiMessage::getMidiNoteName (note, true, true, 4);
 }
 
 int noteForPiece (Piece p)

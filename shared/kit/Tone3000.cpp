@@ -1,10 +1,14 @@
 #include "Tone3000.h"
 
+#include <filesystem>
+
+#include "shared/core/Settings.h"
+
 #ifndef AMPSTACK_T3K_CLIENT_ID
  #define AMPSTACK_T3K_CLIENT_ID ""
 #endif
 
-namespace ampstack::t3k
+namespace diesl::t3k
 {
 
 namespace
@@ -112,20 +116,20 @@ bool isPlayable (const Tone& tone)
     return tone.format == "nam" || tone.format == "ir";
 }
 
-Library::Kind kindFor (const Tone& tone)
+juce::String categoryFor (const Tone& tone)
 {
-    if (tone.gear == "cab" || tone.gear == "space" || tone.format == "ir")
-        return Library::Kind::cab;
-    return tone.gear == "pedal" ? Library::Kind::pedal : Library::Kind::amp;
+    if (tone.gear == "space")
+        return "Spaces";
+    if (tone.gear == "cab" || tone.format == "ir")
+        return "Cabs";
+    return tone.gear == "pedal" ? "Pedals" : "Amps";
 }
 
 juce::File folderFor (const Tone& tone)
 {
     // The id keeps two tones of one title apart (each folder has one manifest).
     const auto name = safeName (tone.title.isNotEmpty() ? tone.title : "Tone") + " (" + juce::String (tone.id) + ")";
-    if (tone.gear == "space")
-        return Library::dataDirectory().getChildFile ("Spaces").getChildFile (name);
-    return Library::standardFolder (kindFor (tone)).getChildFile (name);
+    return libraryFolder().getChildFile (categoryFor (tone)).getChildFile (name);
 }
 
 bool isTone3000Url (const juce::String& url)
@@ -304,7 +308,87 @@ bool isTransient (int status)
 
 // --- Client ---------------------------------------------------------------------------------------
 
-Client::Client (Library& lib) : library (lib) {}
+// --- Settings -------------------------------------------------------------------------------------
+
+namespace
+{
+    juce::PropertiesFile::Options settingsOptions()
+    {
+        juce::PropertiesFile::Options o;
+        o.storageFormat = juce::PropertiesFile::storeAsXML;
+        o.millisecondsBeforeSaving = 0;
+        return o;
+    }
+} // namespace
+
+Settings::Settings (const juce::File& f) : file (f)
+{
+    file.getParentDirectory().createDirectory();
+    // Before the key and sign-in were shared they lived in AmpStack's settings ("text_t3k_..."): take them over once.
+    if (! file.existsAsFile())
+    {
+        const auto old = file.getSiblingFile ("AmpStack.settings");
+        if (old.existsAsFile())
+        {
+            juce::PropertiesFile ampstack (old, settingsOptions());
+            juce::PropertiesFile fresh (file, settingsOptions());
+            for (auto k : { "t3k_client_id", "t3k_access", "t3k_refresh", "t3k_expires", "t3k_user" })
+                if (const auto v = ampstack.getValue (juce::String ("text_") + k); v.isNotEmpty())
+                    fresh.setValue (k, v);
+            fresh.saveIfNeeded();
+        }
+    }
+}
+
+Settings& Settings::shared()
+{
+    static juce::CriticalSection lock;
+    static std::map<juce::String, std::unique_ptr<Settings>> all;
+    const juce::ScopedLock sl (lock);
+    const auto f = settingsFolder().getChildFile ("Tone3000.settings");
+    auto& s = all[f.getFullPathName()];
+    if (s == nullptr)
+        s = std::make_unique<Settings> (f);
+    return *s;
+}
+
+// JUCE's file times are whole seconds on Linux; two plugins writing within one second need finer ones.
+static std::int64_t modifiedNs (const juce::File& f)
+{
+    std::error_code ec;
+    const auto t = std::filesystem::last_write_time (std::filesystem::path (f.getFullPathName().toStdString()), ec);
+    return ec ? 0 : (std::int64_t) t.time_since_epoch().count();
+}
+
+void Settings::reloadIfChanged() const
+{
+    const auto modified = modifiedNs (file);
+    if (props == nullptr || modified != loadedAt)
+    {
+        props = std::make_unique<juce::PropertiesFile> (file, settingsOptions());
+        loadedAt = modified;
+    }
+}
+
+juce::String Settings::getText (const juce::String& name) const
+{
+    const juce::ScopedLock sl (lock);
+    reloadIfChanged();
+    return props->getValue (name);
+}
+
+void Settings::setText (const juce::String& name, const juce::String& value)
+{
+    const juce::ScopedLock sl (lock);
+    reloadIfChanged(); // what another plugin wrote stays
+    props->setValue (name, value);
+    props->saveIfNeeded();
+    loadedAt = modifiedNs (file);
+}
+
+// --- Client ---------------------------------------------------------------------------------------
+
+Client::Client (Settings& s) : library (s) {}
 
 juce::String Client::getClientId() const
 {
@@ -713,4 +797,4 @@ void Client::sizes (juce::Array<Model>& models, std::function<bool()> keepGoing)
     }
 }
 
-} // namespace ampstack::t3k
+} // namespace diesl::t3k

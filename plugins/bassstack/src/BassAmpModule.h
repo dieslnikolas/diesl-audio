@@ -58,6 +58,9 @@ public:
     juce::String lowLatencyHelp() const override { return "Bass amp: a capture trained at another rate runs at the host's (no resampler latency, the tone shifts a little)."; }
     size_t getMemoryEstimate (double rate) const override { return (size_t) (rate * 2.0 * sizeof (float)) + diRing.size() * sizeof (float); }
 
+    KitItems getKitItems() const override { return kitItems(); }
+    static KitItems kitItems();
+    void kitChanged() override;
     bool usesFile() const override { return true; }
     juce::String getFileReference() const override;
     void loadFileReference (const juce::String& ref) override;

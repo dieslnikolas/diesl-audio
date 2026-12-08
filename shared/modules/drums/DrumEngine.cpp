@@ -125,7 +125,7 @@ void Engine::render (float* left, float* right, int n, const MixSettings& mix)
         if (! v.active)
             continue;
         const auto& pad = mix.pads[(size_t) pieceOf (v.hit)];
-        const float base = v.sample->gain * v.gain * pad.gain * mix.master;
+        const float base = v.sample->gain * v.gain * pad.gain * mix.master * kit->gain;
         // The close mic panned with constant power (unity in the middle); the stereo stems get a balance.
         const float angle = (pad.pan + 1.0f) * juce::MathConstants<float>::pi * 0.25f;
         const float closeL = base * std::cos (angle) * juce::MathConstants<float>::sqrt2;

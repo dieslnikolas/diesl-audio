@@ -2,6 +2,7 @@
 
 #include "ReverbDsp.h"
 #include "SpaceReverb.h"
+#include "Spaces.h"
 #include "shared/core/Ducker.h"
 #include "shared/core/EffectModule.h"
 
@@ -67,6 +68,9 @@ public:
         return (size_t) (rate * 0.4 * 12 * sizeof (float)) + (spaceLoaded.load() ? (size_t) (getSpaceShape().seconds * rate * 2 * 4 * sizeof (float)) : 0);
     }
 
+    KitItems getKitItems() const override { return spaceKitItems(); }
+    // A space a preset asked for arrived: load it.
+    void kitChanged() override;
     bool usesFile() const override { return true; }
     juce::String getFileReference() const override { return getSpaceReference(); }
     void loadFileReference (const juce::String& ref) override { loadSpaceReference (ref); }
@@ -98,8 +102,6 @@ public:
     int getSpaceVersion() const { return spaceVersion.load(); }
     // Called (from any thread) when the space or its status changes.
     std::function<void()> onSpaceChanged;
-    // Opens the host's sound kit from the space picker; unset, the picker offers the downloads itself.
-    std::function<void()> onOpenKit;
     // How far the tail is ducked right now (dB), for the picture.
     float getDuckDb() const { return ducker.current.load(); }
 

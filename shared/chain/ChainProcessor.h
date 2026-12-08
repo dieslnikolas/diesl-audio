@@ -31,6 +31,8 @@ struct ChainSpec
     // A second stereo input (channels 3/4 in Reaper) for the modules that take a sidechain (VoxStack's Vocoder
     // plays a synth from it). Off until the host routes something there.
     bool sidechain = false;
+    // Loads a capture to check it in the Sound kit, returning an error (BassStack plays NAM); unset: whole JSON is enough.
+    std::function<juce::String (const juce::File&)> loadCapture;
     // The Diesl Mix group a new instance starts in (InstanceRegistry::vox for VoxStack); the user can change it.
     int group = InstanceRegistry::none;
 };

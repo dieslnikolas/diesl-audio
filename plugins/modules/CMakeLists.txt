@@ -10,7 +10,7 @@ diesl_add_module_plugin(DieslDoubler NAME "Diesl Doubler" MODULE diesl::DoublerM
 diesl_add_module_plugin(DieslDelay NAME "Diesl Delay" MODULE diesl::DelayModule HEADER modules/delay/DelayModule.h
                         CODE Ddly CATEGORIES Fx Delay)
 diesl_add_module_plugin(DieslReverb NAME "Diesl Reverb" MODULE diesl::ReverbModule HEADER modules/reverb/ReverbModule.h
-                        CODE Drev CATEGORIES Fx Reverb)
+                        CODE Drev CATEGORIES Fx Reverb NETWORK)
 diesl_add_module_plugin(DieslPitch NAME "Diesl Pitch" MODULE diesl::PitchModule HEADER modules/pitch/PitchModule.h
                         CODE Dpit CATEGORIES Fx "Pitch Shift")
 diesl_add_module_plugin(DieslDeesser NAME "Diesl De-esser" MODULE diesl::DeesserModule HEADER modules/deesser/DeesserModule.h

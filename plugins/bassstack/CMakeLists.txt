@@ -32,7 +32,7 @@ set(BASSSTACK_SOURCES "${BASSSTACK_SOURCES}" PARENT_SCOPE)
 
 target_sources(BassStack PRIVATE src/BassStack.cpp ${BASSSTACK_SOURCES} "${CMAKE_SOURCE_DIR}/plugins/ampstack/src/dsp/NamAmp.cpp" ${DIESL_SHARED_SOURCES} ${DIESL_CHAIN_SOURCES})
 target_include_directories(BassStack PRIVATE src "${CMAKE_SOURCE_DIR}/plugins/ampstack/src" "${CMAKE_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_compile_definitions(BassStack PUBLIC ${DIESL_COMMON_DEFINITIONS} JUCE_MODAL_LOOPS_PERMITTED=0 BASSSTACK_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(BassStack PUBLIC ${DIESL_NETWORK_DEFINITIONS} JUCE_MODAL_LOOPS_PERMITTED=0 BASSSTACK_VERSION="${PROJECT_VERSION}")
 target_compile_options(BassStack PRIVATE ${DIESL_OPT_FLAGS} ${DIESL_ARCH_FLAGS} ${DIESL_MSVC_FLAGS})
 target_link_libraries(BassStack
   PRIVATE ${DIESL_JUCE_MODULES} nam_headers

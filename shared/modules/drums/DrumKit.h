@@ -23,8 +23,11 @@ inline constexpr int numHits = (int) Hit::count;
 Piece pieceOf (Hit);
 const char* pieceName (Piece);
 const char* hitName (Hit);
-// The hit a MIDI note plays, General MIDI drum map (plus the EZdrummer hi-hat edge notes 22 and 26); -1 for none.
+// The hit a MIDI note plays, General MIDI drum map (plus the EZdrummer hi-hat edge notes 22 and 26, and the hand clap 39
+// on the rim pad, where the electronic kits have their clap); -1 for none.
 int hitForNote (int note);
+// A note as the pads show it: "C2" for 36 (middle C = C4, Reaper's default naming).
+juce::String noteName (int note);
 // The note a click on a pad plays (the piece's main hit).
 int noteForPiece (Piece);
 // Hits in the same choke group cut each other off (the hi-hat: a closed hat or the pedal stops an open one).
@@ -52,6 +55,7 @@ struct Kit
 {
     juce::String name;
     double sampleRate = 44100.0;
+    float gain = 1.0f; // the kit's level trim, so every kit plays a groove at about the same loudness
     std::array<Articulation, numHits> hits;
     size_t bytes() const;
     bool has (Hit h) const { return ! hits[(size_t) h].samples.empty(); }

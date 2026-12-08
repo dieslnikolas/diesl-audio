@@ -10,7 +10,8 @@ namespace ampstack
 {
 
 HeaderBar::HeaderBar (AmpStackProcessor& p)
-    : processor (p),
+    : kitWarning (soundKit()),
+      processor (p),
       input (p.getState(), ids::inGain, "IN"),
       output (p.getState(), ids::outGain, "OUT")
 {
@@ -32,11 +33,8 @@ HeaderBar::HeaderBar (AmpStackProcessor& p)
     moreButton.setTooltip ("Presets, settings, version and what's new");
     moreButton.onClick = [this] { showMainMenu(); };
 
-    kitWarning.setColour (juce::TextButton::buttonColourId, palette::off.withAlpha (0.25f));
-    kitWarning.setColour (juce::TextButton::textColourOffId, palette::text);
-    kitWarning.setTooltip ("Some amps or cabinets the factory presets need are not downloaded yet. Click to see what and where.");
     kitWarning.onClick = [this] { if (onOpenKit) onOpenKit(); };
-    addChildComponent (kitWarning);
+    addAndMakeVisible (kitWarning);
 
     tunerButton.setClickingTogglesState (true);
     tunerButton.onColour = juce::Colour (0xff3ec9b6);
@@ -279,26 +277,6 @@ void HeaderBar::timerCallback()
     output.setLevel (processor.outputPeak.exchange (0.0f));
     output.setSwitchActive (processor.getLimiterReduction() < -0.1f);
 
-    if (--kitCheckCountdown <= 0)
-    {
-        kitCheckCountdown = 60; // every ~2 s
-        // The optional items (the Reverb's spaces) do not count: the warning is about what the presets need.
-        int ready = 0, required = 0;
-        for (const auto& item : soundKit())
-            if (! item.optional)
-            {
-                ++required;
-                ready += kitFiles (item).isEmpty() ? 0 : 1;
-            }
-        const bool show = ready < required;
-        kitWarning.setButtonText ("SOUND KIT " + juce::String (ready) + "/" + juce::String (required));
-        if (show != kitWarning.isVisible())
-        {
-            kitWarning.setVisible (show);
-            resized();
-        }
-    }
-
     if (lowLatencyButton.getToggleState() != processor.isLowLatency())
         lowLatencyButton.setToggleState (processor.isLowLatency(), juce::dontSendNotification);
 
@@ -363,11 +341,8 @@ void HeaderBar::resized()
     r.removeFromRight (6);
     lowLatencyButton.setBounds (r.removeFromRight (44).withSizeKeepingCentre (42, 40));
     r.removeFromRight (10);
-    if (kitWarning.isVisible())
-    {
-        kitWarning.setBounds (r.removeFromRight (120).withSizeKeepingCentre (120, 38));
-        r.removeFromRight (10);
-    }
+    kitWarning.setBounds (r.removeFromRight (120).withSizeKeepingCentre (120, 38));
+    r.removeFromRight (10);
     r.removeFromRight (6);
 
     auto presets = r.withSizeKeepingCentre (std::min (r.getWidth(), 470), 38);

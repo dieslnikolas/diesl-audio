@@ -1,10 +1,58 @@
 #include "PluginEditor.h"
 
+#include "dsp/NamAmp.h"
+
 namespace ampstack
 {
 
+KitItems kitItemsWithChecks()
+{
+    auto items = soundKit();
+    for (auto& item : items)
+    {
+        if (item.folder.startsWith ("Spaces/"))
+            continue;
+        item.extraCheck = [folder = item.folder] {
+            juce::StringArray problems;
+            const auto presetsDir = Library::dataDirectory().getChildFile ("Presets").getChildFile ("Factory");
+            for (const auto& pf : presetsDir.findChildFiles (juce::File::findFiles, true, "*.ampstack"))
+                if (auto xml = juce::XmlDocument::parse (pf))
+                {
+                    juce::StringArray attrs { "model", "impulse" };
+                    for (int i = 0; i < numPedals; ++i)
+                        attrs.add (AmpStackProcessor::pedalAttribute (i));
+                    for (const auto& attr : attrs)
+                    {
+                        const auto ref = xml->getStringAttribute (attr);
+                        if (Library::isReference (ref) && ref.substring (1).upToFirstOccurrenceOf ("|", false, false) == folder
+                            && Library::resolve (ref, true) == juce::File())
+                            problems.addIfNotAlreadyThere ("no file matches \"" + ref.fromFirstOccurrenceOf ("|", false, false)
+                                                           + "\" (preset " + pf.getFileNameWithoutExtension() + ")");
+                    }
+                }
+            return problems;
+        };
+    }
+    return items;
+}
+
+diesl::SoundKitPanel::Options kitOptions (AmpStackProcessor& p)
+{
+    diesl::SoundKitPanel::Options o;
+    o.intro = "The factory presets use these free amps and cabinets";
+    o.allSet = "All set. Every factory preset has its amp and cabinet - pick one and play.\n"
+               "Optional: more amps and full rigs, and the spaces at the bottom: real rooms for the Reverb's Real space mode (OpenAIR, CC BY 4.0).";
+    o.loadCapture = [] (const juce::File& f) {
+        std::string error;
+        return NamAmp::load (f.getFullPathName().toStdString(), 48000.0, 512, error) == nullptr ? juce::String (error) : juce::String();
+    };
+    o.getShowAtStart = [&p] { return p.getLibrary().getSetting ("kit_at_start", true); };
+    o.setShowAtStart = [&p] (bool on) { p.getLibrary().setSetting ("kit_at_start", on); };
+    return o;
+}
+
 AmpStackEditor::AmpStackEditor (AmpStackProcessor& p)
-    : juce::AudioProcessorEditor (p), processor (p), header (p), chain (p), modulePanel (p), libraryPanel (p), tuner (p), kit (p), tone3000 (p)
+    : juce::AudioProcessorEditor (p), processor (p), header (p), chain (p), modulePanel (p), libraryPanel (p), tuner (p), kit (kitItemsWithChecks(), kitOptions (p)), tone3000 (p)
 {
     setLookAndFeel (&lookAndFeel);
     juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
@@ -26,7 +74,21 @@ AmpStackEditor::AmpStackEditor (AmpStackProcessor& p)
     modulePanel.onOpenKit = [this] { kit.setOpen (true); };
     addChildComponent (tone3000);
     tone3000.onClose = [this] { tone3000.setOpen (false); };
-    kit.onOpenTone = [this] (int id, const juce::File& folder) { tone3000.openTone (id, folder); };
+    kit.onChanged = [this] {
+        // New files: the library lists them, a Reverb space a preset asked for loads, and once everything the presets
+        // need is there the loaded preset is loaded again to pick its files up.
+        auto& lib = processor.getLibrary();
+        for (auto kind : { Library::Kind::amp, Library::Kind::pedal, Library::Kind::cab })
+            lib.rescan (kind);
+        processor.getReverb().kitChanged();
+        header.kitWarning.update();
+        const bool complete = kit.isComplete();
+        if (complete && ! kitWasComplete)
+            if (const auto name = processor.getPresets().getCurrentName(); name.isNotEmpty())
+                processor.getPresets().load (name);
+        kitWasComplete = complete;
+    };
+    kitWasComplete = kit.isComplete();
     kit.onSignInNeeded = [this] {
         tone3000.setOpen (true);
         tone3000.showGuide (true);

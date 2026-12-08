@@ -211,6 +211,43 @@ void BassAmpModule::loadAmp (const juce::File& file, const juce::String& referen
     requestAmp();
 }
 
+KitItems BassAmpModule::kitItems()
+{
+    auto item = [] (const char* id, KitItem::Type type, const char* folder, const char* title, const char* usedFor, const char* url,
+                    juce::StringArray keywords) {
+        KitItem k;
+        k.id = id;
+        k.type = type;
+        k.folder = folder;
+        k.title = title;
+        k.usedFor = usedFor;
+        k.url = url;
+        k.keywords = std::move (keywords);
+        return k;
+    };
+    // The bass amp captures (no cab inside) and the bass cab IRs the presets use, free on TONE3000.
+    return {
+        item ("svt", KitItem::Type::capture, "Amps/Bass/Ampeg SVT-CL", "Ampeg SVT-CL bass head (no cab)", "clean to warm bass amp",
+              "https://www.tone3000.com/tones/ampeg-svt-cl-bass-head-45809", { "svt-cl", "svt cl" }),
+        item ("sansamp", KitItem::Type::capture, "Amps/Bass/SansAmp Bass Driver", "Tech 21 SansAmp Bass Driver V2 (no cab)",
+              "punk grit, the classic DI", "https://www.tone3000.com/tones/tech-21-sansamp-driver-v2-34206", { "sansamp" }),
+        item ("bass810", KitItem::Type::ir, "Cabs/Bass/Ampeg 8x10", "Ampeg 8x10 bass cab IRs", "the bass cabinet",
+              "https://www.tone3000.com/tones/ampeg-8x10-irs-2106", { "8x10", "810" }),
+    };
+}
+
+void BassAmpModule::kitChanged()
+{
+    // A capture or cab a preset asked for arrived: load it (what plays already stays as it is).
+    bool missing = false;
+    {
+        const juce::ScopedLock sl (fileLock);
+        missing = (ampRef.isNotEmpty() && ! ampFile.existsAsFile()) || (cabRef.isNotEmpty() && ! cabFile.existsAsFile());
+    }
+    if (missing)
+        loadFileReference (getFileReference());
+}
+
 void BassAmpModule::loadCab (const juce::File& file, const juce::String& reference)
 {
     const juce::ScopedLock sl (fileLock);
@@ -227,7 +264,7 @@ void BassAmpModule::loadCab (const juce::File& file, const juce::String& referen
     else
     {
         cabActive = false; // the last IR stays in the convolution, unused
-        cabStatus = cabRef.isEmpty() ? "No cab" : "Cab missing - download it in AmpStack's Sound kit (" + cabRef.fromFirstOccurrenceOf ("@", false, false).upToFirstOccurrenceOf ("|", false, false) + ")";
+        cabStatus = cabRef.isEmpty() ? "No cab" : "Cab missing - get it in the Sound kit, top bar (" + cabRef.fromFirstOccurrenceOf ("@", false, false).upToFirstOccurrenceOf ("|", false, false) + ")";
     }
 }
 
@@ -254,7 +291,7 @@ void BassAmpModule::requestAmp()
             ref = ampRef;
         }
         setAmpStatus (ref.isEmpty() ? "No amp capture: DI only"
-                                    : "Capture missing - download it in AmpStack's Sound kit (" + ref.fromFirstOccurrenceOf ("@", false, false).upToFirstOccurrenceOf ("|", false, false) + ")");
+                                    : "Capture missing - get it in the Sound kit, top bar (" + ref.fromFirstOccurrenceOf ("@", false, false).upToFirstOccurrenceOf ("|", false, false) + ")");
         return;
     }
     if (sampleRate <= 0.0)
@@ -345,7 +382,7 @@ namespace
                 box->setColour (juce::ComboBox::textColourId, palette::text);
                 addAndMakeVisible (*box);
             }
-            ampBox.setTooltip ("The bass amp capture (.nam) from Music/AmpStack/Amps/Bass. AmpStack's Sound kit links free ones on TONE3000.");
+            ampBox.setTooltip ("The bass amp capture (.nam) from Music/AmpStack/Amps/Bass. The Sound kit (menu) downloads free ones from TONE3000.");
             cabBox.setTooltip ("The bass cab IR (.wav) from Music/AmpStack/Cabs/Bass.");
             ampBox.onChange = [this] { pick (ampBox, ampFiles, true); };
             cabBox.onChange = [this] { pick (cabBox, cabFiles, false); };

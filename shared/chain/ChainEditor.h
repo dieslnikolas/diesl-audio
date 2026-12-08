@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChainProcessor.h"
+#include "shared/kit/SoundKitPanel.h"
 #include "shared/presets/BlockPresetBar.h"
 #include "shared/ui/BlockStrip.h"
 #include "shared/ui/LookAndFeel.h"
@@ -35,6 +36,10 @@ public:
 
     static constexpr int baseWidth = 1180, baseHeight = 760;
 
+    // The Sound kit: every block's downloads (VoxStack's Reverb spaces, BassStack's amps and cab); nullptr without any.
+    SoundKitPanel* getKitPanel() { return kitPanel.get(); }
+    void setKitOpen (bool open);
+
 private:
     class Header;
     class TunerOverlay;
@@ -51,6 +56,8 @@ private:
     std::unique_ptr<BlockPresetBar> blockPresets;
     std::unique_ptr<juce::Component> page;
     std::unique_ptr<TunerOverlay> tuner;
+    std::unique_ptr<SoundKitButton> kitButton; // in the header
+    std::unique_ptr<SoundKitPanel> kitPanel;
     UnsavedPanel unsavedPanel;
     juce::Rectangle<int> panelArea;
 };
