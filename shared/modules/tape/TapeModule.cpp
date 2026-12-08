@@ -395,6 +395,8 @@ std::vector<FactoryBlockPreset> TapeModule::getFactoryPresets() const
         { "Lo-fi beat", preset (5, 0.7f, 0.3f, 0.2f, 0.15f, 0.25f, 0.45f), "Lo-fi", "chill beats, keys" },
         { "VHS warble", preset (4, 0.4f, 0.9f, 0.3f, 0.25f, 0, 0.5f), "Lo-fi", "80s video, dreamy pads" },
         { "Old radio", preset (8, 0.3f, 0.15f, 0.3f, 0.35f, 0.2f, 0.9f), "FX", "intros, a distant song" },
+        { "Synthwave tape", preset (4, 0.6f, 0.12f, 0.08f, 0.05f, 0, 0.2f), "Synthwave", "80s tape glue on the synth bus or the mix" },
+        { "Horror VHS", preset (6, 0.35f, 0.7f, 0.5f, 0.4f, 0, 0.85f), "Synthwave", "a chewed-up tape: dark and warbling, for menace" },
     };
 }
 

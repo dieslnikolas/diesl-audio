@@ -2,6 +2,8 @@
 
 ## 2026-12-08
 
+- **Diesl Tape: two Synthwave presets.** Synthwave tape (light 80s tape glue for the synth bus or the mix) and
+  Horror VHS (a chewed-up tape, dark and warbling, for menace).
 - **Diesl Synth: an arpeggiator.** Hold a chord and the ARP section plays its notes one after another in the
   song's tempo: Up, Down, Up-down, Random or As played, 1/4 to 1/32 (with triplets), over 1 to 4 octaves, a Gate
   for short plucky or touching notes (at 100% Legato slides between them), and Hold to keep the pattern going
