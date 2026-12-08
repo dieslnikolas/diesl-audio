@@ -151,14 +151,16 @@ room smash, Indie tight, Lo-fi squash, Synthwave 80s bus, Ambient soft. Diesl Dr
 bus.
 
 **Diesl Synth** is the one instrument: a small synth for pads, leads and bass (Serum stays the big one). Two
-oscillators (band-limited saw, square with pulse width, triangle, sine, or a **wavetable**: Analog, Vowel, Sweep,
+oscillators, each with an on / off switch and **its own unison** (up to 8 copies with their own detune; band-limited saw, square with pulse width, triangle, sine, or a **wavetable**: Analog, Vowel, Sweep,
 Organ, moved through with Shape) plus sub and noise, one filter (low-, high- or band-pass with drive and key
-tracking), two envelopes, two LFOs (free or synced), unison up to 4 with detune and width, 8 voices or Mono / Legato
+tracking), two envelopes, two LFOs (free or synced), the unison's stereo width, 8 voices or Mono / Legato
 with glide, an **arpeggiator** (Up, Down, Up-down, Random or As played; 1/4 to 1/32 and triplets in the song's tempo,
-1-4 octaves, gate, Hold, and a 16-step pattern clicked in a grid: each step a note, an accent or a rest), then the shared Chorus, Delay and Reverb. About 160 presets (50 or more per style), levelled to the same loudness and carrying
+1-4 octaves, gate, Hold, and a 16-step pattern clicked in a grid: each step a note, an accent or a rest), then the shared Chorus, Delay and Reverb. About 175 presets (50 or more per style), levelled to the same loudness and carrying
 their effects: **Ambient** (Warm pad, Dark drone, Shimmer swell, Breathing choir, Sine bells, ...), **Synthwave**
-(59: Outrun bass, Juno pad, Strings 1984, DX keys, Reed lead, Hero lead, the warm Cruising pad and Golden hour keys,
-the dark Darksynth bass, Neon blood lead, Hallway stab and Acid panic, ...), **Lo-fi** (Dusty keys, Tremolo
+(74: Outrun bass, Juno pad, Strings 1984, DX keys, Reed lead, Hero lead, the warm Cruising pad and Golden hour keys,
+the dark Darksynth bass, Neon blood lead, Hallway stab and Acid panic, and twelve that live on their LFOs: Juno PWM
+strings, Prophet brass, Rain city lead and pad, Oberheim sweep, Tremolo keys, Filter LFO bass, PWM bass, Sample and
+hold, String machine, Nostalgia lead, Sweeping table pad, ...), **Lo-fi** (Dusty keys, Tremolo
 piano, Wobbly pad, Cassette lead, Soft bass, Vinyl choir, ...), plus Init, Indie keys and Punk-friendly bass. The
 preset menu sorts the styles as **Style > Category > preset**, with the same categories in every style: Pads, Keys,
 Leads, Plucks & arps, Bass, Textures & FX.

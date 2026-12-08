@@ -7,6 +7,8 @@ namespace
 {
     float semitonesToRatio (float st) { return std::exp2 (st * (1.0f / 12.0f)); }
     float noteToHz (float note) { return 440.0f * semitonesToRatio (note - 69.0f); }
+    // An oscillator switched off fades out like a level turned to 0, so the switch does not click.
+    float levelOf (const Settings::Osc& o) { return o.on ? o.level : 0.0f; }
 } // namespace
 
 void Engine::prepare (double sampleRate)
@@ -245,8 +247,8 @@ void Engine::render (float* left, float* right, int numSamples, const Settings& 
     setMode (s.mode);
     if (firstBlock)
     {
-        smooth = { s.cutoff, s.resonance, s.drive, { s.osc[0].level, s.osc[1].level }, { s.osc[0].shape, s.osc[1].shape },
-                   s.sub, s.noise, s.width, s.detune, s.volume };
+        smooth = { s.cutoff, s.resonance, s.drive, { levelOf (s.osc[0]), levelOf (s.osc[1]) }, { s.osc[0].shape, s.osc[1].shape },
+                   s.sub, s.noise, s.width, { s.osc[0].detune, s.osc[1].detune }, s.volume };
         firstBlock = false;
     }
     for (auto& v : voices)
@@ -265,13 +267,13 @@ void Engine::render (float* left, float* right, int numSamples, const Settings& 
         toward (smooth.drive, s.drive);
         for (int o = 0; o < 2; ++o)
         {
-            toward (smooth.level[o], s.osc[o].level);
+            toward (smooth.level[o], levelOf (s.osc[o]));
             toward (smooth.shape[o], s.osc[o].shape);
+            toward (smooth.detune[o], s.osc[o].detune);
         }
         toward (smooth.sub, s.sub);
         toward (smooth.noise, s.noise);
         toward (smooth.width, s.width);
-        toward (smooth.detune, s.detune);
         toward (smooth.volume, s.volume);
         toward (bendSmoothed, bend);
         advanceLfos (s, bpm, n);
@@ -306,28 +308,26 @@ void Engine::renderVoice (Voice& v, float* left, float* right, int n, const Sett
         v.pitch = v.targetPitch;
     const float note = v.pitch + bendSmoothed + pitchMod;
 
-    const int unison = juce::jlimit (1, maxUnison, s.unison);
-    const float unisonGain = 1.0f / std::sqrt ((float) unison);
-    float dt[2][maxUnison], gainL[maxUnison], gainR[maxUnison], shape[2], level[2];
-    int mip[2][maxUnison];
-    for (int u = 0; u < unison; ++u)
+    // Each oscillator its own unison: copies spread in pitch by its Detune and across the stereo field by Width, at
+    // the loudness of one (an off oscillator, faded out, costs nothing).
+    float dt[2][maxUnison], gainL[2][maxUnison], gainR[2][maxUnison], shape[2];
+    int mip[2][maxUnison], count[2];
+    for (int o = 0; o < 2; ++o)
     {
-        const float spread = unisonSpread (u, unison);
-        const float pan = spread * smooth.width;
-        gainL[u] = unisonGain * std::sqrt (0.5f * (1.0f - pan));
-        gainR[u] = unisonGain * std::sqrt (0.5f * (1.0f + pan));
-        for (int o = 0; o < 2; ++o)
+        const auto& osc = s.osc[o];
+        count[o] = smooth.level[o] > 1.0e-4f ? juce::jlimit (1, maxUnison, osc.unison) : 0;
+        const float gain = smooth.level[o] / std::sqrt ((float) std::max (1, count[o]));
+        for (int u = 0; u < count[o]; ++u)
         {
-            const auto& osc = s.osc[o];
-            const float pitch = note + 12.0f * osc.octave + osc.semitones + 0.01f * (osc.cents + spread * smooth.detune);
+            const float spread = unisonSpread (u, count[o]);
+            const float pan = spread * smooth.width;
+            gainL[o][u] = gain * std::sqrt (0.5f * (1.0f - pan));
+            gainR[o][u] = gain * std::sqrt (0.5f * (1.0f + pan));
+            const float pitch = note + 12.0f * osc.octave + osc.semitones + 0.01f * (osc.cents + spread * smooth.detune[o]);
             dt[o][u] = std::min (0.45f, noteToHz (pitch) / (float) rate);
             mip[o][u] = Wavetables::levelFor (dt[o][u]);
         }
-    }
-    for (int o = 0; o < 2; ++o)
-    {
         shape[o] = juce::jlimit (0.0f, 1.0f, smooth.shape[o] + shapeMod);
-        level[o] = smooth.level[o];
     }
     const float subDt = std::min (0.45f, noteToHz (note + 12.0f * s.osc[0].octave - 12.0f) / (float) rate);
 
@@ -354,22 +354,19 @@ void Engine::renderVoice (Voice& v, float* left, float* right, int n, const Sett
     for (int i = 0; i < n; ++i)
     {
         float l = 0.0f, r = 0.0f;
-        for (int u = 0; u < unison; ++u)
+        for (int o = 0; o < 2; ++o)
         {
-            float x = 0.0f;
-            for (int o = 0; o < 2; ++o)
+            const auto& osc = s.osc[o];
+            for (int u = 0; u < count[o]; ++u)
             {
-                if (level[o] <= 1.0e-4f)
-                    continue;
-                const auto& osc = s.osc[o];
                 float& p = v.phase[o][u];
-                x += level[o] * (osc.wave == Wave::table ? tables.sample (osc.table, shape[o], p, mip[o][u]) : basicWave (osc.wave, p, dt[o][u], shape[o]));
+                const float x = osc.wave == Wave::table ? tables.sample (osc.table, shape[o], p, mip[o][u]) : basicWave (osc.wave, p, dt[o][u], shape[o]);
                 p += dt[o][u];
                 if (p >= 1.0f)
                     p -= 1.0f;
+                l += x * gainL[o][u];
+                r += x * gainR[o][u];
             }
-            l += x * gainL[u];
-            r += x * gainR[u];
         }
         const float centre = subLevel * std::sin (twoPi * v.subPhase) + noiseLevel * v.noise.next();
         v.subPhase += subDt;

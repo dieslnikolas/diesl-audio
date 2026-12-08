@@ -19,6 +19,9 @@ struct Settings
         Wave wave = Wave::saw;
         int table = 0;
         float shape = 0.0f, octave = 0.0f, semitones = 0.0f, cents = 0.0f, level = 0.8f;
+        bool on = true;
+        int unison = 1;       // copies of the oscillator per note
+        float detune = 12.0f; // cents between the outermost unison copies and the note
     };
     struct Env
     {
@@ -34,7 +37,7 @@ struct Settings
         float amount = 0.0f;
     };
 
-    Osc osc[2] { {}, { Wave::saw, 0, 0.0f, 0.0f, 0.0f, 7.0f, 0.5f } };
+    Osc osc[2] { {}, { Wave::saw, 0, 0.0f, 0.0f, 0.0f, 7.0f, 0.5f, true, 1, 12.0f } };
     float sub = 0.0f, noise = 0.0f;
     FilterType filter = FilterType::lowPass;
     float cutoff = 6000.0f, resonance = 0.15f, drive = 0.0f, keyTrack = 0.5f, envAmount = 0.0f; // envAmount in semitones
@@ -42,13 +45,11 @@ struct Settings
     float velocity = 0.5f; // how much the velocity changes the level
     Lfo lfo[2] { {}, { LfoShape::sine, LfoTarget::cutoff, 0.3f, false, 4.0f, 0.0f } };
     VoiceMode mode = VoiceMode::poly;
-    int unison = 1;
-    float detune = 12.0f; // cents between the outermost unison voices and the note
     float width = 0.6f, glide = 0.0f; // glide in ms
     float volume = 1.0f; // gain
 };
 
-// The voices: 8 notes (or one, in Mono / Legato), each up to 4 unison copies of both oscillators, sub and noise,
+// The voices: 8 notes (or one, in Mono / Legato), each with up to 8 unison copies per oscillator, sub and noise,
 // through a stereo state-variable filter. Plays MIDI note on / off, pitch bend (+-2 semitones) and the sustain pedal.
 //
 // No clicks by construction: oscillators run freely (a note never resets their phase), envelopes start from where
@@ -57,7 +58,7 @@ struct Settings
 class Engine
 {
 public:
-    static constexpr int maxVoices = 8, maxUnison = 4, controlRate = 16;
+    static constexpr int maxVoices = 8, maxUnison = 8, controlRate = 16;
 
     void prepare (double sampleRate);
     void reset();
@@ -119,7 +120,7 @@ private:
     struct Smoothed
     {
         float cutoff = 6000.0f, resonance = 0.15f, drive = 0.0f, level[2] {}, shape[2] {}, sub = 0.0f, noise = 0.0f, width = 0.6f,
-              detune = 0.0f, volume = 1.0f;
+              detune[2] {}, volume = 1.0f;
     } smooth;
     bool firstBlock = true;
 };

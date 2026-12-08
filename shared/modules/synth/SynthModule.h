@@ -14,7 +14,7 @@ namespace diesl
 
 // Diesl Synth: a small synth of our own for pads, leads and bass (Serum stays the big one). Two oscillators (saw,
 // square, triangle, sine or one of four wavetables) with sub and noise, one filter with drive, two envelopes, two
-// LFOs, unison, 8 voices or mono with glide, then the shared Chorus, Delay and Reverb. An instrument: MIDI in,
+// LFOs, unison per oscillator, 8 voices or mono with glide, then the shared Chorus, Delay and Reverb. An instrument: MIDI in,
 // stereo out; the presets carry the effects with them.
 class SynthModule : public EffectModule
 {
@@ -59,6 +59,10 @@ public:
         static constexpr const char* lfoAmount[2] { "syn_l1_amount", "syn_l2_amount" };
         // Voicing.
         static constexpr auto mode = "syn_mode";
+        // Each oscillator's switch and unison (Osc 1's unison and detune keep the ids from when they were global).
+        static constexpr const char* oscOn[2] { "syn_o1_on", "syn_o2_on" };
+        static constexpr const char* oscUnison[2] { "syn_unison", "syn_o2_unison" };
+        static constexpr const char* oscDetune[2] { "syn_detune", "syn_o2_detune" };
         static constexpr auto unison = "syn_unison";
         static constexpr auto detune = "syn_detune";
         static constexpr auto width = "syn_width";
@@ -109,10 +113,12 @@ public:
 
     void setTempo (double bpm) override;
     double getTailSeconds() const override { return 15.0 + delay.getTailSeconds(); }
-    juce::Point<int> getEditorSize() const override { return { 1380, 910 }; }
+    juce::Point<int> getEditorSize() const override { return { 1500, 910 }; }
     size_t getMemoryEstimate (double rate) const override;
     void saveExtraState (juce::XmlElement& xml) const override { reverb.saveExtraState (xml); }
     void loadExtraState (const juce::XmlElement& xml) override { reverb.loadExtraState (xml); }
+    // Before 2026-12-08 unison and detune were one setting for both oscillators: Osc 2 takes Osc 1's.
+    void upgradeState (juce::ValueTree&) const override;
 
     // The knobs as the engine takes them (message or audio thread; reads the parameters).
     synth::Settings readSettings() const;
@@ -145,7 +151,7 @@ private:
     struct Osc
     {
         std::atomic<float>* wave = nullptr, *table = nullptr, *shape = nullptr, *octave = nullptr, *semi = nullptr, *fine = nullptr,
-                          *level = nullptr;
+                          *level = nullptr, *on = nullptr, *unison = nullptr, *detune = nullptr;
     } osc[2];
     struct Lfo
     {
@@ -154,7 +160,7 @@ private:
     std::atomic<float>* sub = nullptr, *noise = nullptr, *filterType = nullptr, *cutoff = nullptr, *resonance = nullptr, *drive = nullptr,
                       *keyTrack = nullptr, *envAmount = nullptr, *fAttack = nullptr, *fDecay = nullptr, *fSustain = nullptr,
                       *fRelease = nullptr, *attack = nullptr, *decay = nullptr, *sustain = nullptr, *release = nullptr,
-                      *velocity = nullptr, *volume = nullptr, *mode = nullptr, *unison = nullptr, *detune = nullptr, *width = nullptr,
+                      *velocity = nullptr, *volume = nullptr, *mode = nullptr, *width = nullptr,
                       *glide = nullptr, *arpOn = nullptr, *arpMode = nullptr, *arpDivision = nullptr, *arpOctaves = nullptr,
                       *arpGate = nullptr, *arpHold = nullptr, *arpSteps = nullptr;
     std::array<std::atomic<float>*, synth::Arp::maxSteps> arpStep {};

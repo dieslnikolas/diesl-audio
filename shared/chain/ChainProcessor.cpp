@@ -375,6 +375,8 @@ void ChainProcessor::setStateInformation (const void* data, int sizeInBytes)
 
     // Parameters a state does not know take the module's legacy value, else their default.
     auto tree = juce::ValueTree::fromXml (*xml);
+    for (auto& m : modules)
+        m->upgradeState (tree);
     for (auto* param : getParameters())
         if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (param))
             if (! tree.getChildWithProperty ("id", ranged->paramID).isValid())

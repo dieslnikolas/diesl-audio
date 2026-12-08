@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-09
+
+- **Diesl Synth: oscillators on / off, unison per oscillator, twelve LFO-driven 80s presets.** Each oscillator has an
+  ON switch (it fades, no click) and its own **Unison** (now up to 8 copies) and **Detune**, so a clean Osc 1 can sit
+  under a supersaw Osc 2; Width stays in Voices for both. Projects saved before keep their sound (Osc 2 takes the
+  old unison and detune). New Synthwave presets where the LFOs do the work: **Juno PWM strings**, **Prophet brass**,
+  **Rain city lead**, **Rain city pad**, **Oberheim sweep**, **Tremolo keys**, **Filter LFO bass**, **PWM bass**,
+  **Sample and hold**, **String machine**, **Nostalgia lead**, **Sweeping table pad**, all levelled. The window is
+  1500 px wide, so the oscillators fit their seven knobs.
+
 ## 2026-12-08
 
 - **Diesl Drums: C# rim, D# clap, a Perc pad, real House and Techno machines.** The rim (C#, GM 37) and the clap

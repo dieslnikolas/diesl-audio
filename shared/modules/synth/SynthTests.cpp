@@ -177,8 +177,8 @@ TEST ("synth: unison detune spreads evenly around the note")
 
     // Two copies 20 cents either side of A440: two equal peaks, nothing left at the note itself.
     auto s = pureSine();
-    s.unison = 2;
-    s.detune = 20.0f;
+    s.osc[0].unison = 2;
+    s.osc[0].detune = 20.0f;
     s.width = 0.0f;
     Engine e;
     e.prepare (sr);
@@ -196,6 +196,65 @@ TEST ("synth: unison detune spreads evenly around the note")
     const auto wide = render (w, s, (int) sr * 2, { { 0, on (69) } });
     CHECK_GT (tone (wide.left, lo, sr, (int) sr), 1.5f * tone (wide.left, hi, sr, (int) sr));
     CHECK_GT (tone (wide.right, hi, sr, (int) sr), 1.5f * tone (wide.right, lo, sr, (int) sr));
+}
+
+TEST ("synth: each oscillator has its own switch and unison")
+{
+    // Osc 1 a clean sine at A440, Osc 2 a sine a fifth up in 3 copies 30 cents apart.
+    auto s = pureSine();
+    s.width = 0.0f;
+    s.osc[1].wave = Wave::sine;
+    s.osc[1].level = 1.0f;
+    s.osc[1].semitones = 7.0f;
+    s.osc[1].cents = 0.0f;
+    s.osc[1].unison = 3;
+    s.osc[1].detune = 30.0f;
+    const double fifth = 440.0 * std::pow (2.0, 7.0 / 12.0);
+    const double fifthLo = fifth * std::pow (2.0, -30.0 / 1200.0);
+    {
+        Engine e;
+        e.prepare (sr);
+        const auto r = render (e, s, (int) sr * 2, { { 0, on (69) } });
+        const float note = tone (r.left, 440.0, sr, (int) sr), noteSide = tone (r.left, 440.0 * std::pow (2.0, -30.0 / 1200.0), sr, (int) sr);
+        INFO ("osc 1 " << db (note) << " dB, 30 ct under it " << db (noteSide) << " dB; osc 2 low copy " << db (tone (r.left, fifthLo, sr, (int) sr)));
+        CHECK_GT (db (note), db (noteSide) + 12.0f);                // Osc 1 has no unison
+        CHECK_GT (db (tone (r.left, fifthLo, sr, (int) sr)), -40.0f); // Osc 2's copies are there
+    }
+    // Osc 2 off: only Osc 1 sounds, and switching it does not click (it fades).
+    s.osc[1].on = false;
+    Engine e;
+    e.prepare (sr);
+    const auto r = render (e, s, (int) sr * 2, { { 0, on (69) } });
+    CHECK_LT (db (tone (r.left, fifth, sr, (int) sr)), db (tone (r.left, 440.0, sr, (int) sr)) - 40.0f);
+    s.osc[0].on = false;
+    const auto off = render (e, s, (int) sr);
+    float last = 0.0f, jump = 0.0f;
+    for (int i = 1; i < 2000; ++i)
+        jump = std::max (jump, std::abs (off.left[(size_t) i] - off.left[(size_t) i - 1]));
+    for (int i = (int) sr / 2; i < (int) sr; ++i)
+        last = std::max (last, std::abs (off.left[(size_t) i]));
+    CHECK_LT (jump, 0.05f);
+    CHECK_LT (last, 1.0e-4f);
+}
+
+TEST ("synth: a state from before per-oscillator unison gives Osc 2 the old unison and detune")
+{
+    ModuleProcessor p (std::make_unique<SynthModule>());
+    setParam (p.getState(), SynthModule::ids::oscUnison[0], 4.0f);
+    setParam (p.getState(), SynthModule::ids::oscDetune[0], 22.0f);
+    juce::MemoryBlock blob;
+    p.getStateInformation (blob);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (blob.getData(), (int) blob.getSize());
+    for (const char* id : { SynthModule::ids::oscUnison[1], SynthModule::ids::oscDetune[1], SynthModule::ids::oscOn[0], SynthModule::ids::oscOn[1] })
+        if (auto* e = xml->getChildByAttribute ("id", id))
+            xml->removeChildElement (e, true);
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*xml, old);
+    ModuleProcessor q (std::make_unique<SynthModule>());
+    q.setStateInformation (old.getData(), (int) old.getSize());
+    CHECK_NEAR (q.getState().getRawParameterValue (SynthModule::ids::oscUnison[1])->load(), 4.0f, 1.0e-4);
+    CHECK_NEAR (q.getState().getRawParameterValue (SynthModule::ids::oscDetune[1])->load(), 22.0f, 1.0e-3);
+    CHECK (q.getState().getRawParameterValue (SynthModule::ids::oscOn[1])->load() > 0.5f);
 }
 
 TEST ("synth: no clicks on note on, note off, retrigger and voice stealing")
@@ -281,7 +340,7 @@ TEST ("synth: voices fall to true silence, no denormals, even with resonance and
 {
     // Deliberately without ScopedNoDenormals: the voices must get there on their own.
     Settings s;
-    s.unison = 4;
+    s.osc[0].unison = s.osc[1].unison = 8;
     s.resonance = 0.95f;
     s.drive = 0.5f;
     s.sub = 0.5f;
@@ -536,7 +595,8 @@ TEST ("synth: playing does not allocate")
     ModuleProcessor p (std::make_unique<SynthModule>());
     BlockPresets presets (p.getState(), BlockPresetSpec::forModule (p.getModule()), presetRoot());
     presets.load ("Ambient pad"); // every effect on
-    setParam (p.getState(), SynthModule::ids::unison, 4.0f);
+    setParam (p.getState(), SynthModule::ids::oscUnison[0], 8.0f);
+    setParam (p.getState(), SynthModule::ids::oscUnison[1], 8.0f);
     p.prepareToPlay (sr, 512);
     std::vector<float> l (512 * 40), r (512 * 40);
     play (p, l, r, { { 10, on (60) } }); // warm up

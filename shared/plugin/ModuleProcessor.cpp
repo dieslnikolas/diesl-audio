@@ -274,6 +274,7 @@ void ModuleProcessor::setStateInformation (const void* data, int sizeInBytes)
         // A state from before a parameter existed: that parameter takes the module's legacy value, else
         // its default (replaceState alone would keep whatever value it had).
         auto tree = juce::ValueTree::fromXml (*xml);
+        module->upgradeState (tree);
         for (auto* param : getParameters())
             if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (param))
                 if (! tree.getChildWithProperty ("id", ranged->paramID).isValid())

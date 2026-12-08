@@ -123,6 +123,9 @@ public:
     // Parameters added after states were already saved whose default would change how an old state sounds:
     // the value a state without them gets instead of the default (id, plain value).
     virtual std::vector<std::pair<const char*, float>> getLegacyValues() const { return {}; }
+    // The same when the new value follows from the old ones: a saved state (PARAM children with id and value) before
+    // the missing parameters are filled in; add a PARAM child for each one derived.
+    virtual void upgradeState (juce::ValueTree&) const {}
 
     bool isOn() const { return enable != nullptr && enable->load() > 0.5f; }
 

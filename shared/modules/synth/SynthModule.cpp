@@ -114,8 +114,9 @@ void SynthModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLa
     }
 
     choice (ids::mode, "Voice Mode", { "Poly", "Mono", "Legato" }, 0);
-    addFloat (layout, ids::unison, "Unison", Range (1.0f, 4.0f, 1.0f), 1.0f, [] (float v, int) { return juce::String (juce::roundToInt (v)) + "x"; });
-    addFloat (layout, ids::detune, "Detune", Range (0.0f, 50.0f, 0.1f), 12.0f, formatCents);
+    auto formatUnison = [] (float v, int) { return juce::String (juce::roundToInt (v)) + "x"; };
+    addFloat (layout, ids::oscUnison[0], "Osc 1 Unison", Range (1.0f, 8.0f, 1.0f), 1.0f, formatUnison);
+    addFloat (layout, ids::oscDetune[0], "Osc 1 Detune", Range (0.0f, 50.0f, 0.1f), 12.0f, formatCents);
     addFloat (layout, ids::width, "Width", Range (0.0f, 1.0f), 0.6f, formatPercent);
     addFloat (layout, ids::glide, "Glide", skewed (0.0f, 2000.0f, 200.0f), 0.0f, [] (float v, int) { return v < 0.5f ? juce::String ("Off") : formatMs (v, 0); });
 
@@ -132,6 +133,29 @@ void SynthModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLa
     chorus.addParameters (layout);
     delay.addParameters (layout);
     reverb.addParameters (layout);
+
+    // Added 2026-12-08, at the end so saved projects keep their automation.
+    for (int o = 0; o < 2; ++o)
+        addBool (layout, ids::oscOn[o], o == 0 ? "Osc 1 On" : "Osc 2 On", true);
+    addFloat (layout, ids::oscUnison[1], "Osc 2 Unison", Range (1.0f, 8.0f, 1.0f), 1.0f, formatUnison);
+    addFloat (layout, ids::oscDetune[1], "Osc 2 Detune", Range (0.0f, 50.0f, 0.1f), 12.0f, formatCents);
+}
+
+void SynthModule::upgradeState (juce::ValueTree& tree) const
+{
+    for (int k = 0; k < 2; ++k)
+    {
+        const char* from = k == 0 ? ids::oscUnison[0] : ids::oscDetune[0];
+        const char* to = k == 0 ? ids::oscUnison[1] : ids::oscDetune[1];
+        const auto old = tree.getChildWithProperty ("id", from);
+        if (old.isValid() && ! tree.getChildWithProperty ("id", to).isValid())
+        {
+            juce::ValueTree child ("PARAM");
+            child.setProperty ("id", to, nullptr);
+            child.setProperty ("value", old.getProperty ("value"), nullptr);
+            tree.appendChild (child, nullptr);
+        }
+    }
 }
 
 juce::String SynthModule::help (const juce::String& id)
@@ -174,8 +198,9 @@ juce::String SynthModule::help (const juce::String& id)
         { ids::lfoAmount[0], "How strongly the LFO moves its target: on Pitch 10 % is a gentle vibrato, 100 % is two semitones." },
         { ids::mode, "Poly: chords, 8 notes. Mono: one note, every key starts it again (bass). Legato: one note, held keys slide "
                      "without a new attack (leads)." },
-        { ids::unison, "Copies of each note, detuned against each other: 1 is clean, 3 or 4 the big supersaw." },
-        { ids::detune, "How far the unison copies spread, in cents." },
+        { ids::oscOn[0], "Switches the oscillator on or off (Level stays where it is)." },
+        { ids::oscUnison[0], "Copies of the oscillator per note, detuned against each other: 1 is clean, 3 to 8 the big supersaw." },
+        { ids::oscDetune[0], "How far the oscillator's unison copies spread, in cents." },
         { ids::width, "How far the unison copies spread left and right." },
         { ids::glide, "Mono and Legato: the time a note takes to slide to the next one. Off: it jumps." },
         { ids::arpOn, "The arpeggiator: hold a chord and it plays the notes one after another, in the song's tempo." },
@@ -197,6 +222,8 @@ juce::String SynthModule::help (const juce::String& id)
     for (auto prefix : { "syn_o2_", "syn_l2_" })
         if (id.startsWith (prefix))
             key = id.replace (prefix, juce::String (prefix).replace ("2", "1"));
+    if (id == ids::oscUnison[1] || id == ids::oscDetune[1])
+        key = id == ids::oscUnison[1] ? ids::oscUnison[0] : ids::oscDetune[0];
     const auto it = texts.find (key);
     return it != texts.end() ? it->second : juce::String();
 }
@@ -228,7 +255,8 @@ void SynthModule::attach (juce::AudioProcessorValueTreeState& s)
     enable = param (s, ids::on);
     for (int o = 0; o < 2; ++o)
         osc[o] = { param (s, ids::wave[o]), param (s, ids::table[o]), param (s, ids::shape[o]), param (s, ids::octave[o]),
-                   param (s, ids::semi[o]), param (s, ids::fine[o]), param (s, ids::level[o]) };
+                   param (s, ids::semi[o]), param (s, ids::fine[o]), param (s, ids::level[o]),
+                   param (s, ids::oscOn[o]), param (s, ids::oscUnison[o]), param (s, ids::oscDetune[o]) };
     for (int i = 0; i < 2; ++i)
         lfo[i] = { param (s, ids::lfoShape[i]), param (s, ids::lfoTarget[i]), param (s, ids::lfoRate[i]), param (s, ids::lfoSync[i]),
                    param (s, ids::lfoDivision[i]), param (s, ids::lfoAmount[i]) };
@@ -251,8 +279,6 @@ void SynthModule::attach (juce::AudioProcessorValueTreeState& s)
     velocity = param (s, ids::velocity);
     volume = param (s, ids::volume);
     mode = param (s, ids::mode);
-    unison = param (s, ids::unison);
-    detune = param (s, ids::detune);
     width = param (s, ids::width);
     glide = param (s, ids::glide);
     arpOn = param (s, ids::arpOn);
@@ -282,6 +308,9 @@ Settings SynthModule::readSettings() const
         d.semitones = val (osc[o].semi);
         d.cents = val (osc[o].fine);
         d.level = val (osc[o].level);
+        d.on = val (osc[o].on) > 0.5f;
+        d.unison = juce::roundToInt (val (osc[o].unison));
+        d.detune = val (osc[o].detune);
     }
     s.sub = val (sub);
     s.noise = val (noise);
@@ -306,8 +335,6 @@ Settings SynthModule::readSettings() const
         l.amount = val (lfo[i].amount);
     }
     s.mode = (VoiceMode) juce::roundToInt (val (mode));
-    s.unison = juce::roundToInt (val (unison));
-    s.detune = val (detune);
     s.width = val (width);
     s.glide = val (glide);
     return s;
@@ -487,7 +514,7 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
 
         { "Synthwave lead",
           { { ids::wave[0], 0 }, { ids::wave[1], 1 }, { ids::shape[1], 0.3f }, { ids::fine[1], 8 }, { ids::level[1], 0.5f },
-            { ids::unison, 2 }, { ids::detune, 15 }, { ids::width, 0.7f }, { ids::mode, 2 }, { ids::glide, 60 },
+            { ids::unison, 2 }, { ids::oscUnison[1], 2 }, { ids::detune, 15 }, { ids::oscDetune[1], 15 }, { ids::width, 0.7f }, { ids::mode, 2 }, { ids::glide, 60 },
             { ids::cutoff, 2800 }, { ids::resonance, 0.3f }, { ids::envAmount, 18 }, { ids::fDecay, 600 }, { ids::fSustain, 0.3f },
             { ids::attack, 5 }, { ids::sustain, 0.9f }, { ids::release, 300 },
             { ids::lfoTarget[0], 0 }, { ids::lfoRate[0], 5.5f }, { ids::lfoAmount[0], 0.08f },
@@ -522,7 +549,7 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
             { ids::volume, -3.6f } },
           "Synthwave", "saw and pulse through a lush chorus, the 80s pad", "", "Pads" },
         { "Brass stab",
-          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 9 }, { ids::level[1], 0.6f }, { ids::unison, 2 }, { ids::detune, 10 },
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 9 }, { ids::level[1], 0.6f }, { ids::unison, 2 }, { ids::oscUnison[1], 2 }, { ids::detune, 10 }, { ids::oscDetune[1], 10 },
             { ids::cutoff, 900 }, { ids::resonance, 0.1f }, { ids::envAmount, 26 }, { ids::fAttack, 40 }, { ids::fDecay, 350 }, { ids::fSustain, 0.4f },
             { ids::fRelease, 200 }, { ids::attack, 15 }, { ids::decay, 400 }, { ids::sustain, 0.75f }, { ids::release, 200 },
             { C::on, 1 }, { C::mix, 0.3f }, { R::on, 1 }, { R::mix, 0.2f }, { R::size, 0.5f }, { R::decay, 1.8f }, { ids::volume, -3.9f } },
@@ -540,7 +567,7 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
             { ids::attack, 2 }, { ids::decay, 300 }, { ids::sustain, 0.9f }, { ids::release, 90 }, { C::on, 0 }, { ids::volume, -3.3f } },
           "Synthwave", "round square and sub, under long notes", "", "Bass" },
         { "Hero lead",
-          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], -7 }, { ids::level[1], 0.6f }, { ids::unison, 4 }, { ids::detune, 20 }, { ids::width, 0.8f },
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], -7 }, { ids::level[1], 0.6f }, { ids::unison, 4 }, { ids::oscUnison[1], 4 }, { ids::detune, 20 }, { ids::oscDetune[1], 20 }, { ids::width, 0.8f },
             { ids::mode, 2 }, { ids::glide, 40 }, { ids::cutoff, 5000 }, { ids::resonance, 0.1f },
             { ids::attack, 10 }, { ids::sustain, 1.0f }, { ids::release, 400 },
             { ids::lfoTarget[0], 0 }, { ids::lfoRate[0], 5.5f }, { ids::lfoAmount[0], 0.05f },
@@ -548,7 +575,7 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
             { R::on, 1 }, { R::mix, 0.25f }, { R::size, 0.7f }, { R::decay, 3.0f }, { ids::volume, -3.5f } },
           "Synthwave", "wide supersaw for the big chorus melody", "", "Leads" },
         { "Poly sweep",
-          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 8 }, { ids::unison, 2 }, { ids::detune, 12 },
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 8 }, { ids::unison, 2 }, { ids::oscUnison[1], 2 }, { ids::detune, 12 }, { ids::oscDetune[1], 12 },
             { ids::cutoff, 400 }, { ids::resonance, 0.35f }, { ids::envAmount, 30 }, { ids::fAttack, 1800 }, { ids::fDecay, 2500 }, { ids::fSustain, 0.5f },
             { ids::fRelease, 2000 }, { ids::attack, 300 }, { ids::sustain, 0.9f }, { ids::release, 1500 },
             { C::on, 1 }, { C::mix, 0.45f }, { R::on, 1 }, { R::mix, 0.3f }, { R::size, 0.7f }, { R::decay, 3.5f }, { ids::volume, -3.2f } },
@@ -575,14 +602,14 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
             { R::on, 1 }, { R::mix, 0.15f }, { R::size, 0.5f }, { ids::volume, 0.3f } },
           "Synthwave", "a bubbling pulse for fast 16th arpeggios", "", "Plucks & arps" },
         { "Neon pad",
-          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 9 }, { ids::unison, 2 }, { ids::detune, 14 }, { ids::width, 0.9f },
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 9 }, { ids::unison, 2 }, { ids::oscUnison[1], 2 }, { ids::detune, 14 }, { ids::oscDetune[1], 14 }, { ids::width, 0.9f },
             { ids::cutoff, 3000 }, { ids::resonance, 0.1f }, { ids::keyTrack, 0.4f }, { ids::attack, 300 }, { ids::decay, 1500 },
             { ids::sustain, 0.9f }, { ids::release, 1200 }, { C::on, 1 }, { C::mix, 0.55f }, { C::rate, 0.5f }, { R::on, 1 }, { R::mix, 0.3f },
             { R::size, 0.7f }, { R::decay, 3 }, { ids::volume, -3.9f } },
           "Synthwave", "wide, detuned saws in a lush chorus", "", "Pads" },
         { "Strings 1984",
-          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::octave[1], 1 }, { ids::fine[1], 6 }, { ids::level[1], 0.4f }, { ids::unison, 3 },
-            { ids::detune, 16 }, { ids::cutoff, 3500 }, { ids::keyTrack, 0.5f }, { ids::attack, 250 }, { ids::sustain, 0.9f },
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::octave[1], 1 }, { ids::fine[1], 6 }, { ids::level[1], 0.4f }, { ids::unison, 3 }, { ids::oscUnison[1], 3 },
+            { ids::detune, 16 }, { ids::oscDetune[1], 16 }, { ids::cutoff, 3500 }, { ids::keyTrack, 0.5f }, { ids::attack, 250 }, { ids::sustain, 0.9f },
             { ids::release, 1200 }, { C::on, 1 }, { C::mix, 0.6f }, { C::rate, 0.7f }, { C::depth, 0.8f }, { R::on, 1 }, { R::mix, 0.25f },
             { R::size, 0.65f }, { R::decay, 2.5f }, { ids::volume, -3.5f } },
           "Synthwave", "the string machine from every 80s ballad", "", "Pads" },
@@ -600,12 +627,12 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
           "Synthwave", "a pad chopped to 16th notes, the gated 80s rhythm", "", "Pads" },
         { "Chrome pad",
           { { ids::wave[0], 4 }, { ids::table[0], 2 }, { ids::shape[0], 0.55f }, { ids::wave[1], 0 }, { ids::fine[1], 8 }, { ids::level[1], 0.4f },
-            { ids::unison, 2 }, { ids::detune, 10 }, { ids::cutoff, 6000 }, { ids::attack, 400 }, { ids::sustain, 0.9f }, { ids::release, 1500 },
+            { ids::unison, 2 }, { ids::oscUnison[1], 2 }, { ids::detune, 10 }, { ids::oscDetune[1], 10 }, { ids::cutoff, 6000 }, { ids::attack, 400 }, { ids::sustain, 0.9f }, { ids::release, 1500 },
             { ids::lfoTarget[0], 2 }, { ids::lfoRate[0], 0.2f }, { ids::lfoAmount[0], 0.2f }, { C::on, 1 }, { C::mix, 0.5f }, { R::on, 1 },
             { R::mix, 0.3f }, { R::size, 0.7f }, { R::decay, 3 }, { ids::volume, 3.1f } },
           "Synthwave", "bright metallic wavetable sheen", "", "Pads" },
         { "Velvet pad",
-          { { ids::wave[0], 2 }, { ids::wave[1], 0 }, { ids::fine[1], 6 }, { ids::level[1], 0.3f }, { ids::unison, 2 }, { ids::detune, 10 },
+          { { ids::wave[0], 2 }, { ids::wave[1], 0 }, { ids::fine[1], 6 }, { ids::level[1], 0.3f }, { ids::unison, 2 }, { ids::oscUnison[1], 2 }, { ids::detune, 10 }, { ids::oscDetune[1], 10 },
             { ids::cutoff, 2000 }, { ids::attack, 500 }, { ids::sustain, 0.9f }, { ids::release, 1500 }, { C::on, 1 }, { C::mix, 0.55f },
             { R::on, 1 }, { R::mix, 0.3f }, { R::size, 0.7f }, { R::decay, 3 }, { ids::volume, -3.6f } },
           "Synthwave", "soft triangle and saw, smooth under vocals", "", "Pads" },
@@ -617,18 +644,18 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
           "Synthwave", "minor-key pulse pad with a resonant edge", "", "Pads" },
         { "Laser choir",
           { { ids::wave[0], 4 }, { ids::table[0], 1 }, { ids::shape[0], 0.5f }, { ids::wave[1], 0 }, { ids::fine[1], 5 }, { ids::level[1], 0.3f },
-            { ids::unison, 2 }, { ids::detune, 12 }, { ids::cutoff, 4000 }, { ids::attack, 350 }, { ids::sustain, 0.9f }, { ids::release, 1500 },
+            { ids::unison, 2 }, { ids::oscUnison[1], 2 }, { ids::detune, 12 }, { ids::oscDetune[1], 12 }, { ids::cutoff, 4000 }, { ids::attack, 350 }, { ids::sustain, 0.9f }, { ids::release, 1500 },
             { C::on, 1 }, { C::mix, 0.55f }, { R::on, 1 }, { R::mix, 0.35f }, { R::size, 0.75f }, { R::decay, 3.5f }, { ids::volume, 1.5f } },
           "Synthwave", "a synthetic choir, glossy and wide", "", "Pads" },
         { "Midnight pad",
-          { { ids::wave[0], 0 }, { ids::wave[1], 1 }, { ids::shape[1], 0.4f }, { ids::fine[1], 6 }, { ids::level[1], 0.5f }, { ids::unison, 2 },
-            { ids::detune, 10 }, { ids::cutoff, 900 }, { ids::resonance, 0.25f }, { ids::attack, 600 }, { ids::sustain, 0.9f },
+          { { ids::wave[0], 0 }, { ids::wave[1], 1 }, { ids::shape[1], 0.4f }, { ids::fine[1], 6 }, { ids::level[1], 0.5f }, { ids::unison, 2 }, { ids::oscUnison[1], 2 },
+            { ids::detune, 10 }, { ids::oscDetune[1], 10 }, { ids::cutoff, 900 }, { ids::resonance, 0.25f }, { ids::attack, 600 }, { ids::sustain, 0.9f },
             { ids::release, 1500 }, { ids::lfoShape[1], 1 }, { ids::lfoTarget[1], 1 }, { ids::lfoSync[1], 1 }, { ids::lfoDivision[1], 1 },
             { ids::lfoAmount[1], 0.3f }, { C::on, 1 }, { C::mix, 0.5f }, { R::on, 1 }, { R::mix, 0.35f }, { R::size, 0.75f }, { R::decay, 3.5f },
             { ids::volume, -7.9f } },
           "Synthwave", "a dark pad that opens over two bars and closes again", "", "Pads" },
         { "Brass pad",
-          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 8 }, { ids::level[1], 0.6f }, { ids::unison, 2 }, { ids::detune, 10 },
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 8 }, { ids::level[1], 0.6f }, { ids::unison, 2 }, { ids::oscUnison[1], 2 }, { ids::detune, 10 }, { ids::oscDetune[1], 10 },
             { ids::cutoff, 700 }, { ids::envAmount, 24 }, { ids::fAttack, 600 }, { ids::fDecay, 1500 }, { ids::fSustain, 0.5f },
             { ids::fRelease, 800 }, { ids::attack, 200 }, { ids::sustain, 0.9f }, { ids::release, 900 }, { C::on, 1 }, { C::mix, 0.4f },
             { R::on, 1 }, { R::mix, 0.3f }, { R::size, 0.65f }, { R::decay, 2.5f }, { ids::volume, -4.8f } },
@@ -684,7 +711,7 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
             { ids::volume, -2.6f } },
           "Synthwave", "a resonant saw that bites, with a short glide", "", "Leads" },
         { "Bright saw lead",
-          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 9 }, { ids::level[1], 0.6f }, { ids::unison, 2 }, { ids::detune, 12 },
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 9 }, { ids::level[1], 0.6f }, { ids::unison, 2 }, { ids::oscUnison[1], 2 }, { ids::detune, 12 }, { ids::oscDetune[1], 12 },
             { ids::width, 0.7f }, { ids::mode, 2 }, { ids::glide, 50 }, { ids::cutoff, 6000 }, { ids::attack, 5 }, { ids::sustain, 1 },
             { ids::release, 350 }, { ids::lfoTarget[0], 0 }, { ids::lfoRate[0], 5.5f }, { ids::lfoAmount[0], 0.05f }, { C::on, 0 }, { D::on, 1 },
             { D::sync, 1 }, { D::division, 0 }, { D::feedback, 0.3f }, { D::mix, 0.2f }, { R::on, 1 }, { R::mix, 0.25f }, { R::size, 0.6f },
@@ -721,7 +748,7 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
           { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 8 }, { ids::level[1], 0.5f }, { ids::cutoff, 700 }, { ids::envAmount, 30 },
             { ids::fDecay, 300 }, { ids::fSustain, 0 }, { ids::attack, 1 }, { ids::decay, 600 }, { ids::sustain, 0.1f }, { ids::release, 250 },
             { C::on, 1 }, { C::mix, 0.35f }, { D::on, 1 }, { D::sync, 1 }, { D::division, 1 }, { D::feedback, 0.45f }, { D::mix, 0.3f },
-            { R::on, 1 }, { R::mix, 0.2f }, { R::size, 0.6f }, { R::decay, 2.5f }, { ids::volume, 5.8f } },
+            { R::on, 1 }, { R::mix, 0.2f }, { R::size, 0.6f }, { R::decay, 2.5f }, { ids::volume, 5.0f } },
           "Synthwave", "a saw pluck in the dotted-eighth echo", "", "Plucks & arps" },
         { "Crystal pluck",
           { { ids::wave[0], 3 }, { ids::wave[1], 1 }, { ids::shape[1], 0.5f }, { ids::octave[1], 1 }, { ids::level[1], 0.3f }, { ids::cutoff, 2500 },
@@ -730,7 +757,7 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
             { D::mix, 0.22f }, { D::pingPong, 1 }, { R::on, 1 }, { R::mix, 0.2f }, { R::size, 0.6f }, { R::decay, 2.5f }, { ids::volume, 4 } },
           "Synthwave", "bright, glassy pluck for high arpeggios", "", "Plucks & arps" },
         { "Stab pluck",
-          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], -8 }, { ids::level[1], 0.6f }, { ids::unison, 3 }, { ids::detune, 16 },
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], -8 }, { ids::level[1], 0.6f }, { ids::unison, 3 }, { ids::oscUnison[1], 3 }, { ids::detune, 16 }, { ids::oscDetune[1], 16 },
             { ids::width, 0.9f }, { ids::cutoff, 1500 }, { ids::envAmount, 24 }, { ids::fDecay, 180 }, { ids::fSustain, 0.1f }, { ids::attack, 1 },
             { ids::decay, 500 }, { ids::sustain, 0.1f }, { ids::release, 200 }, { C::on, 1 }, { C::mix, 0.3f }, { D::on, 1 }, { D::sync, 1 },
             { D::division, 2 }, { D::feedback, 0.25f }, { D::mix, 0.15f }, { R::on, 1 }, { R::mix, 0.2f }, { R::size, 0.55f }, { R::decay, 2 },
@@ -773,7 +800,7 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
             { C::on, 0 }, { ids::volume, -4.2f } },
           "Synthwave", "a dark, resonant saw bass for long notes", "", "Bass" },
         { "Neon riser",
-          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 12 }, { ids::level[1], 0.6f }, { ids::unison, 3 }, { ids::detune, 20 },
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 12 }, { ids::level[1], 0.6f }, { ids::unison, 3 }, { ids::oscUnison[1], 3 }, { ids::detune, 20 }, { ids::oscDetune[1], 20 },
             { ids::width, 1 }, { ids::noise, 0.15f }, { ids::cutoff, 150 }, { ids::resonance, 0.3f }, { ids::envAmount, 48 }, { ids::fAttack, 4000 },
             { ids::fDecay, 4000 }, { ids::fSustain, 1 }, { ids::attack, 2000 }, { ids::sustain, 1 }, { ids::release, 1500 }, { C::on, 1 },
             { C::mix, 0.5f }, { D::on, 1 }, { D::sync, 1 }, { D::division, 0 }, { D::feedback, 0.3f }, { D::mix, 0.15f }, { R::on, 1 },
@@ -834,6 +861,99 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
             { C::on, 1 }, { C::mix, 0.3f }, { D::on, 1 }, { D::sync, 1 }, { D::division, 1 }, { D::feedback, 0.3f }, { D::mix, 0.18f },
             { R::on, 1 }, { R::mix, 0.2f }, { R::size, 0.6f }, { R::decay, 2.0f }, { ids::volume, 4.5f } },
           "Synthwave", "hold a chord: the galloping 16th pattern with accents on the beat, step by step", "", "Plucks & arps" },
+        // 80s analog, alive: the LFOs do the work (pulse-width movement, slow filter sweeps, vibrato, synced tremolo and pan,
+        // sample and hold), like the poly synths of the time.
+        { "Juno PWM strings",
+          { { ids::wave[0], 1 }, { ids::shape[0], 0.35f }, { ids::wave[1], 1 }, { ids::shape[1], 0.35f }, { ids::fine[1], -6 }, { ids::level[1], 0.6f },
+            { ids::cutoff, 2600 }, { ids::resonance, 0.1f }, { ids::keyTrack, 0.5f }, { ids::attack, 350 }, { ids::decay, 800 }, { ids::sustain, 0.9f },
+            { ids::release, 1200 },
+            { ids::lfoShape[0], 1 }, { ids::lfoTarget[0], 2 }, { ids::lfoRate[0], 0.6f }, { ids::lfoAmount[0], 0.6f },
+            { ids::lfoShape[1], 0 }, { ids::lfoTarget[1], 1 }, { ids::lfoRate[1], 0.15f }, { ids::lfoAmount[1], 0.1f },
+            { C::on, 1 }, { C::mix, 0.5f }, { R::on, 1 }, { R::mix, 0.2f }, { R::size, 0.7f }, { R::decay, 3.0f }, { ids::volume, -13.5f } },
+          "Synthwave", "two pulse waves whose width an LFO keeps moving, through a wide chorus: the 80s string pad", "", "Pads" },
+        { "Prophet brass",
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 6 }, { ids::level[1], 0.6f }, { ids::unison, 2 }, { ids::detune, 8 },
+            { ids::oscUnison[1], 2 }, { ids::oscDetune[1], 8 }, { ids::width, 0.6f },
+            { ids::cutoff, 900 }, { ids::resonance, 0.15f }, { ids::keyTrack, 0.5f }, { ids::envAmount, 30 }, { ids::fAttack, 60 },
+            { ids::fDecay, 500 }, { ids::fSustain, 0.4f }, { ids::attack, 40 }, { ids::sustain, 0.85f }, { ids::release, 350 },
+            { ids::lfoShape[0], 0 }, { ids::lfoTarget[0], 0 }, { ids::lfoRate[0], 5.0f }, { ids::lfoAmount[0], 0.03f },
+            { ids::lfoShape[1], 0 }, { ids::lfoTarget[1], 1 }, { ids::lfoSync[1], 1 }, { ids::lfoDivision[1], 2 }, { ids::lfoAmount[1], 0.08f },
+            { C::on, 1 }, { C::mix, 0.25f }, { R::on, 1 }, { R::mix, 0.15f }, { R::size, 0.5f }, { R::decay, 1.8f }, { ids::volume, -5.8f } },
+          "Synthwave", "poly saw brass that swells open on every chord, a touch of vibrato, the filter breathing with the bar", "", "Keys" },
+        { "Rain city lead",
+          { { ids::wave[0], 0 }, { ids::wave[1], 1 }, { ids::shape[1], 0.2f }, { ids::fine[1], 5 }, { ids::level[1], 0.5f }, { ids::mode, 2 },
+            { ids::glide, 80 }, { ids::cutoff, 1500 }, { ids::resonance, 0.2f }, { ids::keyTrack, 0.6f }, { ids::envAmount, 20 }, { ids::fAttack, 150 },
+            { ids::fDecay, 900 }, { ids::fSustain, 0.5f }, { ids::attack, 120 }, { ids::sustain, 0.9f }, { ids::release, 700 },
+            { ids::lfoShape[0], 0 }, { ids::lfoTarget[0], 0 }, { ids::lfoRate[0], 5.5f }, { ids::lfoAmount[0], 0.06f },
+            { ids::lfoShape[1], 1 }, { ids::lfoTarget[1], 1 }, { ids::lfoRate[1], 0.25f }, { ids::lfoAmount[1], 0.15f },
+            { D::on, 1 }, { D::sync, 1 }, { D::division, 1 }, { D::feedback, 0.35f }, { D::mix, 0.15f },
+            { R::on, 1 }, { R::mix, 0.32f }, { R::size, 0.85f }, { R::decay, 5.0f }, { ids::volume, -1.5f } },
+          "Synthwave", "a slow, singing lead that swells in with vibrato, the filter drifting: neon rain, a huge hall", "", "Leads" },
+        { "Rain city pad",
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::octave[1], 1 }, { ids::fine[1], 4 }, { ids::level[1], 0.3f }, { ids::unison, 3 },
+            { ids::detune, 14 }, { ids::oscUnison[1], 3 }, { ids::oscDetune[1], 14 }, { ids::width, 0.9f },
+            { ids::cutoff, 1400 }, { ids::resonance, 0.15f }, { ids::keyTrack, 0.5f }, { ids::attack, 900 }, { ids::sustain, 0.9f }, { ids::release, 3000 },
+            { ids::lfoShape[0], 3 }, { ids::lfoTarget[0], 1 }, { ids::lfoRate[0], 0.4f }, { ids::lfoAmount[0], 0.12f },
+            { ids::lfoShape[1], 0 }, { ids::lfoTarget[1], 0 }, { ids::lfoRate[1], 0.2f }, { ids::lfoAmount[1], 0.02f },
+            { C::on, 1 }, { C::mix, 0.4f }, { R::on, 1 }, { R::mix, 0.35f }, { R::size, 0.9f }, { R::decay, 6.0f }, { ids::volume, -3.4f } },
+          "Synthwave", "dark detuned saws, the filter stepping at random, the pitch drifting: a city at night in the future", "", "Pads" },
+        { "Oberheim sweep",
+          { { ids::wave[0], 0 }, { ids::wave[1], 1 }, { ids::shape[1], 0.25f }, { ids::fine[1], 7 }, { ids::level[1], 0.6f },
+            { ids::cutoff, 1200 }, { ids::resonance, 0.35f }, { ids::keyTrack, 0.5f }, { ids::attack, 250 }, { ids::sustain, 0.9f }, { ids::release, 1500 },
+            { ids::lfoShape[0], 1 }, { ids::lfoTarget[0], 1 }, { ids::lfoSync[0], 1 }, { ids::lfoDivision[0], 1 }, { ids::lfoAmount[0], 0.35f },
+            { ids::lfoShape[1], 0 }, { ids::lfoTarget[1], 4 }, { ids::lfoRate[1], 0.3f }, { ids::lfoAmount[1], 0.4f },
+            { C::on, 1 }, { C::mix, 0.3f }, { R::on, 1 }, { R::mix, 0.22f }, { R::size, 0.7f }, { R::decay, 3.5f }, { ids::volume, -7.6f } },
+          "Synthwave", "a resonant filter opening and closing over two bars while the pad sways left and right", "", "Pads" },
+        { "Tremolo keys",
+          { { ids::wave[0], 2 }, { ids::wave[1], 3 }, { ids::octave[1], 1 }, { ids::level[1], 0.35f },
+            { ids::cutoff, 3500 }, { ids::keyTrack, 0.6f }, { ids::attack, 3 }, { ids::decay, 1800 }, { ids::sustain, 0.4f }, { ids::release, 600 },
+            { ids::lfoShape[0], 0 }, { ids::lfoTarget[0], 3 }, { ids::lfoSync[0], 1 }, { ids::lfoDivision[0], 5 }, { ids::lfoAmount[0], 0.6f },
+            { ids::lfoShape[1], 0 }, { ids::lfoTarget[1], 4 }, { ids::lfoSync[1], 1 }, { ids::lfoDivision[1], 2 }, { ids::lfoAmount[1], 0.5f },
+            { C::on, 1 }, { C::mix, 0.3f }, { R::on, 1 }, { R::mix, 0.18f }, { R::size, 0.5f }, { R::decay, 2.0f }, { ids::volume, 1.7f } },
+          "Synthwave", "soft electric keys pulsing in 8ths with the song, panning across the bar", "", "Keys" },
+        { "Filter LFO bass",
+          { { ids::wave[0], 0 }, { ids::octave[0], -1 }, { ids::wave[1], 1 }, { ids::octave[1], -1 }, { ids::level[1], 0.4f }, { ids::sub, 0.35f },
+            { ids::mode, 1 }, { ids::cutoff, 320 }, { ids::resonance, 0.4f }, { ids::keyTrack, 0.3f }, { ids::envAmount, 12 }, { ids::fDecay, 300 },
+            { ids::fSustain, 0.3f }, { ids::attack, 2 }, { ids::sustain, 0.9f }, { ids::release, 120 },
+            { ids::lfoShape[0], 1 }, { ids::lfoTarget[0], 1 }, { ids::lfoSync[0], 1 }, { ids::lfoDivision[0], 3 }, { ids::lfoAmount[0], 0.3f },
+            { ids::volume, -4.1f } },
+          "Synthwave", "a held bass note whose resonant filter opens and closes every half bar", "", "Bass" },
+        { "PWM bass",
+          { { ids::wave[0], 1 }, { ids::shape[0], 0.3f }, { ids::octave[0], -1 }, { ids::level[1], 0 }, { ids::sub, 0.45f }, { ids::mode, 1 },
+            { ids::cutoff, 700 }, { ids::resonance, 0.15f }, { ids::envAmount, 18 }, { ids::fDecay, 250 }, { ids::fSustain, 0.25f },
+            { ids::attack, 1 }, { ids::sustain, 0.9f }, { ids::release, 100 },
+            { ids::lfoShape[0], 1 }, { ids::lfoTarget[0], 2 }, { ids::lfoRate[0], 0.8f }, { ids::lfoAmount[0], 0.5f }, { ids::volume, -4.1f } },
+          "Synthwave", "a pulse bass whose width an LFO keeps moving, round and alive, with a sub", "", "Bass" },
+        { "Sample and hold",
+          { { ids::wave[0], 0 }, { ids::wave[1], 1 }, { ids::shape[1], 0.3f }, { ids::fine[1], 6 }, { ids::level[1], 0.5f },
+            { ids::cutoff, 1500 }, { ids::resonance, 0.6f }, { ids::keyTrack, 0.5f }, { ids::attack, 5 }, { ids::sustain, 1.0f }, { ids::release, 400 },
+            { ids::lfoShape[0], 3 }, { ids::lfoTarget[0], 1 }, { ids::lfoSync[0], 1 }, { ids::lfoDivision[0], 6 }, { ids::lfoAmount[0], 0.45f },
+            { D::on, 1 }, { D::sync, 1 }, { D::division, 1 }, { D::feedback, 0.4f }, { D::mix, 0.2f },
+            { R::on, 1 }, { R::mix, 0.2f }, { R::size, 0.6f }, { R::decay, 2.5f }, { ids::volume, -8.2f } },
+          "Synthwave", "hold a note: a resonant filter jumps to a new place every 16th, the classic computer burble", "", "Textures & FX" },
+        { "String machine",
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::octave[1], 1 }, { ids::level[1], 0.45f }, { ids::unison, 4 }, { ids::detune, 10 },
+            { ids::oscUnison[1], 4 }, { ids::oscDetune[1], 10 }, { ids::width, 1.0f },
+            { ids::cutoff, 3000 }, { ids::keyTrack, 0.5f }, { ids::attack, 200 }, { ids::sustain, 1.0f }, { ids::release, 900 },
+            { ids::lfoShape[0], 0 }, { ids::lfoTarget[0], 0 }, { ids::lfoRate[0], 6.0f }, { ids::lfoAmount[0], 0.03f },
+            { C::on, 1 }, { C::mix, 0.6f }, { R::on, 1 }, { R::mix, 0.22f }, { R::size, 0.7f }, { R::decay, 3.0f }, { ids::volume, -3.8f } },
+          "Synthwave", "the 70s and 80s string ensemble: bright saws, shimmering, a thick chorus", "", "Pads" },
+        { "Nostalgia lead",
+          { { ids::wave[0], 2 }, { ids::wave[1], 3 }, { ids::octave[1], 1 }, { ids::level[1], 0.4f }, { ids::mode, 2 }, { ids::glide, 50 },
+            { ids::cutoff, 4000 }, { ids::keyTrack, 0.6f }, { ids::attack, 30 }, { ids::sustain, 0.9f }, { ids::release, 400 },
+            { ids::lfoShape[0], 0 }, { ids::lfoTarget[0], 0 }, { ids::lfoRate[0], 5.0f }, { ids::lfoAmount[0], 0.05f },
+            { ids::lfoShape[1], 0 }, { ids::lfoTarget[1], 3 }, { ids::lfoRate[1], 5.0f }, { ids::lfoAmount[1], 0.12f },
+            { C::on, 1 }, { C::mix, 0.3f }, { D::on, 1 }, { D::sync, 1 }, { D::division, 1 }, { D::feedback, 0.35f }, { D::mix, 0.2f },
+            { R::on, 1 }, { R::mix, 0.25f }, { R::size, 0.7f }, { R::decay, 3.0f }, { ids::volume, 0.0f } },
+          "Synthwave", "a soft, flute-like lead with vibrato and a gentle wobble, for sunset melodies", "", "Leads" },
+        { "Sweeping table pad",
+          { { ids::wave[0], 4 }, { ids::table[0], 2 }, { ids::shape[0], 0.4f }, { ids::level[0], 1.0f }, { ids::wave[1], 0 }, { ids::fine[1], 7 },
+            { ids::level[1], 0.3f }, { ids::unison, 2 }, { ids::detune, 10 }, { ids::width, 0.9f },
+            { ids::cutoff, 5000 }, { ids::keyTrack, 0.5f }, { ids::attack, 700 }, { ids::sustain, 0.9f }, { ids::release, 2500 },
+            { ids::lfoShape[0], 1 }, { ids::lfoTarget[0], 2 }, { ids::lfoSync[0], 1 }, { ids::lfoDivision[0], 0 }, { ids::lfoAmount[0], 0.8f },
+            { ids::lfoShape[1], 0 }, { ids::lfoTarget[1], 4 }, { ids::lfoRate[1], 0.2f }, { ids::lfoAmount[1], 0.5f },
+            { C::on, 1 }, { C::mix, 0.35f }, { R::on, 1 }, { R::mix, 0.3f }, { R::size, 0.8f }, { R::decay, 4.5f }, { ids::volume, 3.9f } },
+          "Synthwave", "a resonant sweep through the wavetable over four bars, drifting across the stereo field", "", "Pads" },
         // Darker, harder synthwave (darksynth, the top-down 80s action-game soundtrack) and the warm, nostalgic kind.
         { "Darksynth bass",
           { { ids::wave[0], 0 }, { ids::octave[0], -1 }, { ids::wave[1], 0 }, { ids::octave[1], -1 }, { ids::fine[1], 12 }, { ids::level[1], 0.6f },
@@ -848,7 +968,7 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
             { C::on, 1 }, { C::mix, 0.35f }, { ids::volume, -2.7f } },
           "Synthwave", "round, chorused bass for warm, nostalgic songs", "", "Bass" },
         { "Neon blood lead",
-          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], -9 }, { ids::level[1], 0.6f }, { ids::unison, 4 }, { ids::detune, 22 },
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], -9 }, { ids::level[1], 0.6f }, { ids::unison, 4 }, { ids::oscUnison[1], 4 }, { ids::detune, 22 }, { ids::oscDetune[1], 22 },
             { ids::width, 0.8f }, { ids::drive, 0.5f }, { ids::mode, 2 }, { ids::glide, 50 }, { ids::cutoff, 3800 }, { ids::resonance, 0.25f },
             { ids::envAmount, 12 }, { ids::fDecay, 400 }, { ids::fSustain, 0.5f }, { ids::attack, 3 }, { ids::sustain, 1.0f }, { ids::release, 250 },
             { ids::lfoTarget[0], 0 }, { ids::lfoRate[0], 5.5f }, { ids::lfoAmount[0], 0.04f }, { C::on, 0 },
@@ -863,8 +983,8 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
             { R::on, 1 }, { R::mix, 0.3f }, { R::size, 0.7f }, { R::decay, 3.0f }, { ids::volume, -3 } },
           "Synthwave", "a soft, singing square melody with a wide echo, warm and wistful", "", "Leads" },
         { "Hallway stab",
-          { { ids::wave[0], 0 }, { ids::wave[1], 1 }, { ids::shape[1], 0.2f }, { ids::fine[1], 10 }, { ids::level[1], 0.5f }, { ids::unison, 3 },
-            { ids::detune, 18 }, { ids::drive, 0.6f }, { ids::cutoff, 1200 }, { ids::resonance, 0.2f }, { ids::envAmount, 30 }, { ids::fAttack, 1 },
+          { { ids::wave[0], 0 }, { ids::wave[1], 1 }, { ids::shape[1], 0.2f }, { ids::fine[1], 10 }, { ids::level[1], 0.5f }, { ids::unison, 3 }, { ids::oscUnison[1], 3 },
+            { ids::detune, 18 }, { ids::oscDetune[1], 18 }, { ids::drive, 0.6f }, { ids::cutoff, 1200 }, { ids::resonance, 0.2f }, { ids::envAmount, 30 }, { ids::fAttack, 1 },
             { ids::fDecay, 250 }, { ids::fSustain, 0.1f }, { ids::attack, 1 }, { ids::decay, 350 }, { ids::sustain, 0.15f }, { ids::release, 180 },
             { C::on, 0 }, { R::on, 1 }, { R::mix, 0.25f }, { R::size, 0.5f }, { R::decay, 1.5f }, { ids::volume, 4.1f } },
           "Synthwave", "a hard, driven chord stab for dark, violent tracks", "", "Keys" },
@@ -875,8 +995,8 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
             { R::on, 1 }, { R::mix, 0.3f }, { R::size, 0.65f }, { R::decay, 2.5f }, { ids::volume, 1.3f } },
           "Synthwave", "bell-topped electric piano in chorus, for the sunset verse", "", "Keys" },
         { "Cruising pad",
-          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::octave[1], 1 }, { ids::fine[1], 7 }, { ids::level[1], 0.35f }, { ids::unison, 2 },
-            { ids::detune, 14 }, { ids::width, 0.9f }, { ids::cutoff, 2500 }, { ids::resonance, 0.1f }, { ids::attack, 500 }, { ids::sustain, 0.9f },
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::octave[1], 1 }, { ids::fine[1], 7 }, { ids::level[1], 0.35f }, { ids::unison, 2 }, { ids::oscUnison[1], 2 },
+            { ids::detune, 14 }, { ids::oscDetune[1], 14 }, { ids::width, 0.9f }, { ids::cutoff, 2500 }, { ids::resonance, 0.1f }, { ids::attack, 500 }, { ids::sustain, 0.9f },
             { ids::release, 1500 }, { ids::lfoTarget[0], 1 }, { ids::lfoRate[0], 0.15f }, { ids::lfoAmount[0], 0.15f },
             { C::on, 1 }, { C::mix, 0.65f }, { C::depth, 0.8f }, { R::on, 1 }, { R::mix, 0.35f }, { R::size, 0.7f }, { R::decay, 3.5f },
             { ids::volume, -1.6f } },
@@ -898,7 +1018,7 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
         { "Ambient pad",
           { { ids::wave[0], 4 }, { ids::table[0], 0 }, { ids::shape[0], 0.35f }, { ids::level[0], 0.7f },
             { ids::wave[1], 4 }, { ids::table[1], 1 }, { ids::shape[1], 0.5f }, { ids::fine[1], -10 }, { ids::level[1], 0.5f },
-            { ids::unison, 3 }, { ids::detune, 18 }, { ids::width, 0.9f },
+            { ids::unison, 3 }, { ids::oscUnison[1], 3 }, { ids::detune, 18 }, { ids::oscDetune[1], 18 }, { ids::width, 0.9f },
             { ids::cutoff, 2500 }, { ids::resonance, 0.1f }, { ids::envAmount, 6 }, { ids::fAttack, 1500 }, { ids::fDecay, 3000 }, { ids::fSustain, 0.6f },
             { ids::fRelease, 3000 }, { ids::attack, 1200 }, { ids::decay, 2000 }, { ids::sustain, 0.85f }, { ids::release, 3500 },
             { ids::lfoShape[0], 1 }, { ids::lfoTarget[0], 2 }, { ids::lfoRate[0], 0.15f }, { ids::lfoAmount[0], 0.5f },
@@ -916,7 +1036,7 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
           "Ambient", "bell-like plucks that echo away", "", "Plucks & arps" },
 
         { "Warm pad",
-          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 6 }, { ids::unison, 3 }, { ids::detune, 14 }, { ids::width, 0.9f },
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 6 }, { ids::unison, 3 }, { ids::oscUnison[1], 3 }, { ids::detune, 14 }, { ids::oscDetune[1], 14 }, { ids::width, 0.9f },
             { ids::cutoff, 1400 }, { ids::resonance, 0.1f }, { ids::keyTrack, 0.4f },
             { ids::attack, 900 }, { ids::decay, 2000 }, { ids::sustain, 0.9f }, { ids::release, 3000 },
             { ids::lfoTarget[1], 1 }, { ids::lfoRate[1], 0.1f }, { ids::lfoAmount[1], 0.15f },
@@ -932,21 +1052,21 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
           "Ambient", "low, slowly breathing drone, hold one note", "", "Textures & FX" },
         { "Shimmer swell",
           { { ids::wave[0], 0 }, { ids::octave[0], 1 }, { ids::wave[1], 3 }, { ids::octave[1], 2 }, { ids::level[1], 0.3f },
-            { ids::unison, 3 }, { ids::detune, 10 }, { ids::width, 1.0f },
+            { ids::unison, 3 }, { ids::oscUnison[1], 3 }, { ids::detune, 10 }, { ids::oscDetune[1], 10 }, { ids::width, 1.0f },
             { ids::filterType, 1 }, { ids::cutoff, 400 }, { ids::attack, 2000 }, { ids::sustain, 0.8f }, { ids::release, 4000 },
             { C::on, 1 }, { C::mix, 0.5f }, { D::on, 1 }, { D::sync, 1 }, { D::division, 0 }, { D::feedback, 0.55f }, { D::mix, 0.3f }, { D::pingPong, 1 },
             { R::on, 1 }, { R::mix, 0.5f }, { R::size, 0.95f }, { R::decay, 9.0f }, { ids::volume, 0 } },
           "Ambient", "bright, airy swells an octave up, endless tail", "", "Pads" },
         { "Breathing choir",
           { { ids::wave[0], 4 }, { ids::table[0], 1 }, { ids::shape[0], 0.3f }, { ids::wave[1], 4 }, { ids::table[1], 1 }, { ids::shape[1], 0.6f },
-            { ids::fine[1], 8 }, { ids::level[1], 0.5f }, { ids::noise, 0.08f }, { ids::unison, 2 }, { ids::detune, 10 },
+            { ids::fine[1], 8 }, { ids::level[1], 0.5f }, { ids::noise, 0.08f }, { ids::unison, 2 }, { ids::oscUnison[1], 2 }, { ids::detune, 10 }, { ids::oscDetune[1], 10 },
             { ids::cutoff, 3000 }, { ids::attack, 700 }, { ids::sustain, 0.9f }, { ids::release, 2500 },
             { ids::lfoShape[0], 1 }, { ids::lfoTarget[0], 2 }, { ids::lfoRate[0], 0.2f }, { ids::lfoAmount[0], 0.35f },
             { C::on, 1 }, { C::mix, 0.4f }, { R::on, 1 }, { R::mix, 0.4f }, { R::size, 0.85f }, { R::decay, 6.0f }, { ids::volume, 0.6f } },
           "Ambient", "vowel wavetables that sing oo-ah, with breath", "", "Pads" },
         { "Slow strings",
           { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::octave[1], 1 }, { ids::fine[1], 5 }, { ids::level[1], 0.35f },
-            { ids::unison, 3 }, { ids::detune, 16 }, { ids::cutoff, 2600 }, { ids::keyTrack, 0.6f },
+            { ids::unison, 3 }, { ids::oscUnison[1], 3 }, { ids::detune, 16 }, { ids::oscDetune[1], 16 }, { ids::cutoff, 2600 }, { ids::keyTrack, 0.6f },
             { ids::attack, 600 }, { ids::sustain, 0.9f }, { ids::release, 1800 },
             { ids::lfoTarget[0], 0 }, { ids::lfoRate[0], 4.5f }, { ids::lfoAmount[0], 0.03f },
             { C::on, 1 }, { C::mix, 0.5f }, { R::on, 1 }, { R::mix, 0.35f }, { R::size, 0.75f }, { R::decay, 4.0f }, { ids::volume, -2.8f } },
@@ -986,7 +1106,7 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
           "Ambient", "deep sine foundation that swells and fades", "", "Bass" },
         { "Evolving glass",
           { { ids::wave[0], 4 }, { ids::table[0], 2 }, { ids::shape[0], 0.2f }, { ids::wave[1], 4 }, { ids::table[1], 0 }, { ids::shape[1], 0.5f },
-            { ids::octave[1], 1 }, { ids::level[1], 0.3f }, { ids::unison, 2 }, { ids::detune, 8 }, { ids::cutoff, 6000 },
+            { ids::octave[1], 1 }, { ids::level[1], 0.3f }, { ids::unison, 2 }, { ids::oscUnison[1], 2 }, { ids::detune, 8 }, { ids::oscDetune[1], 8 }, { ids::cutoff, 6000 },
             { ids::attack, 800 }, { ids::sustain, 0.85f }, { ids::release, 3000 },
             { ids::lfoShape[0], 1 }, { ids::lfoTarget[0], 2 }, { ids::lfoSync[0], 1 }, { ids::lfoDivision[0], 1 }, { ids::lfoAmount[0], 0.6f },
             { ids::lfoTarget[1], 4 }, { ids::lfoRate[1], 0.15f }, { ids::lfoAmount[1], 0.4f },
@@ -994,20 +1114,20 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
             { R::on, 1 }, { R::mix, 0.4f }, { R::size, 0.85f }, { R::decay, 6.0f }, { ids::volume, 4.2f } },
           "Ambient", "a sweeping wavetable that moves with the tempo and drifts across", "", "Pads" },
         { "Bright pad",
-          { { ids::wave[0], 0 }, { ids::wave[1], 2 }, { ids::octave[1], 1 }, { ids::fine[1], 5 }, { ids::level[1], 0.4f }, { ids::unison, 3 },
-            { ids::detune, 12 }, { ids::width, 0.9f }, { ids::cutoff, 5000 }, { ids::keyTrack, 0.5f }, { ids::attack, 1000 }, { ids::decay, 2000 },
+          { { ids::wave[0], 0 }, { ids::wave[1], 2 }, { ids::octave[1], 1 }, { ids::fine[1], 5 }, { ids::level[1], 0.4f }, { ids::unison, 3 }, { ids::oscUnison[1], 3 },
+            { ids::detune, 12 }, { ids::oscDetune[1], 12 }, { ids::width, 0.9f }, { ids::cutoff, 5000 }, { ids::keyTrack, 0.5f }, { ids::attack, 1000 }, { ids::decay, 2000 },
             { ids::sustain, 0.9f }, { ids::release, 3500 }, { C::on, 1 }, { C::mix, 0.45f }, { R::on, 1 }, { R::mix, 0.4f }, { R::size, 0.85f },
             { R::decay, 6 }, { ids::volume, -3.2f } },
           "Ambient", "open saws with an octave of air, for major chords", "", "Pads" },
         { "Dark pad",
-          { { ids::wave[0], 0 }, { ids::wave[1], 1 }, { ids::shape[1], 0.3f }, { ids::fine[1], -6 }, { ids::level[1], 0.5f }, { ids::unison, 2 },
-            { ids::detune, 10 }, { ids::width, 0.8f }, { ids::cutoff, 650 }, { ids::resonance, 0.15f }, { ids::keyTrack, 0.3f },
+          { { ids::wave[0], 0 }, { ids::wave[1], 1 }, { ids::shape[1], 0.3f }, { ids::fine[1], -6 }, { ids::level[1], 0.5f }, { ids::unison, 2 }, { ids::oscUnison[1], 2 },
+            { ids::detune, 10 }, { ids::oscDetune[1], 10 }, { ids::width, 0.8f }, { ids::cutoff, 650 }, { ids::resonance, 0.15f }, { ids::keyTrack, 0.3f },
             { ids::attack, 1500 }, { ids::decay, 2000 }, { ids::sustain, 0.9f }, { ids::release, 4000 }, { ids::lfoTarget[1], 1 },
             { ids::lfoRate[1], 0.07f }, { ids::lfoAmount[1], 0.15f }, { C::on, 1 }, { C::mix, 0.4f }, { R::on, 1 }, { R::mix, 0.45f },
             { R::size, 0.9f }, { R::decay, 7 }, { ids::volume, -8.1f } },
           "Ambient", "low, closed saw and pulse, a slow dark bed", "", "Pads" },
         { "Tide pad",
-          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 7 }, { ids::unison, 2 }, { ids::detune, 14 }, { ids::width, 0.9f },
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 7 }, { ids::unison, 2 }, { ids::oscUnison[1], 2 }, { ids::detune, 14 }, { ids::oscDetune[1], 14 }, { ids::width, 0.9f },
             { ids::cutoff, 1200 }, { ids::resonance, 0.2f }, { ids::keyTrack, 0.4f }, { ids::attack, 1200 }, { ids::sustain, 0.9f },
             { ids::release, 3500 }, { ids::lfoShape[1], 0 }, { ids::lfoTarget[1], 1 }, { ids::lfoRate[1], 0.06f }, { ids::lfoAmount[1], 0.4f },
             { ids::lfoTarget[0], 4 }, { ids::lfoRate[0], 0.1f }, { ids::lfoAmount[0], 0.4f }, { C::on, 1 }, { C::mix, 0.45f }, { R::on, 1 },
@@ -1015,20 +1135,20 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
           "Ambient", "a pad whose brightness comes and goes like waves", "", "Pads" },
         { "Halo choir",
           { { ids::wave[0], 4 }, { ids::table[0], 1 }, { ids::shape[0], 0.6f }, { ids::octave[0], 1 }, { ids::wave[1], 4 }, { ids::table[1], 1 },
-            { ids::shape[1], 0.3f }, { ids::fine[1], -8 }, { ids::level[1], 0.5f }, { ids::noise, 0.06f }, { ids::unison, 2 }, { ids::detune, 10 },
+            { ids::shape[1], 0.3f }, { ids::fine[1], -8 }, { ids::level[1], 0.5f }, { ids::noise, 0.06f }, { ids::unison, 2 }, { ids::oscUnison[1], 2 }, { ids::detune, 10 }, { ids::oscDetune[1], 10 },
             { ids::cutoff, 4000 }, { ids::attack, 1200 }, { ids::sustain, 0.9f }, { ids::release, 4000 }, { ids::lfoShape[0], 1 },
             { ids::lfoTarget[0], 2 }, { ids::lfoRate[0], 0.12f }, { ids::lfoAmount[0], 0.4f }, { C::on, 1 }, { C::mix, 0.5f }, { R::on, 1 },
             { R::mix, 0.5f }, { R::size, 0.9f }, { R::decay, 8 }, { ids::volume, 0.8f } },
           "Ambient", "high vowel voices with breath, an octave up", "", "Pads" },
         { "Distant strings",
-          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::octave[1], 1 }, { ids::fine[1], 6 }, { ids::level[1], 0.3f }, { ids::unison, 3 },
-            { ids::detune, 18 }, { ids::width, 1 }, { ids::cutoff, 1800 }, { ids::keyTrack, 0.5f }, { ids::attack, 900 }, { ids::sustain, 0.9f },
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::octave[1], 1 }, { ids::fine[1], 6 }, { ids::level[1], 0.3f }, { ids::unison, 3 }, { ids::oscUnison[1], 3 },
+            { ids::detune, 18 }, { ids::oscDetune[1], 18 }, { ids::width, 1 }, { ids::cutoff, 1800 }, { ids::keyTrack, 0.5f }, { ids::attack, 900 }, { ids::sustain, 0.9f },
             { ids::release, 3000 }, { ids::lfoTarget[0], 0 }, { ids::lfoRate[0], 4.5f }, { ids::lfoAmount[0], 0.03f }, { C::on, 1 },
             { C::mix, 0.5f }, { R::on, 1 }, { R::mix, 0.5f }, { R::size, 0.9f }, { R::decay, 7 }, { R::predelay, 60 }, { ids::volume, -2.1f } },
           "Ambient", "a string section far away in a hall", "", "Pads" },
         { "Cloud pad",
-          { { ids::wave[0], 2 }, { ids::wave[1], 3 }, { ids::octave[1], 1 }, { ids::fine[1], 4 }, { ids::level[1], 0.5f }, { ids::unison, 4 },
-            { ids::detune, 20 }, { ids::width, 1 }, { ids::cutoff, 3000 }, { ids::attack, 1800 }, { ids::sustain, 1 }, { ids::release, 5000 },
+          { { ids::wave[0], 2 }, { ids::wave[1], 3 }, { ids::octave[1], 1 }, { ids::fine[1], 4 }, { ids::level[1], 0.5f }, { ids::unison, 4 }, { ids::oscUnison[1], 4 },
+            { ids::detune, 20 }, { ids::oscDetune[1], 20 }, { ids::width, 1 }, { ids::cutoff, 3000 }, { ids::attack, 1800 }, { ids::sustain, 1 }, { ids::release, 5000 },
             { ids::lfoTarget[0], 4 }, { ids::lfoRate[0], 0.08f }, { ids::lfoAmount[0], 0.5f }, { C::on, 1 }, { C::mix, 0.5f }, { R::on, 1 },
             { R::mix, 0.55f }, { R::size, 0.95f }, { R::decay, 9 }, { ids::volume, -1.4f } },
           "Ambient", "soft triangles in a huge room, no edges at all", "", "Pads" },
@@ -1308,8 +1428,8 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
             { R::size, 0.5f }, { R::decay, 2 }, { ids::volume, -4.6f } },
           "Lo-fi", "a dark saw pad off an old tape, a little hiss", "", "Pads" },
         { "Cassette strings",
-          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::octave[1], 1 }, { ids::fine[1], 5 }, { ids::level[1], 0.3f }, { ids::unison, 2 },
-            { ids::detune, 12 }, { ids::cutoff, 1600 }, { ids::attack, 400 }, { ids::sustain, 0.9f }, { ids::release, 1200 },
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::octave[1], 1 }, { ids::fine[1], 5 }, { ids::level[1], 0.3f }, { ids::unison, 2 }, { ids::oscUnison[1], 2 },
+            { ids::detune, 12 }, { ids::oscDetune[1], 12 }, { ids::cutoff, 1600 }, { ids::attack, 400 }, { ids::sustain, 0.9f }, { ids::release, 1200 },
             { ids::lfoShape[0], 3 }, { ids::lfoTarget[0], 0 }, { ids::lfoRate[0], 0.8f }, { ids::lfoAmount[0], 0.05f }, { C::on, 1 },
             { C::mix, 0.45f }, { R::on, 1 }, { R::mix, 0.25f }, { R::size, 0.5f }, { R::decay, 2 }, { ids::volume, -2.3f } },
           "Lo-fi", "string machine on a worn cassette", "", "Pads" },
@@ -1344,7 +1464,7 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
             { C::on, 1 }, { C::mix, 0.4f }, { R::on, 1 }, { R::mix, 0.25f }, { R::size, 0.45f }, { R::decay, 1.8f }, { ids::volume, -1.6f } },
           "Lo-fi", "an organ swelling slowly in a small room", "", "Pads" },
         { "Lazy strings",
-          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 7 }, { ids::level[1], 0.5f }, { ids::unison, 2 }, { ids::detune, 10 },
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 7 }, { ids::level[1], 0.5f }, { ids::unison, 2 }, { ids::oscUnison[1], 2 }, { ids::detune, 10 }, { ids::oscDetune[1], 10 },
             { ids::cutoff, 1200 }, { ids::attack, 700 }, { ids::sustain, 0.9f }, { ids::release, 1500 }, { ids::lfoShape[0], 3 },
             { ids::lfoTarget[0], 0 }, { ids::lfoRate[0], 0.6f }, { ids::lfoAmount[0], 0.06f }, { C::on, 1 }, { C::mix, 0.45f }, { R::on, 1 },
             { R::mix, 0.3f }, { R::size, 0.55f }, { R::decay, 2.5f }, { ids::volume, -3.7f } },
@@ -1481,7 +1601,7 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
           { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 6 }, { ids::level[1], 0.5f }, { ids::cutoff, 1200 }, { ids::envAmount, 20 },
             { ids::fDecay, 150 }, { ids::fSustain, 0 }, { ids::attack, 2 }, { ids::decay, 400 }, { ids::sustain, 0.05f }, { ids::release, 200 },
             { ids::velocity, 0.6f }, { C::on, 1 }, { C::mix, 0.3f }, { R::on, 1 }, { R::mix, 0.2f }, { R::size, 0.4f }, { R::decay, 1.5f },
-            { ids::volume, 5.6f } },
+            { ids::volume, 4.6f } },
           "Lo-fi", "short plucked strings for a cute line", "", "Plucks & arps" },
         { "Tape bass",
           { { ids::wave[0], 2 }, { ids::octave[0], -1 }, { ids::wave[1], 0 }, { ids::octave[1], -1 }, { ids::level[1], 0.15f }, { ids::sub, 0.3f },
@@ -1661,7 +1781,7 @@ namespace
                 }
                 return p;
             };
-            const float alpha = level > 0.001f ? 1.0f : 0.3f;
+            const float alpha = level > 0.001f && v (I::oscOn[osc]) > 0.5f ? 1.0f : 0.3f;
             if (const float d = drift(); d != 0.0f)
                 for (float sign : { -1.0f, 1.0f })
                 {
@@ -1677,7 +1797,7 @@ namespace
         float drift() const
         {
             using I = SynthModule::ids;
-            const float cents = std::abs (v (I::fine[osc])) + (v (I::unison) > 1.5f ? v (I::detune) : 0.0f);
+            const float cents = std::abs (v (I::fine[osc])) + (v (I::oscUnison[osc]) > 1.5f ? v (I::oscDetune[osc]) : 0.0f);
             if (cents < 0.05f)
                 return 0.0f;
             return (float) std::fmod (now() * 0.04 * cents, 1.0) * 0.5f;
@@ -1686,7 +1806,7 @@ namespace
         {
             using I = SynthModule::ids;
             double s = 0.0;
-            for (const char* id : { I::wave[osc], I::table[osc], I::shape[osc], I::level[osc], I::octave[osc], I::semi[osc] })
+            for (const char* id : { I::wave[osc], I::table[osc], I::shape[osc], I::level[osc], I::octave[osc], I::semi[osc], I::oscOn[osc] })
                 s = s * 1.618 + v (id);
             return s + drift() * 1000.0;
         }
@@ -1914,7 +2034,8 @@ namespace
         int lfo;
     };
 
-    // The unison copies across the stereo field (Width) and in pitch (Detune), and eight lights for the voices playing.
+    // The unison copies across the stereo field (Width) and in pitch (each oscillator's Detune), and eight lights for
+    // the voices playing.
     class VoicesPicture : public LivePicture
     {
     public:
@@ -1925,20 +2046,28 @@ namespace
             auto r = frame (g);
             auto lights = r.removeFromRight (34.0f);
             r.removeFromRight (8.0f);
-            const int unison = juce::roundToInt (v (I::unison));
-            const float width = v (I::width), detune = v (I::detune);
+            const float width = v (I::width);
             g.setColour (palette::outline);
             g.drawVerticalLine ((int) r.getCentreX(), r.getY(), r.getBottom());
             g.drawHorizontalLine ((int) r.getCentreY(), r.getX(), r.getRight());
-            for (int k = 0; k < unison; ++k)
+            // Both oscillators' unison copies (Osc 2 paler): left-right by Width, up-down by their Detune.
+            for (int o = 1; o >= 0; --o)
             {
-                const float spread = synth::Engine::unisonSpread (k, unison);
-                const float x = r.getCentreX() + 0.45f * r.getWidth() * spread * width;
-                const float y = r.getCentreY() - 0.42f * r.getHeight() * spread * juce::jlimit (0.0f, 1.0f, detune / 50.0f);
-                g.setColour (colour.withAlpha (0.25f));
-                g.fillEllipse (juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ x, y }));
-                g.setColour (colour);
-                g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ x, y }));
+                if (v (I::oscOn[o]) < 0.5f || v (I::level[o]) < 0.001f)
+                    continue;
+                const int unison = juce::roundToInt (v (I::oscUnison[o]));
+                const float detune = v (I::oscDetune[o]);
+                const auto c = o == 0 ? colour : colour.withMultipliedSaturation (0.5f).brighter (0.4f);
+                for (int k = 0; k < unison; ++k)
+                {
+                    const float spread = synth::Engine::unisonSpread (k, unison);
+                    const float x = r.getCentreX() + 0.45f * r.getWidth() * spread * width;
+                    const float y = r.getCentreY() - 0.42f * r.getHeight() * spread * juce::jlimit (0.0f, 1.0f, detune / 50.0f);
+                    g.setColour (c.withAlpha (0.25f));
+                    g.fillEllipse (juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ x, y }));
+                    g.setColour (c);
+                    g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ x, y }));
+                }
             }
             const int playing = module.getLive().voices.load (std::memory_order_relaxed);
             const float cell = lights.getHeight() / 4.0f;
@@ -1954,7 +2083,11 @@ namespace
         double signature() const override
         {
             using I = SynthModule::ids;
-            return v (I::unison) + v (I::width) * 10.0 + v (I::detune) * 1000.0 + module.getLive().voices.load (std::memory_order_relaxed) * 1.0e6;
+            double s = module.getLive().voices.load (std::memory_order_relaxed);
+            for (const char* id : { I::width, I::oscUnison[0], I::oscDetune[0], I::oscUnison[1], I::oscDetune[1], I::oscOn[0], I::oscOn[1],
+                                    I::level[0], I::level[1] })
+                s = s * 1.618 + v (id);
+            return s;
         }
     };
 
@@ -2270,17 +2403,20 @@ namespace
             const juce::Colour pink (SynthModule::info.colour), violet (0xff9b7bff), cyan (0xff4fd6e8), amber (0xfff5a524);
             for (int o = 0; o < 2; ++o)
             {
-                auto* osc = section (0, s, m, o == 0 ? "OSC 1" : "OSC 2", pink, 5);
+                auto* osc = section (0, s, m, o == 0 ? "OSC 1" : "OSC 2", pink, 7);
                 osc->picture (std::make_unique<OscPicture> (s, m, o, pink), 64);
+                osc->toggle (0, I::oscOn[o], o == 0 ? "OSC 1" : "OSC 2");
                 osc->choice (0, I::wave[o], SynthModule::waveNames());
                 osc->choice (0, I::table[o], Wavetables::names());
                 osc->knob (I::octave[o], "Octave");
                 osc->knob (I::semi[o], "Semi");
                 osc->knob (I::fine[o], "Fine");
                 osc->knob (I::shape[o], "Shape");
+                osc->knob (I::oscUnison[o], "Unison");
+                osc->knob (I::oscDetune[o], "Detune");
                 osc->knob (I::level[o], "Level");
             }
-            auto* arpeggio = section (0, s, m, "ARP", amber, 6);
+            auto* arpeggio = section (0, s, m, "ARP", amber, 7);
             arpeggio->picture (std::make_unique<ArpGrid> (s, m, amber), 64);
             arpeggio->toggle (0, I::arpOn, "ARP");
             arpeggio->toggle (0, I::arpHold, "HOLD");
@@ -2329,11 +2465,9 @@ namespace
                 lfo->knob (I::lfoRate[i], "Rate");
                 lfo->knob (I::lfoAmount[i], "Amount");
             }
-            auto* voice = section (2, s, m, "VOICES", violet, 4);
+            auto* voice = section (2, s, m, "VOICES", violet, 3);
             voice->picture (std::make_unique<VoicesPicture> (s, m, violet), 48);
             voice->choice (0, I::mode, { "Poly", "Mono", "Legato" });
-            voice->knob (I::unison, "Unison");
-            voice->knob (I::detune, "Detune");
             voice->knob (I::width, "Width");
             voice->knob (I::glide, "Glide");
             auto* fx = section (2, s, m, "EFFECTS", juce::Colour (ReverbModule::info.colour), 5);
