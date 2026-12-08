@@ -2,6 +2,16 @@
 
 ## 2026-12-08
 
+- **Diesl Synth: the full Synthwave library, 59 presets** (#39). The 37 Synthwave presets written for #39 and
+  split off at review are in (Neon pad, Strings 1984, Gated pad, DX keys, Glass EP, Reed lead, PWM lead, Dotted
+  pluck, Rolling bass, Neon riser, ...), plus nine new ones in two directions: **warm and nostalgic** (Cruising pad,
+  Golden hour keys, Nostalgia lead, Summer chorus bass) and **dark and hard**, darksynth for 80s action-game
+  soundtracks (Darksynth bass, Neon blood lead, Hallway stab, Acid panic, VHS terror). All levelled to -20 dB RMS;
+  the test now asks for at least 45 Synthwave presets and 4 in every category. Ambient and Lo-fi follow.
+- **Diesl Drums: Darksynth and Midnight presets** on the Synthwave kit: Darksynth hard and crushed in a tight room,
+  Midnight softer and warm in a long plate.
+- Nobody has listened to the new presets yet: levels are measured, the sound is not checked by ear.
+
 - **One Sound kit for every plugin that needs downloads.** The Sound kit was AmpStack's alone. Now every plugin with
   files to fetch has a **SOUND KIT** button in its top bar (red with "x/y" while something required is missing) and
   the same window: Download, Download all, Open folder, Check, drag and drop. Each plugin lists only its own items:

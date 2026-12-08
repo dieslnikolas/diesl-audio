@@ -152,9 +152,10 @@ bus.
 oscillators (band-limited saw, square with pulse width, triangle, sine, or a **wavetable**: Analog, Vowel, Sweep,
 Organ, moved through with Shape) plus sub and noise, one filter (low-, high- or band-pass with drive and key
 tracking), two envelopes, two LFOs (free or synced), unison up to 4 with detune and width, 8 voices or Mono / Legato
-with glide, then the shared Chorus, Delay and Reverb. About 40 presets, levelled to the same loudness and carrying
+with glide, then the shared Chorus, Delay and Reverb. About 85 presets, levelled to the same loudness and carrying
 their effects: **Ambient** (Warm pad, Dark drone, Shimmer swell, Breathing choir, Sine bells, ...), **Synthwave**
-(Outrun bass, Juno pad, Night drive lead, Brass stab, Neon pluck, Hero lead, ...), **Lo-fi** (Dusty keys, Tremolo
+(59: Outrun bass, Juno pad, Strings 1984, DX keys, Reed lead, Hero lead, the warm Cruising pad and Golden hour keys,
+the dark Darksynth bass, Neon blood lead, Hallway stab and Acid panic, ...), **Lo-fi** (Dusty keys, Tremolo
 piano, Wobbly pad, Cassette lead, Soft bass, Vinyl choir, ...), plus Init, Indie keys and Punk-friendly bass. The
 preset menu sorts the styles as **Style > Category > preset**, with the same categories in every style: Pads, Keys,
 Leads, Plucks & arps, Bass, Textures & FX.
