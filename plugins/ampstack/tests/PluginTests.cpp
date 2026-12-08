@@ -2126,10 +2126,16 @@ TEST ("modules: AmpStack's effect blocks have the standalone plugins' own parame
         CHECK (juce::String (infoFor (m).enableId) == info.enableId);
         CHECK (ModulePanel::descriptionFor (m) == info.description);
 
-        int matched = 0;
+        int matched = 0, frame = 0;
         for (auto* sp : standalone.getParameters())
         {
             auto* own = dynamic_cast<juce::RangedAudioParameter*> (sp);
+            // The plugin window's IN / OUT gain belongs to the standalone plugin, not to the block.
+            if (own->paramID.startsWith ("io_"))
+            {
+                ++frame;
+                continue;
+            }
             auto* inStack = dynamic_cast<juce::RangedAudioParameter*> (p.getState().getParameter (own->paramID));
             CHECK (inStack != nullptr);
             if (inStack == nullptr)
@@ -2144,7 +2150,8 @@ TEST ("modules: AmpStack's effect blocks have the standalone plugins' own parame
             }
             CHECK (parameterHelp (own->paramID).isNotEmpty() || own->paramID == info.enableId);
         }
-        CHECK (matched == standalone.getParameters().size());
+        CHECK (frame == (standalone.getModule().isInstrument() ? 1 : 2));
+        CHECK (matched + frame == standalone.getParameters().size());
     }
 }
 
@@ -2564,4 +2571,42 @@ TEST ("reverb: Real space page shows the space, its credit and the empty state")
     shot ("ampstack-REVERB-SPACE.png");
     editor.reset();
     spacesFolder().deleteRecursively();
+}
+
+TEST ("module plugins: one frame - IN / OUT gain work, the version in the window is the release's")
+{
+    CHECK (juce::String (diesl::dieslVersion) == DIESL_VERSION);
+
+    diesl::ModuleProcessor p (std::make_unique<diesl::EqModule>());
+    p.prepareToPlay (sr, 256);
+    auto run = [&p] {
+        juce::AudioBuffer<float> b (2, 256);
+        juce::MidiBuffer midi;
+        float last = 0.0f;
+        for (int k = 0; k < 40; ++k) // past the 30 ms smoothing
+        {
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < 256; ++i)
+                    b.setSample (c, i, 0.1f * std::sin (2.0 * juce::MathConstants<double>::pi * 1000.0 * (k * 256 + i) / sr));
+            p.processBlock (b, midi);
+            last = b.getMagnitude (0, 0, 256);
+        }
+        return last;
+    };
+    const float flat = run();
+    CHECK (std::abs (flat) > 0.05f);
+    auto setDb = [&p] (const char* id, float db) {
+        auto* param = p.getState().getParameter (id);
+        param->setValueNotifyingHost (param->convertTo0to1 (db));
+    };
+    setDb (diesl::ModuleProcessor::inGainId, 6.0f);
+    CHECK_NEAR (run() / flat, juce::Decibels::decibelsToGain (6.0f), 0.02);
+    setDb (diesl::ModuleProcessor::inGainId, 0.0f);
+    setDb (diesl::ModuleProcessor::outGainId, -12.0f);
+    CHECK_NEAR (run() / flat, juce::Decibels::decibelsToGain (-12.0f), 0.01);
+
+    // The window: menu, IN / OUT, footer; it renders.
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    CHECK (editor != nullptr && editor->getWidth() >= diesl::ModuleEditor::minWidth);
+    CHECK (editor->createComponentSnapshot (editor->getLocalBounds()).isValid());
 }

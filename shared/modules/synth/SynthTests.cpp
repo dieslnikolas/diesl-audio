@@ -598,7 +598,7 @@ TEST ("synth: the plugin is an instrument, mono out works, state round trip")
 TEST ("synth: editor opens and renders")
 {
     const auto shotDir = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_SCREENSHOT", {});
-    for (const char* preset : { "Synthwave lead", "Ambient pad" })
+    for (const char* preset : { "Outrun gallop arp", "Ambient pad" })
     {
         ModuleProcessor p (std::make_unique<SynthModule>());
         BlockPresets presets (p.getState(), BlockPresetSpec::forModule (p.getModule()), presetRoot());
@@ -675,6 +675,7 @@ struct ArpNote
 {
     int at, note;
     bool on;
+    float velocity = 0.0f;
 };
 
 // Runs the arp the way SynthModule does, n samples at a tempo, and lists what it plays. keys: (sample, note, down).
@@ -700,7 +701,7 @@ std::vector<ArpNote> runArp (Arp& a, int n, double bpm, std::vector<std::tuple<i
             Arp::Event events[3];
             const int count = a.next (events);
             for (int i = 0; i < count; ++i)
-                out.push_back ({ done, events[i].note, events[i].velocity > 0.0f });
+                out.push_back ({ done, events[i].note, events[i].velocity > 0.0f, events[i].velocity });
             run = std::max (1, a.samplesUntilEvent (until));
         }
         a.advance (run, bpm);
@@ -794,6 +795,47 @@ TEST ("synth arp: gate, release, hold, and every note that starts also stops")
     CHECK (! legato[2].on && legato[2].note == 60 && legato[2].at == 6000);
 }
 
+TEST ("synth arp: the step pattern rests, accents and loops; the note order waits on a rest")
+{
+    Arp a;
+    a.prepare (sr);
+    a.setSettings (Arp::Mode::up, 3, 1, 1.0f, false); // 1/16, gate full open: a rest still stops the note
+    // Four steps: Note, Rest, Accent, Note.
+    uint8_t pattern[Arp::maxSteps] { Arp::note, Arp::rest, Arp::accent, Arp::note };
+    a.setPattern (pattern, 4);
+    auto notes = runArp (a, 8 * 6000, 120.0, { { 0, 60, true }, { 0, 64, true }, { 0, 67, true } });
+    std::vector<int> times;
+    std::vector<float> velocities;
+    for (const auto& n : notes)
+        if (n.on)
+            velocities.push_back (n.velocity);
+    const auto played = onsets (notes, &times);
+    // Eight steps = two loops of the pattern: six notes, the order goes on across the rests.
+    CHECK ((played == std::vector<int> { 60, 64, 67, 60, 64, 67 }));
+    CHECK ((times == std::vector<int> { 0, 12000, 18000, 24000, 36000, 42000 }));
+    CHECK (velocities.size() == 6);
+    CHECK_NEAR (velocities[0], 0.8f, 1.0e-6);
+    CHECK_NEAR (velocities[1], std::min (1.0f, 0.8f + Arp::accentBoost), 1.0e-6);
+    CHECK_NEAR (velocities[4], std::min (1.0f, 0.8f + Arp::accentBoost), 1.0e-6);
+    // On the rest the sounding note stops, right at the step.
+    bool stopped = false;
+    for (const auto& n : notes)
+        stopped = stopped || (! n.on && n.note == 60 && n.at == 6000);
+    CHECK (stopped);
+    int sounding = 0;
+    for (const auto& n : notes)
+    {
+        sounding += n.on ? 1 : -1;
+        CHECK (sounding >= 0 && sounding <= 2); // legato overlap: at most the old and the new note
+    }
+
+    // The default pattern (all Note, 16 steps) plays every step, as before the pattern existed.
+    Arp b;
+    b.prepare (sr);
+    b.setSettings (Arp::Mode::up, 3, 1, 0.5f, false);
+    CHECK (onsets (runArp (b, (int) sr, 120.0, { { 0, 60, true } })).size() == 8);
+}
+
 TEST ("synth arp: in the plugin it plays in tempo, turns on and off cleanly, allocates nothing")
 {
     ModuleProcessor p (std::make_unique<SynthModule>());
@@ -832,6 +874,10 @@ TEST ("synth arp: in the plugin it plays in tempo, turns on and off cleanly, all
         INFO ("step " << step << ": " << db (start) << " dB at the start, " << db (gap) << " dB in the gap");
         CHECK_GT (start, gap * 8.0f);
     }
+
+    // The page's step lights see the step that plays (a second at 1/16 = step 8 of 16 last, 0-based 7).
+    auto* synth = dynamic_cast<SynthModule*> (&p.getModule());
+    CHECK (synth != nullptr && synth->getArpStep() == 7);
 
     // Arp off while the keys are still down: they sound straight again, as a chord.
     set (SynthModule::ids::arpOn, 0.0f);

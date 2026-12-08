@@ -70,6 +70,11 @@ public:
         static constexpr auto arpOctaves = "syn_arp_oct";
         static constexpr auto arpGate = "syn_arp_gate";
         static constexpr auto arpHold = "syn_arp_hold";
+        // The step pattern: how many steps, and each step Rest / Note / Accent.
+        static constexpr auto arpSteps = "syn_arp_steps";
+        static constexpr const char* arpStep[synth::Arp::maxSteps] {
+            "syn_arp_s1", "syn_arp_s2", "syn_arp_s3", "syn_arp_s4", "syn_arp_s5", "syn_arp_s6", "syn_arp_s7", "syn_arp_s8",
+            "syn_arp_s9", "syn_arp_s10", "syn_arp_s11", "syn_arp_s12", "syn_arp_s13", "syn_arp_s14", "syn_arp_s15", "syn_arp_s16" };
     };
     static const ModuleInfo info;
 
@@ -77,6 +82,7 @@ public:
     static const juce::StringArray& lfoDivisionNames();
     static const juce::StringArray& arpModeNames();
     static const juce::StringArray& arpDivisionNames();
+    static const juce::StringArray& arpStepNames(); // Rest, Note, Accent
     static constexpr float lfoDivisionBeats[] = { 16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 1.5f, 0.75f, 2.0f / 3.0f, 1.0f / 3.0f };
 
     SynthModule();
@@ -103,7 +109,7 @@ public:
 
     void setTempo (double bpm) override;
     double getTailSeconds() const override { return 15.0 + delay.getTailSeconds(); }
-    juce::Point<int> getEditorSize() const override { return { 1380, 820 }; }
+    juce::Point<int> getEditorSize() const override { return { 1380, 840 }; }
     size_t getMemoryEstimate (double rate) const override;
     void saveExtraState (juce::XmlElement& xml) const override { reverb.saveExtraState (xml); }
     void loadExtraState (const juce::XmlElement& xml) override { reverb.loadExtraState (xml); }
@@ -111,11 +117,14 @@ public:
     // The knobs as the engine takes them (message or audio thread; reads the parameters).
     synth::Settings readSettings() const;
     const synth::Engine& getEngine() const { return engine; }
+    // The arp step that plays now, -1 when the arp is quiet (any thread; for the step lights).
+    int getArpStep() const { return arpStepNow.load (std::memory_order_relaxed); }
 
 private:
     synth::Engine engine;
     synth::Arp arp;
     bool arpWasOn = false;
+    std::atomic<int> arpStepNow { -1 };
     void updateArp();
     void playArpEvent (const synth::Arp::Event&);
     ChorusModule chorus;
@@ -138,7 +147,8 @@ private:
                       *fRelease = nullptr, *attack = nullptr, *decay = nullptr, *sustain = nullptr, *release = nullptr,
                       *velocity = nullptr, *volume = nullptr, *mode = nullptr, *unison = nullptr, *detune = nullptr, *width = nullptr,
                       *glide = nullptr, *arpOn = nullptr, *arpMode = nullptr, *arpDivision = nullptr, *arpOctaves = nullptr,
-                      *arpGate = nullptr, *arpHold = nullptr;
+                      *arpGate = nullptr, *arpHold = nullptr, *arpSteps = nullptr;
+    std::array<std::atomic<float>*, synth::Arp::maxSteps> arpStep {};
 };
 
 } // namespace diesl

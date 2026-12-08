@@ -1,4 +1,5 @@
 #include "HeaderBar.h"
+#include "shared/ui/Chrome.h"
 
 #include "../SoundKit.h"
 
@@ -220,11 +221,9 @@ void HeaderBar::showMainMenu()
     menu.addSeparator();
     menu.addItem (40, "Sound kit: get the amps and cabinets for the presets...");
     menu.addSeparator();
-    juce::PopupMenu links;
-    links.addItem (30, "Get more amp and pedal captures (TONE3000)...");
-    links.addItem (31, "Open the AmpStack library folder");
-    links.addItem (32, "AmpStack on GitHub");
-    menu.addSubMenu ("Get sounds and links", links);
+    menu.addItem (30, "Get more amp and pedal captures (TONE3000)...");
+    menu.addItem (31, "Open the AmpStack library folder");
+    menu.addSubMenu ("Links", diesl::chrome::linksMenu ("AmpStack"));
     menu.addSeparator();
     menu.addItem (20, "What's new");
     menu.addItem (21, juce::String ("About AmpStack ") + AMPSTACK_VERSION);
@@ -256,7 +255,6 @@ void HeaderBar::showMainMenu()
                     juce::URL ("https://www.tone3000.com").launchInDefaultBrowser();
                 break;
             case 31: Library::dataDirectory().startAsProcess(); break;
-            case 32: juce::URL ("https://github.com/dieslnikolas/diesl-audio").launchInDefaultBrowser(); break;
             case 20: showText ("What's new", ampstackChangelog()); break;
             case 21:
                 showText ("About", juce::String ("AmpStack ") + AMPSTACK_VERSION + " by Diesl Audio\n\n"
@@ -266,7 +264,7 @@ void HeaderBar::showMainMenu()
                           "Presets: " + PresetManager::defaultDirectory().getFullPathName() + "\n"
                           "Settings: " + Library::defaultSettingsFile().getFullPathName());
                 break;
-            default: break;
+            default: diesl::chrome::handleCommon (r, "AmpStack", {}, this, Library::dataDirectory()); break;
         }
     });
 }

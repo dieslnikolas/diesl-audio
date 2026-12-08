@@ -2,6 +2,17 @@
 
 ## 2026-12-08
 
+- **One look for every plugin** (`docs/UI.md`). Every Diesl window now has the same frame: the header with the
+  plugin name, its actions, **CPU / RAM / LAT**, **IN and OUT gain with meters** (new in the single plugins, -24 to
+  +24 dB; the Synth and Drums have OUT only) and the **main menu** on the right with the same **Links** in every
+  plugin (its page on diesl.cz, all plugins, the changelog, GitHub, report a problem), the library folder and About.
+  A new **footer** says what the control under the mouse does, at once and in full, and shows the sample rate,
+  plugin and version. AmpStack, VoxStack and BassStack got the footer and the shared Links too.
+- **Diesl Synth: a step pattern for the arp, clicked in a grid.** 16 steps (Steps sets how many play); click a step to
+  cycle Note, Accent (louder) and Rest, drag to paint, right-click for a rest. The bars show the gate length, the
+  step that plays lights up. A rest waits in the note order, so the chord still climbs in turn. New preset
+  **Outrun gallop arp** (the galloping 16ths, accents on the beat). The page is laid out again: the arp sits next to
+  the oscillators, Sub / Noise moved down to the filter row, no empty boxes.
 - **Reaper action "Diesl: New synthwave song"** (`reaper/scripts/new-synthwave-song`). Pick warm and nostalgic
   (100 BPM, A minor) or dark and hard (darksynth, 118 BPM, F minor): it adds a folder with Drums, Bass, Pad, Keys,
   Arp, Lead and a gated reverb return, every track on its Diesl plugin and preset, Diesl Tape on the folder, and a

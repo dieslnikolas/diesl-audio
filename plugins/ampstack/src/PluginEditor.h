@@ -8,6 +8,7 @@
 #include "ui/ModulePanel.h"
 #include "SoundKit.h"
 #include "shared/kit/SoundKitPanel.h"
+#include "shared/ui/Chrome.h"
 #include "ui/Tone3000Panel.h"
 #include "ui/TunerPanel.h"
 
@@ -37,7 +38,8 @@ public:
     void resized() override;
     bool keyPressed (const juce::KeyPress&) override;
 
-    static constexpr int baseWidth = 1180, baseHeight = 720;
+    // 720 for the rig, plus the footer every Diesl window has (docs/UI.md).
+    static constexpr int baseWidth = 1180, baseHeight = 720 + diesl::FooterBar::height;
 
 private:
     AmpStackProcessor& processor;
@@ -54,6 +56,7 @@ private:
     // Only shown while the library is hidden: a small tab on the panel corner that brings it back.
     IconButton libraryToggle { "Show the library: amps, pedals, cabs (L)", icons::chevron (false) };
     bool libraryOpen = true;
+    diesl::FooterBar footer { *this, "AmpStack" };
     void layoutPanels (bool animate);
 };
 

@@ -18,6 +18,10 @@ class Arp
 public:
     enum class Mode { up, down, upDown, random, played };
     static constexpr int maxKeys = 16;
+    // The step pattern: each step plays the next note, plays it accented, or rests (the note order waits).
+    enum Step : uint8_t { rest = 0, note = 1, accent = 2 };
+    static constexpr int maxSteps = 16;
+    static constexpr float accentBoost = 0.35f; // added to the key's velocity
 
     struct Event
     {
@@ -40,7 +44,21 @@ public:
         offPending = false;
         running = false;
         anyDown = false;
+        pos = 0;
+        shown = -1;
     }
+
+    // The pattern, steps 1..16; all Note (the default) plays every step, as an arp without a pattern.
+    void setPattern (const uint8_t* steps, int count)
+    {
+        numSteps = count < 1 ? 1 : (count > maxSteps ? maxSteps : count);
+        for (int i = 0; i < maxSteps; ++i)
+            pattern[(std::size_t) i] = steps[i] > accent ? note : steps[i];
+        if (pos >= numSteps)
+            pos = 0;
+    }
+    // The step that plays now (0-based), -1 when the arp is not running: for the step lights on the page.
+    int currentStep() const { return running ? shown : -1; }
 
     void setSettings (Mode m, int div, int oct, float g, bool h)
     {
@@ -113,6 +131,7 @@ public:
                 out[count++] = { sounding, 0.0f };
             sounding = -1;
             step = 0;
+            pos = 0;
             return count;
         }
         if (offPending && toOff < 0.5 && ! (running && toNext < 0.5))
@@ -125,7 +144,24 @@ public:
         }
         if (! running || toNext < 0.5)
         {
-            const Event e = pick();
+            const double len = stepSamples > 1.0 ? stepSamples : 1.0;
+            const auto kind = pattern[(std::size_t) pos];
+            shown = pos;
+            pos = (pos + 1) % numSteps;
+            if (kind == rest)
+            {
+                // A rest: the old note stops (even with the gate full open), the note order waits.
+                if (sounding >= 0)
+                    out[count++] = { sounding, 0.0f };
+                sounding = -1;
+                offPending = false;
+                toNext = (running ? toNext : 0.0) + len;
+                running = true;
+                return count;
+            }
+            Event e = pick();
+            if (kind == accent)
+                e.velocity = std::min (1.0f, e.velocity + accentBoost);
             const bool legato = gate >= 0.999f;
             if (sounding >= 0 && ! legato)
                 out[count++] = { sounding, 0.0f };
@@ -133,7 +169,6 @@ public:
             if (sounding >= 0 && legato && sounding != e.note)
                 out[count++] = { sounding, 0.0f };
             sounding = e.note;
-            const double len = stepSamples > 1.0 ? stepSamples : 1.0;
             toNext = (running ? toNext : 0.0) + len;
             offPending = ! legato;
             toOff = std::max (1.0, len * gate);
@@ -144,7 +179,7 @@ public:
 
     // The note that sounds now, -1 for none (for turning the arp off).
     int soundingNote() const { return sounding; }
-    void forgetSounding() { sounding = -1; offPending = false; running = false; step = 0; }
+    void forgetSounding() { sounding = -1; offPending = false; running = false; step = 0; pos = 0; }
 
     // The notes held on the keys, for playing them straight when the arp is turned off.
     int numHeld() const { return numKeys; }
@@ -239,7 +274,9 @@ private:
     float gate = 0.5f;
     bool hold = false, running = false, anyDown = false, offPending = false;
     Keys keys {}, latched {};
-    int numKeys = 0, numLatched = 0, sounding = -1, step = 0;
+    int numKeys = 0, numLatched = 0, sounding = -1, step = 0, pos = 0, shown = -1, numSteps = maxSteps;
+    std::array<uint8_t, maxSteps> pattern { note, note, note, note, note, note, note, note,
+                                            note, note, note, note, note, note, note, note };
     uint32_t order = 0, rng = 22222u;
 };
 

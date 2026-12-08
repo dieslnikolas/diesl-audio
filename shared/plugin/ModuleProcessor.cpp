@@ -1,4 +1,5 @@
 #include "ModuleProcessor.h"
+#include "../core/LibraryFolder.h"
 
 namespace diesl
 {
@@ -9,6 +10,16 @@ namespace
     {
         juce::AudioProcessorValueTreeState::ParameterLayout layout;
         m.addParameters (layout);
+        // The header's IN / OUT gain, after the module's own parameters (older states keep their order).
+        auto gain = [&layout] (const char* id, const char* name) {
+            layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 1 }, name,
+                                                                     juce::NormalisableRange<float> (-24.0f, 24.0f, 0.1f), 0.0f,
+                                                                     juce::AudioParameterFloatAttributes().withStringFromValueFunction (
+                                                                         [] (float v, int) { return (v > 0.05f ? "+" : "") + juce::String (v, 1) + " dB"; })));
+        };
+        if (! m.isInstrument())
+            gain (ModuleProcessor::inGainId, "Input Gain");
+        gain (ModuleProcessor::outGainId, "Output Gain");
         return layout;
     }
 
@@ -23,6 +34,22 @@ namespace
         for (int c = 0; c < channels; ++c)
             m = std::max (m, b.getMagnitude (c, start, n));
         return m;
+    }
+
+    // The header's IN / OUT gain over a stretch of the buffer, smoothed so a turn does not click.
+    void applyGain (juce::AudioBuffer<float>& b, int channels, int start, int n, std::atomic<float>* db, juce::SmoothedValue<float>& smooth)
+    {
+        if (db == nullptr)
+            return;
+        smooth.setTargetValue (juce::Decibels::decibelsToGain (db->load (std::memory_order_relaxed)));
+        if (! smooth.isSmoothing() && std::abs (smooth.getCurrentValue() - 1.0f) < 1.0e-6f)
+            return;
+        for (int i = 0; i < n; ++i)
+        {
+            const float g = smooth.getNextValue();
+            for (int c = 0; c < channels; ++c)
+                b.getWritePointer (c)[start + i] *= g;
+        }
     }
 
     void storeMax (std::atomic<float>& a, float v)
@@ -55,6 +82,8 @@ ModuleProcessor::ModuleProcessor (std::unique_ptr<EffectModule> m, InstanceRegis
       registry (module->getInfo().pluginName, InstanceRegistry::none, r)
 {
     module->attach (state);
+    inGain = state.getRawParameterValue (inGainId);
+    outGain = state.getRawParameterValue (outGainId);
     publishedSlot = registry.getSlot();
     module->setInstanceRegistry (table, publishedSlot);
     startTimer (1000);
@@ -122,6 +151,11 @@ bool ModuleProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 void ModuleProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     maxBlock = std::max (samplesPerBlock, 32);
+    loadMeasurer.reset (sampleRate, samplesPerBlock);
+    inSmooth.reset (sampleRate, 0.03);
+    outSmooth.reset (sampleRate, 0.03);
+    inSmooth.setCurrentAndTargetValue (inGain != nullptr ? juce::Decibels::decibelsToGain (inGain->load()) : 1.0f);
+    outSmooth.setCurrentAndTargetValue (outGain != nullptr ? juce::Decibels::decibelsToGain (outGain->load()) : 1.0f);
     module->prepare (sampleRate, maxBlock, std::max (1, getTotalNumOutputChannels()));
     module->reset();
     wasOn = module->isOn();
@@ -132,6 +166,7 @@ void ModuleProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 void ModuleProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
+    juce::AudioProcessLoadMeasurer::ScopedTimer cpu (loadMeasurer, buffer.getNumSamples());
     if (auto* head = getPlayHead())
         if (auto pos = head->getPosition())
             if (auto bpm = pos->getBpm(); bpm.hasValue())
@@ -152,11 +187,12 @@ void ModuleProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 void ModuleProcessor::processChunk (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, int start, int n)
 {
     const int channels = std::min (buffer.getNumChannels(), std::max (1, getMainBusNumOutputChannels()));
-    storeMax (inputPeak, peakOf (buffer, channels, start, n));
-
     // A module that was off has stale state (filters, envelopes); clear it when it comes back. Another instance
-    // (Diesl Mix) can bypass it through the registry.
+    // (Diesl Mix) can bypass it through the registry. Off is a clean pass-through: the IN / OUT gain is skipped too.
     const bool isOn = module->isOn() && ! registry.isBypassed();
+    if (isOn)
+        applyGain (buffer, channels, start, n, inGain, inSmooth);
+    storeMax (inputPeak, peakOf (buffer, channels, start, n));
     if (isOn && ! wasOn)
         module->reset();
     wasOn = isOn;
@@ -206,6 +242,8 @@ void ModuleProcessor::processChunk (juce::AudioBuffer<float>& buffer, const juce
     float* out[2] {};
     for (int c = 0; c < std::min (channels, 2); ++c)
         out[c] = buffer.getWritePointer (c, start);
+    if (isOn)
+        applyGain (buffer, channels, start, n, outGain, outSmooth);
     registry.process (out, std::min (channels, 2), n);
     storeMax (outputPeak, peakOf (buffer, channels, start, n));
 }
@@ -267,10 +305,17 @@ ModuleEditor::ModuleEditor (ModuleProcessor& p)
     : juce::AudioProcessorEditor (p),
       processor (p),
       power (p.getState(), p.getModule().getInfo().enableId, juce::Colour (p.getModule().getInfo().colour)),
-      presetBar (p.getState(), BlockPresetSpec::forModule (p.getModule()), juce::Colour (p.getModule().getInfo().colour))
+      presetBar (p.getState(), BlockPresetSpec::forModule (p.getModule()), juce::Colour (p.getModule().getInfo().colour)),
+      footer (*this, p.getModule().getInfo().pluginName)
 {
     setLookAndFeel (&lookAndFeel);
     addAndMakeVisible (power);
+    menuButton.onClick = [this] { showMainMenu(); };
+    addAndMakeVisible (menuButton);
+    usage.setTooltip ("CPU: how much of each audio buffer this plugin needs. RAM: roughly what it holds (delay lines, rooms, "
+                      "kits). LAT: the delay it adds, which the host makes up for.");
+    addAndMakeVisible (usage);
+    addAndMakeVisible (footer);
     if (p.getModule().supportsLowLatency())
     {
         lowLatencyButton.onColour = palette::on;
@@ -292,8 +337,12 @@ ModuleEditor::ModuleEditor (ModuleProcessor& p)
     groupBox.onChange = [this] { processor.getRegistryLink().setGroup (groupBox.getSelectedItemIndex()); };
     addAndMakeVisible (groupBox);
     if (! p.getModule().isInstrument())
-        addAndMakeVisible (inMeter);
-    addAndMakeVisible (outMeter);
+    {
+        inGain = std::make_unique<GainControl> (p.getState(), ModuleProcessor::inGainId, "IN");
+        addAndMakeVisible (*inGain);
+    }
+    outGain = std::make_unique<GainControl> (p.getState(), ModuleProcessor::outGainId, "OUT");
+    addAndMakeVisible (*outGain);
     addAndMakeVisible (presetBar);
     // The Sound kit, when the module plays downloads: a button in the top bar, the panel over the page.
     if (auto items = p.getModule().getKitItems(); ! items.empty())
@@ -323,8 +372,10 @@ ModuleEditor::ModuleEditor (ModuleProcessor& p)
 
     setResizable (true, true);
     const auto size = p.getModule().getEditorSize();
-    setResizeLimits (720, 480, size.x * 2, size.y * 2);
-    setSize (size.x, size.y);
+    // The header grew IN / OUT gain and the footer its help line: the page keeps the room it had.
+    const int width = std::max (size.x, minWidth), height = size.y + FooterBar::height;
+    setResizeLimits (minWidth, 480 + FooterBar::height, width * 2, height * 2);
+    setSize (width, height);
     startTimerHz (30);
 }
 
@@ -342,13 +393,8 @@ void ModuleEditor::paint (juce::Graphics& g)
     const auto colour = juce::Colour (info.colour);
     g.fillAll (palette::background);
 
-    // Top bar: the brand mark with the plugin's name (as AmpStack and VoxStack), meters.
+    // Header (docs/UI.md): the brand mark with the plugin's name, actions, CPU / RAM / LAT, IN, OUT and the menu.
     paintBrand (g, brandArea, juce::String (info.pluginName).fromFirstOccurrenceOf (" ", false, false), colour);
-    g.setColour (palette::textDim);
-    g.setFont (DieslLookAndFeel::font (11.5f, true));
-    if (! processor.getModule().isInstrument())
-        g.drawText ("IN", meterLabels.withWidth (24), juce::Justification::centredLeft);
-    g.drawText ("OUT", meterLabels.withTrimmedLeft (meterLabels.getWidth() / 2).withWidth (30), juce::Justification::centredLeft);
 
     // Panel, the same as a block's page in AmpStack: colour tab, name, description.
     auto r = panelArea.toFloat();
@@ -373,23 +419,33 @@ void ModuleEditor::paint (juce::Graphics& g)
 void ModuleEditor::resized()
 {
     auto r = getLocalBounds();
-    auto bar = r.removeFromTop (52).reduced (20, 0);
-    auto meters = bar.removeFromRight (2 * 150 + 20).withSizeKeepingCentre (2 * 150 + 20, 10);
-    meterLabels = meters.withY (meters.getY() - 16).withHeight (14);
-    lowLatencyButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (38, 36));
-    bar.removeFromRight (10);
-    groupBox.setBounds (bar.removeFromRight (120).withSizeKeepingCentre (120, 28));
+    footer.setBounds (r.removeFromBottom (FooterBar::height));
+    auto bar = r.removeFromTop (headerHeight).reduced (20, 0);
+    menuButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (36, 36));
+    bar.removeFromRight (12);
+    outGain->setBounds (bar.removeFromRight (gainWidth).reduced (0, 4));
+    if (inGain != nullptr)
+    {
+        bar.removeFromRight (12);
+        inGain->setBounds (bar.removeFromRight (gainWidth).reduced (0, 4));
+    }
+    bar.removeFromRight (12);
+    usage.setBounds (bar.removeFromRight (UsageReadout::width).reduced (0, 6));
+    bar.removeFromRight (12);
+    if (processor.getModule().supportsLowLatency())
+    {
+        lowLatencyButton.setBounds (bar.removeFromRight (40).withSizeKeepingCentre (38, 36));
+        bar.removeFromRight (8);
+    }
+    groupBox.setBounds (bar.removeFromRight (116).withSizeKeepingCentre (116, 28));
     if (kitButton != nullptr)
     {
-        bar.removeFromRight (10);
-        kitButton->setBounds (bar.removeFromRight (130).withSizeKeepingCentre (130, 30));
+        bar.removeFromRight (8);
+        kitButton->setBounds (bar.removeFromRight (124).withSizeKeepingCentre (124, 30));
     }
-    brandArea = bar.withTrimmedRight (10).withWidth (std::min (300, bar.getWidth() - 10));
-    inMeter.setBounds (meters.removeFromLeft (150));
-    meters.removeFromLeft (20);
-    outMeter.setBounds (meters.removeFromLeft (150));
+    brandArea = bar.withTrimmedRight (10).withWidth (std::min (260, std::max (0, bar.getWidth() - 10)));
 
-    panelArea = r.reduced (16, 0).withTrimmedBottom (16);
+    panelArea = r.reduced (16, 0).withTrimmedBottom (12);
     auto inner = panelArea.reduced (24, 18);
     auto header = inner.removeFromTop (56);
     power.setBounds (header.removeFromRight (40).withSizeKeepingCentre (36, 36));
@@ -398,7 +454,7 @@ void ModuleEditor::resized()
     inner.removeFromTop (16);
     page->setBounds (inner);
     if (kitPanel != nullptr)
-        kitPanel->setBounds (r.reduced (16, 0).withTrimmedBottom (16));
+        kitPanel->setBounds (panelArea);
 }
 
 void ModuleEditor::setKitOpen (bool open)
@@ -415,8 +471,60 @@ void ModuleEditor::timerCallback()
     // A setting that changes the latency (Pitch's Low latency switch): tell the host.
     if (const int latency = processor.getModule().getLatencySamples(); latency != processor.getLatencySamples())
         processor.setLatencySamples (latency);
-    inMeter.setLevel (processor.inputPeak.exchange (0.0f));
-    outMeter.setLevel (processor.outputPeak.exchange (0.0f));
+    const float in = processor.inputPeak.exchange (0.0f), out = processor.outputPeak.exchange (0.0f);
+    if (inGain != nullptr)
+        inGain->setLevel (in);
+    outGain->setLevel (out);
+    const double now = processor.getSampleRateNow(), rate = now > 0.0 ? now : 48000.0;
+    usage.set (processor.getCpuLoad(), processor.getModule().getMemoryEstimate (rate), processor.getLatencySamples() * 1000.0 / rate,
+               processor.isLowLatency());
+    footer.setSampleRate (now);
+}
+
+void ModuleEditor::showMainMenu()
+{
+    auto& module = processor.getModule();
+    const juce::String name (module.getInfo().pluginName);
+    juce::PopupMenu menu;
+    if (kitPanel != nullptr)
+        menu.addItem (1, "Sound kit: downloads and checks");
+    menu.addItem (2, "Open your preset folder");
+    juce::PopupMenu groupMenu;
+    const auto groups = RegistryLink::groupNames();
+    for (int g = 0; g < groups.size(); ++g)
+        groupMenu.addItem (40 + g, groups[g], true, processor.getRegistryLink().getGroup() == g);
+    menu.addSubMenu ("Group in Diesl Mix", groupMenu);
+    if (module.supportsLowLatency())
+        menu.addItem (3, "Low latency mode", true, processor.isLowLatency());
+    menu.addSeparator();
+    chrome::addCommonItems (menu, name);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&menuButton),
+                        [safe = juce::Component::SafePointer<ModuleEditor> (this), name] (int result) {
+                            if (safe == nullptr || result == 0)
+                                return;
+                            auto& self = *safe;
+                            if (chrome::handleCommon (result, name, self.processor.getModule().getInfo().description, &self,
+                                                      libraryFolder()))
+                                return;
+                            if (result == 1)
+                                self.setKitOpen (true);
+                            else if (result == 2)
+                            {
+                                const auto dir = self.presetBar.getPresets().getUserDirectory();
+                                dir.createDirectory();
+                                dir.startAsProcess();
+                            }
+                            else if (result == 3)
+                            {
+                                self.processor.setLowLatency (! self.processor.isLowLatency());
+                                self.lowLatencyButton.setToggleState (self.processor.isLowLatency(), juce::dontSendNotification);
+                            }
+                            else if (result >= 40)
+                            {
+                                self.processor.getRegistryLink().setGroup (result - 40);
+                                self.groupBox.setSelectedItemIndex (result - 40, juce::dontSendNotification);
+                            }
+                        });
 }
 
 } // namespace diesl

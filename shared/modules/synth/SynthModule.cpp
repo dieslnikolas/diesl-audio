@@ -33,6 +33,12 @@ const juce::StringArray& SynthModule::arpModeNames()
     return names;
 }
 
+const juce::StringArray& SynthModule::arpStepNames()
+{
+    static const juce::StringArray names { "Rest", "Note", "Accent" };
+    return names;
+}
+
 const juce::StringArray& SynthModule::arpDivisionNames()
 {
     static const juce::StringArray names { "1/4", "1/8", "1/8 triplet", "1/16", "1/16 triplet", "1/32" };
@@ -116,6 +122,9 @@ void SynthModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLa
     addFloat (layout, ids::arpOctaves, "Arp Octaves", Range (1.0f, 4.0f, 1.0f), 1.0f, [] (float v, int) { return juce::String (juce::roundToInt (v)) + " oct"; });
     addFloat (layout, ids::arpGate, "Arp Gate", Range (0.05f, 1.0f), 0.5f, formatPercent);
     addBool (layout, ids::arpHold, "Arp Hold", false);
+    addFloat (layout, ids::arpSteps, "Arp Steps", Range (1.0f, 16.0f, 1.0f), 16.0f, [] (float v, int) { return juce::String (juce::roundToInt (v)) + " steps"; });
+    for (int i = 0; i < synth::Arp::maxSteps; ++i)
+        choice (ids::arpStep[i], ("Arp Step " + juce::String (i + 1)).toRawUTF8(), arpStepNames(), 1);
 
     chorus.addParameters (layout);
     delay.addParameters (layout);
@@ -175,8 +184,13 @@ juce::String SynthModule::help (const juce::String& id)
         { ids::arpGate, "How long each note sounds, as a share of a step: short for plucky arps, 100% for notes that "
                         "touch (in Legato they slide)." },
         { ids::arpHold, "The notes keep playing after you let go of the keys; a new chord replaces them." },
+        { ids::arpSteps, "How long the step pattern is: after the last step it starts again from the first." },
+        { ids::arpStep[0], "A step of the pattern: click to cycle Note, Accent (louder), Rest (silence, the note order waits); "
+                           "drag across steps to paint." },
     };
     auto key = id;
+    if (id.startsWith ("syn_arp_s") && id != ids::arpSteps)
+        key = ids::arpStep[0];
     for (auto prefix : { "syn_o2_", "syn_l2_" })
         if (id.startsWith (prefix))
             key = id.replace (prefix, juce::String (prefix).replace ("2", "1"));
@@ -244,6 +258,9 @@ void SynthModule::attach (juce::AudioProcessorValueTreeState& s)
     arpOctaves = param (s, ids::arpOctaves);
     arpGate = param (s, ids::arpGate);
     arpHold = param (s, ids::arpHold);
+    arpSteps = param (s, ids::arpSteps);
+    for (int i = 0; i < synth::Arp::maxSteps; ++i)
+        arpStep[(size_t) i] = param (s, ids::arpStep[i]);
     chorus.attach (s);
     delay.attach (s);
     reverb.attach (s);
@@ -334,6 +351,10 @@ void SynthModule::updateArp()
     const bool on = val (arpOn) > 0.5f;
     arp.setSettings ((synth::Arp::Mode) juce::roundToInt (val (arpMode)), juce::roundToInt (val (arpDivision)),
                      juce::roundToInt (val (arpOctaves)), val (arpGate), val (arpHold) > 0.5f);
+    uint8_t steps[synth::Arp::maxSteps];
+    for (int i = 0; i < synth::Arp::maxSteps; ++i)
+        steps[i] = (uint8_t) juce::jlimit (0, 2, juce::roundToInt (val (arpStep[(size_t) i])));
+    arp.setPattern (steps, juce::roundToInt (val (arpSteps)));
     if (on == arpWasOn)
         return;
     if (on)
@@ -380,7 +401,10 @@ void SynthModule::process (float* const* channels, int numChannels, int n)
     const auto settings = readSettings();
     updateArp();
     if (! arpWasOn)
+    {
         engine.render (left, right, n, settings, tempo);
+        arpStepNow.store (-1, std::memory_order_relaxed);
+    }
     else
     {
         // Render up to each arp note, play it, go on: every note starts on its own sample.
@@ -407,6 +431,7 @@ void SynthModule::process (float* const* channels, int numChannels, int n)
                 guard = 0;
             }
         }
+        arpStepNow.store (arp.currentStep(), std::memory_order_relaxed);
     }
 
     float* stereo[2] { left, right };
@@ -778,6 +803,17 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
             { C::on, 0 }, { D::on, 1 }, { D::sync, 1 }, { D::division, 2 }, { D::feedback, 0.25f }, { D::mix, 0.15f },
             { R::on, 1 }, { R::mix, 0.15f }, { R::size, 0.5f }, { R::decay, 1.5f }, { ids::volume, 6.0f } },
           "Synthwave", "hold a chord: a driven, resonant up-down arp, fast and menacing", "", "Plucks & arps" },
+        // A step pattern: the gallop (note, rest, note, note), accented on the beat.
+        { "Outrun gallop arp",
+          { { ids::wave[0], 0 }, { ids::wave[1], 1 }, { ids::shape[1], 0.3f }, { ids::fine[1], 7 }, { ids::level[1], 0.4f },
+            { ids::cutoff, 1100 }, { ids::resonance, 0.3f }, { ids::envAmount, 26 }, { ids::fAttack, 1 }, { ids::fDecay, 160 }, { ids::fSustain, 0.1f },
+            { ids::attack, 1 }, { ids::decay, 250 }, { ids::sustain, 0.3f }, { ids::release, 120 }, { ids::velocity, 0.7f },
+            { ids::arpOn, 1 }, { ids::arpMode, 0 }, { ids::arpDivision, 3 }, { ids::arpOctaves, 1 }, { ids::arpGate, 0.45f },
+            { ids::arpSteps, 16 }, { ids::arpStep[0], 2 }, { ids::arpStep[1], 0 }, { ids::arpStep[4], 2 }, { ids::arpStep[5], 0 },
+            { ids::arpStep[8], 2 }, { ids::arpStep[9], 0 }, { ids::arpStep[12], 2 }, { ids::arpStep[13], 0 },
+            { C::on, 1 }, { C::mix, 0.3f }, { D::on, 1 }, { D::sync, 1 }, { D::division, 1 }, { D::feedback, 0.3f }, { D::mix, 0.18f },
+            { R::on, 1 }, { R::mix, 0.2f }, { R::size, 0.6f }, { R::decay, 2.0f }, { ids::volume, 4.5f } },
+          "Synthwave", "hold a chord: the galloping 16th pattern with accents on the beat, step by step", "", "Plucks & arps" },
         // Darker, harder synthwave (darksynth, the top-down 80s action-game soundtrack) and the warm, nostalgic kind.
         { "Darksynth bass",
           { { ids::wave[0], 0 }, { ids::octave[0], -1 }, { ids::wave[1], 0 }, { ids::octave[1], -1 }, { ids::fine[1], 12 }, { ids::level[1], 0.6f },
@@ -1565,6 +1601,144 @@ namespace
         juce::Colour colour;
     };
 
+    // The arp's step pattern: one cell per step, a bar as long as the gate (tall for an accent, none for a rest), the
+    // step that plays now lit. Click a cell to cycle Note, Accent, Rest; drag to paint; right-click for a rest.
+    class ArpGrid : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+    {
+    public:
+        ArpGrid (juce::AudioProcessorValueTreeState& s, const SynthModule& m, juce::Colour c) : state (s), module (m), colour (c)
+        {
+            for (int i = 0; i < synth::Arp::maxSteps; ++i)
+                steps[(size_t) i] = state.getParameter (SynthModule::ids::arpStep[i]);
+            setTooltip (module.getHelp (SynthModule::ids::arpStep[0]));
+            setMouseCursor (juce::MouseCursor::PointingHandCursor);
+            startTimerHz (30);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            const auto snap = read();
+            auto r = getLocalBounds().toFloat();
+            g.setColour (palette::background);
+            g.fillRoundedRectangle (r, 6.0f);
+            r = r.reduced (6.0f, 6.0f);
+            const auto labels = r.removeFromBottom (12.0f);
+            const float alpha = snap.on ? 1.0f : 0.45f;
+            for (int i = 0; i < synth::Arp::maxSteps; ++i)
+            {
+                const auto cell = cellBounds (i, r);
+                const bool used = i < snap.count;
+                const auto base = used ? palette::panelRaised : palette::panel;
+                g.setColour (base.brighter (i % 4 == 0 ? 0.12f : 0.0f).withMultipliedAlpha (alpha));
+                g.fillRoundedRectangle (cell, 3.0f);
+                const int v = snap.value[(size_t) i];
+                const auto c = colour.withMultipliedAlpha (alpha * (used ? 1.0f : 0.3f));
+                if (v == synth::Arp::rest)
+                {
+                    g.setColour (palette::textDim.withMultipliedAlpha (alpha * (used ? 0.6f : 0.25f)));
+                    g.fillEllipse (juce::Rectangle<float> (4.0f, 4.0f).withCentre (cell.getCentre()));
+                }
+                else
+                {
+                    const float h = cell.getHeight() * (v == synth::Arp::accent ? 0.92f : 0.55f);
+                    auto bar = cell.reduced (2.0f, 0.0f).withTop (cell.getBottom() - h).withTrimmedBottom (2.0f);
+                    bar = bar.withWidth (std::max (3.0f, bar.getWidth() * snap.gate));
+                    g.setColour (c.withMultipliedAlpha (v == synth::Arp::accent ? 1.0f : 0.75f));
+                    g.fillRoundedRectangle (bar, 2.0f);
+                }
+                if (i == snap.now)
+                {
+                    g.setColour (palette::text.withAlpha (0.9f));
+                    g.drawRoundedRectangle (cell.expanded (1.0f), 3.0f, 1.5f);
+                }
+            }
+            g.setColour (palette::textDim.withMultipliedAlpha (alpha));
+            g.setFont (DieslLookAndFeel::font (9.5f, true));
+            for (int i = 0; i < synth::Arp::maxSteps; i += 4)
+                g.drawText (juce::String (i + 1), cellBounds (i, r).withY (labels.getY()).withHeight (labels.getHeight()).toNearestInt(),
+                            juce::Justification::centred);
+        }
+
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            const int i = cellAt (e.position);
+            if (i < 0)
+                return;
+            const int current = juce::roundToInt (steps[(size_t) i]->convertFrom0to1 (steps[(size_t) i]->getValue()));
+            painting = e.mods.isPopupMenu() ? (int) synth::Arp::rest : (current + 1) % 3;
+            set (i);
+        }
+        void mouseDrag (const juce::MouseEvent& e) override
+        {
+            if (const int i = cellAt (e.position); i >= 0 && painting >= 0)
+                set (i);
+        }
+        void mouseUp (const juce::MouseEvent&) override { painting = -1; }
+
+    private:
+        struct Snapshot
+        {
+            std::array<int, synth::Arp::maxSteps> value {};
+            int count = 16, now = -1;
+            float gate = 0.5f;
+            bool on = false;
+            bool operator!= (const Snapshot& o) const
+            {
+                return value != o.value || count != o.count || now != o.now || std::abs (gate - o.gate) > 0.005f || on != o.on;
+            }
+        };
+        Snapshot read() const
+        {
+            using I = SynthModule::ids;
+            Snapshot snap;
+            for (int i = 0; i < synth::Arp::maxSteps; ++i)
+                snap.value[(size_t) i] = juce::roundToInt (state.getRawParameterValue (I::arpStep[i])->load());
+            snap.count = juce::roundToInt (state.getRawParameterValue (I::arpSteps)->load());
+            snap.gate = state.getRawParameterValue (I::arpGate)->load();
+            snap.on = state.getRawParameterValue (I::arpOn)->load() > 0.5f;
+            snap.now = snap.on ? module.getArpStep() : -1;
+            return snap;
+        }
+        juce::Rectangle<float> cellBounds (int i, juce::Rectangle<float> r) const
+        {
+            const float gap = 3.0f, w = (r.getWidth() - gap * (synth::Arp::maxSteps - 1)) / synth::Arp::maxSteps;
+            return { r.getX() + (float) i * (w + gap), r.getY(), w, r.getHeight() };
+        }
+        int cellAt (juce::Point<float> p) const
+        {
+            const auto r = getLocalBounds().toFloat().reduced (6.0f, 6.0f);
+            if (p.x < r.getX() || p.x >= r.getRight())
+                return -1;
+            return juce::jlimit (0, synth::Arp::maxSteps - 1, (int) ((p.x - r.getX()) / r.getWidth() * synth::Arp::maxSteps));
+        }
+        void set (int i)
+        {
+            auto* param = steps[(size_t) i];
+            const float to = param->convertTo0to1 ((float) painting);
+            if (std::abs (param->getValue() - to) < 1.0e-4f)
+                return;
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (to);
+            param->endChangeGesture();
+            repaint();
+        }
+        void timerCallback() override
+        {
+            if (const auto snap = read(); snap != last)
+            {
+                last = snap;
+                repaint();
+            }
+        }
+
+        juce::AudioProcessorValueTreeState& state;
+        const SynthModule& module;
+        juce::Colour colour;
+        std::array<juce::RangedAudioParameter*, synth::Arp::maxSteps> steps {};
+        Snapshot last;
+        int painting = -1;
+    };
+
     // A titled box on the page: a picture, a few lines of menus and switches, then its knobs.
     class Section : public juce::Component
     {
@@ -1669,7 +1843,8 @@ namespace
         int picHeight = 0;
     };
 
-    // Three rows: the sources, the filter and envelopes, then modulation, voicing and the effects.
+    // Three rows: the sources and the arp, the filter and envelopes, then modulation, voicing and the effects
+    // (docs/UI.md: no empty boxes, sections in a row share their lines so the knobs line up).
     class SynthPage : public juce::Component
     {
     public:
@@ -1680,7 +1855,7 @@ namespace
             for (int o = 0; o < 2; ++o)
             {
                 auto* osc = section (0, s, m, o == 0 ? "OSC 1" : "OSC 2", pink, 5);
-                osc->picture (std::make_unique<OscPicture> (s, o, pink), 56);
+                osc->picture (std::make_unique<OscPicture> (s, o, pink), 72);
                 osc->choice (0, I::wave[o], SynthModule::waveNames());
                 osc->choice (0, I::table[o], Wavetables::names());
                 osc->knob (I::octave[o], "Octave");
@@ -1689,7 +1864,17 @@ namespace
                 osc->knob (I::shape[o], "Shape");
                 osc->knob (I::level[o], "Level");
             }
-            auto* extra = section (0, s, m, "SUB / NOISE", pink, 2);
+            auto* arpeggio = section (0, s, m, "ARP", amber, 6);
+            arpeggio->picture (std::make_unique<ArpGrid> (s, m, amber), 72);
+            arpeggio->toggle (0, I::arpOn, "ARP");
+            arpeggio->toggle (0, I::arpHold, "HOLD");
+            arpeggio->choice (0, I::arpMode, SynthModule::arpModeNames());
+            arpeggio->choice (0, I::arpDivision, SynthModule::arpDivisionNames());
+            arpeggio->knob (I::arpOctaves, "Octaves");
+            arpeggio->knob (I::arpGate, "Gate");
+            arpeggio->knob (I::arpSteps, "Steps");
+
+            auto* extra = section (1, s, m, "SUB / NOISE", pink, 2);
             extra->knob (I::sub, "Sub");
             extra->knob (I::noise, "Noise");
 
@@ -1712,13 +1897,6 @@ namespace
             amp->knob (I::release, "Release");
             amp->knob (I::velocity, "Velocity");
             amp->knob (I::volume, "Volume");
-            auto* arpeggio = section (1, s, m, "ARP", amber, 4);
-            arpeggio->toggle (0, I::arpOn, "ARP");
-            arpeggio->toggle (0, I::arpHold, "HOLD");
-            arpeggio->choice (1, I::arpMode, SynthModule::arpModeNames());
-            arpeggio->choice (1, I::arpDivision, SynthModule::arpDivisionNames());
-            arpeggio->knob (I::arpOctaves, "Octaves");
-            arpeggio->knob (I::arpGate, "Gate");
 
             for (int i = 0; i < 2; ++i)
             {

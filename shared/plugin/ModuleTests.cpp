@@ -146,7 +146,7 @@ TEST ("module plugins: editor opens and renders")
         }
         std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
         CHECK (editor != nullptr);
-        CHECK (editor->getWidth() == p.getModule().getEditorSize().x);
+        CHECK (editor->getWidth() == std::max (p.getModule().getEditorSize().x, ModuleEditor::minWidth));
 
         // Something to look at in graphs and meters: a decaying pluck every half second.
         for (int k = 0; k < 120; ++k)

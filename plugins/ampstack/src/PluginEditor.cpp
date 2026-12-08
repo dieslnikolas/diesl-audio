@@ -110,6 +110,8 @@ AmpStackEditor::AmpStackEditor (AmpStackProcessor& p)
     };
 
     // Fixed layout, scalable as a whole: drag the corner and everything grows in proportion.
+    footer.setSampleRate (processor.getSampleRate());
+    addAndMakeVisible (footer);
     setResizable (true, true);
     setResizeLimits (baseWidth * 3 / 4, baseHeight * 3 / 4, baseWidth * 2, baseHeight * 2);
     if (auto* c = getConstrainer())
@@ -190,7 +192,7 @@ void AmpStackEditor::resized()
     // Lay out at the base size and scale, so the design stays pixel-identical at any window size.
     const float scale = (float) getWidth() / baseWidth;
     const auto t = juce::AffineTransform::scale (scale);
-    for (auto* c : std::initializer_list<juce::Component*> { &header, &chain, &modulePanel, &libraryPanel, &tuner, &kit, &tone3000, &libraryToggle })
+    for (auto* c : std::initializer_list<juce::Component*> { &header, &chain, &modulePanel, &libraryPanel, &tuner, &kit, &tone3000, &libraryToggle, &footer })
         c->setTransform (t);
     layoutPanels (false);
 }
@@ -198,6 +200,7 @@ void AmpStackEditor::resized()
 void AmpStackEditor::layoutPanels (bool animate)
 {
     auto r = juce::Rectangle<int> (baseWidth, baseHeight);
+    footer.setBounds (r.removeFromBottom (diesl::FooterBar::height));
     header.setBounds (r.removeFromTop (72));
     tuner.setBounds (r.reduced (16, 8).withTrimmedBottom (8));
     kit.setBounds (r.reduced (16, 8).withTrimmedBottom (8));

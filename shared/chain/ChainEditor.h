@@ -4,6 +4,7 @@
 #include "shared/kit/SoundKitPanel.h"
 #include "shared/presets/BlockPresetBar.h"
 #include "shared/ui/BlockStrip.h"
+#include "shared/ui/Chrome.h"
 #include "shared/ui/LookAndFeel.h"
 #include "shared/ui/UnsavedPanel.h"
 #include "shared/ui/Widgets.h"
@@ -59,6 +60,7 @@ private:
     std::unique_ptr<SoundKitButton> kitButton; // in the header
     std::unique_ptr<SoundKitPanel> kitPanel;
     UnsavedPanel unsavedPanel;
+    std::unique_ptr<FooterBar> footer;
     juce::Rectangle<int> panelArea;
 };
 

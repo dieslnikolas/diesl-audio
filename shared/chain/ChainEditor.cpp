@@ -243,16 +243,16 @@ private:
         const auto groups = RegistryLink::groupNames();
         for (int g = 0; g < groups.size(); ++g)
             groupMenu.addItem (40 + g, groups[g], true, processor.getRegistryLink().getGroup() == g);
-        juce::PopupMenu links;
-        links.addItem (30, "Open the Spaces folder (the Reverb's real spaces)");
-        links.addItem (31, "Diesl Audio on GitHub");
         juce::PopupMenu menu;
         if (editor.kitPanel != nullptr)
             menu.addItem (50, "Sound kit: downloads and checks");
         menu.addSubMenu ("Presets", presetsMenu);
         menu.addSubMenu ("Settings", settingsMenu);
         menu.addSubMenu ("Group in Diesl Mix", groupMenu);
-        menu.addSubMenu ("Links", links);
+        menu.addSeparator();
+        menu.addSubMenu ("Links", chrome::linksMenu (spec.name));
+        menu.addItem (chrome::openLibrary, "Open the Diesl Audio library folder");
+        menu.addItem (30, "Open the Spaces folder (the Reverb's real spaces)");
         menu.addSeparator();
         menu.addItem (20, "What's new", spec.changelog != nullptr);
         menu.addItem (21, "About " + spec.name + " " + spec.version);
@@ -285,7 +285,6 @@ private:
                     break;
                 }
                 case 40: case 41: case 42: case 43: case 44: processor.getRegistryLink().setGroup (r - 40); break;
-                case 31: juce::URL ("https://github.com/dieslnikolas/diesl-audio").launchInDefaultBrowser(); break;
                 case 20: showText ("What's new", processor.getSpec().changelog()); break;
                 case 21:
                 {
@@ -299,7 +298,9 @@ private:
                               "Settings: " + processor.settings().getFile().getFullPathName());
                     break;
                 }
-                default: break;
+                default:
+                    chrome::handleCommon (r, processor.getSpec().name, processor.getSpec().description, &editor, libraryFolder());
+                    break;
             }
         });
     }
@@ -416,8 +417,10 @@ ChainEditor::ChainEditor (ChainProcessor& p) : juce::AudioProcessorEditor (p), p
     addAndMakeVisible (*strip);
     setWantsKeyboardFocus (true);
     setResizable (true, true);
-    setResizeLimits (960, 600, baseWidth * 2, baseHeight * 2);
-    setSize (baseWidth, baseHeight);
+    footer = std::make_unique<FooterBar> (*this, p.getSpec().name);
+    addAndMakeVisible (*footer);
+    setResizeLimits (960, 600 + FooterBar::height, baseWidth * 2, (baseHeight + FooterBar::height) * 2);
+    setSize (baseWidth, baseHeight + FooterBar::height);
     selectBlock (juce::jlimit (0, p.getNumModules() - 1, p.selectedBlock));
     startTimerHz (4);
 }
@@ -570,6 +573,8 @@ void ChainEditor::paint (juce::Graphics& g)
 void ChainEditor::resized()
 {
     auto r = getLocalBounds();
+    if (footer != nullptr)
+        footer->setBounds (r.removeFromBottom (FooterBar::height));
     header->setBounds (r.removeFromTop (68));
     strip->setBounds (r.removeFromTop (100));
 
@@ -593,6 +598,7 @@ void ChainEditor::resized()
 void ChainEditor::timerCallback()
 {
     // The block strip follows on / off from presets and automation by itself.
+    footer->setSampleRate (processor.getSampleRate());
 }
 
 } // namespace diesl

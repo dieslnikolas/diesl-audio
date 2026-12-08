@@ -5,6 +5,8 @@
 #include "shared/plugin/RegistryLink.h"
 #include "shared/presets/BlockPresetBar.h"
 #include "shared/ui/LookAndFeel.h"
+#include "shared/ui/Chrome.h"
+#include "shared/ui/GainControl.h"
 #include "shared/ui/Widgets.h"
 
 namespace diesl
@@ -54,6 +56,10 @@ public:
     void setLowLatency (bool on);
     bool isLowLatency() const { return lowLatency; }
     juce::AudioProcessorValueTreeState& getState() { return state; }
+    // IN and OUT gain in the header (every Diesl plugin has them; not part of a preset). An instrument has OUT only.
+    static constexpr auto inGainId = "io_in", outGainId = "io_out";
+    double getCpuLoad() const { return loadMeasurer.getLoadAsProportion(); }
+    double getSampleRateNow() const { return getSampleRate(); }
     // This instance in the shared registry (Diesl Mix sees its level and group, and can set its gain); the group is
     // saved with the plugin's state.
     RegistryLink& getRegistryLink() { return registry; }
@@ -73,6 +79,9 @@ private:
     RegistryLink registry;
     int publishedSlot = -1;
     int maxBlock = 0;
+    juce::AudioProcessLoadMeasurer loadMeasurer;
+    std::atomic<float>* inGain = nullptr, *outGain = nullptr;
+    juce::SmoothedValue<float> inSmooth { 1.0f }, outSmooth { 1.0f };
     bool wasOn = false, lowLatency = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ModuleProcessor)
@@ -88,6 +97,8 @@ public:
     void resized() override;
 
     static constexpr int baseWidth = 920, baseHeight = 600;
+    // The frame every Diesl window shares (docs/UI.md).
+    static constexpr int headerHeight = 56, gainWidth = 176, minWidth = 1000;
 
     // The Sound kit, for a module with downloads (Diesl Reverb's spaces, Diesl Drums' acoustic kit); else nullptr.
     SoundKitPanel* getKitPanel() { return kitPanel.get(); }
@@ -100,14 +111,18 @@ private:
     DieslLookAndFeel lookAndFeel;
     DelayedTooltipWindow tooltips { this };
     PowerButton power;
+    IconButton menuButton { "Menu: links, the library folder, about", icons::hamburger() };
+    void showMainMenu();
+    UsageReadout usage;
+    std::unique_ptr<GainControl> inGain, outGain;
     IconButton lowLatencyButton { "Low latency mode", icons::bolt() };
     juce::ComboBox groupBox;
-    LevelMeter inMeter, outMeter;
     std::unique_ptr<juce::Component> page;
     BlockPresetBar presetBar;
+    FooterBar footer;
     std::unique_ptr<SoundKitButton> kitButton;
     std::unique_ptr<SoundKitPanel> kitPanel;
-    juce::Rectangle<int> panelArea, meterLabels, brandArea;
+    juce::Rectangle<int> panelArea, brandArea;
 };
 
 } // namespace diesl
