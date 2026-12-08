@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DrumEngine.h"
+#include "SampleKits.h"
 #include "SynthKits.h"
 #include "shared/core/EffectModule.h"
 #include "shared/modules/drumbus/DrumBusModule.h"
@@ -30,22 +31,27 @@ public:
         static constexpr auto notes = "drm_notes"; // where the map starts: kick on 36 (GM), 48 or 60
         // One set per pad, in drums::Piece order.
         static constexpr const char* padOn[drums::numPieces] { "drm_kick_on", "drm_snare_on", "drm_rim_on", "drm_hihat_on", "drm_tom1_on",
-                                                               "drm_tom2_on", "drm_tom3_on", "drm_crash1_on", "drm_crash2_on", "drm_ride_on" };
+                                                               "drm_tom2_on", "drm_tom3_on", "drm_crash1_on", "drm_crash2_on", "drm_ride_on",
+            "drm_clap_on", "drm_perc_on" };
         static constexpr const char* level[drums::numPieces] { "drm_kick_level", "drm_snare_level", "drm_rim_level", "drm_hihat_level",
                                                                "drm_tom1_level", "drm_tom2_level", "drm_tom3_level", "drm_crash1_level",
-                                                               "drm_crash2_level", "drm_ride_level" };
+                                                               "drm_crash2_level", "drm_ride_level",
+            "drm_clap_level", "drm_perc_level" };
         static constexpr const char* pan[drums::numPieces] { "drm_kick_pan", "drm_snare_pan", "drm_rim_pan", "drm_hihat_pan", "drm_tom1_pan",
-                                                             "drm_tom2_pan", "drm_tom3_pan", "drm_crash1_pan", "drm_crash2_pan", "drm_ride_pan" };
+                                                             "drm_tom2_pan", "drm_tom3_pan", "drm_crash1_pan", "drm_crash2_pan", "drm_ride_pan",
+            "drm_clap_pan", "drm_perc_pan" };
         static constexpr const char* tune[drums::numPieces] { "drm_kick_tune", "drm_snare_tune", "drm_rim_tune", "drm_hihat_tune",
                                                               "drm_tom1_tune", "drm_tom2_tune", "drm_tom3_tune", "drm_crash1_tune",
-                                                              "drm_crash2_tune", "drm_ride_tune" };
+                                                              "drm_crash2_tune", "drm_ride_tune",
+            "drm_clap_tune", "drm_perc_tune" };
         static constexpr const char* decay[drums::numPieces] { "drm_kick_decay", "drm_snare_decay", "drm_rim_decay", "drm_hihat_decay",
                                                                "drm_tom1_decay", "drm_tom2_decay", "drm_tom3_decay", "drm_crash1_decay",
-                                                               "drm_crash2_decay", "drm_ride_decay" };
+                                                               "drm_crash2_decay", "drm_ride_decay",
+            "drm_clap_decay", "drm_perc_decay" };
     };
     static const ModuleInfo info;
     // Where each pad sits by default, as the drummer sees the kit (hi-hat left, floor toms and ride right).
-    static constexpr float defaultPan[drums::numPieces] { 0.0f, 0.0f, 0.0f, -0.35f, -0.15f, 0.3f, 0.45f, 0.0f, 0.0f, 0.35f };
+    static constexpr float defaultPan[drums::numPieces] { 0.0f, 0.0f, 0.0f, -0.35f, -0.15f, 0.3f, 0.45f, 0.0f, 0.0f, 0.35f, 0.0f, 0.25f };
     // DRSKit's mics summed at unity peak near 0 dBFS with a groove; this brings Master 0 dB to about -26 dB RMS.
     static constexpr float kitTrimDb = -5.0f;
 
@@ -70,18 +76,18 @@ public:
     bool isInstrument() const override { return true; }
     void handleMidi (const juce::MidiMessage&) override;
     double getTailSeconds() const override { return 6.0 + reverb.getTailSeconds(); }
-    juce::Point<int> getEditorSize() const override { return { 1280, 860 }; }
+    juce::Point<int> getEditorSize() const override { return { 1380, 860 }; }
     size_t getMemoryEstimate (double rate) const override;
     void saveExtraState (juce::XmlElement& xml) const override { reverb.saveExtraState (xml); }
     void loadExtraState (const juce::XmlElement& xml) override { reverb.loadExtraState (xml); }
 
     // The acoustic kit is the one download: its row in the Sound kit installs it; once there it loads.
-    KitItems getKitItems() const override { return { acousticKitItem(), sampleKitItem() }; }
+    KitItems getKitItems() const override { return { acousticKitItem(), sampleKitItem (drums::pop80Kit()), sampleKitItem (drums::hardwareKit()) }; }
     static KitItem acousticKitItem();
     // The 80s Pop Drums download (optional): the 80s kits A-D and 80s gated.
-    static KitItem sampleKitItem();
-    // The sample kits from another folder (the tests' small copy).
-    void setSampleKitFolder (const juce::File&);
+    static KitItem sampleKitItem (const drums::SampleKitSpec&);
+    // The sample kit packs from another folder (the tests' small copy): root/80s Pop Drums, root/Drum Hardware.
+    void setSampleKitRoot (const juce::File&);
     void kitChanged() override;
 
     // The knobs as the engine takes them.
@@ -150,7 +156,7 @@ private:
     std::atomic<float>* master = nullptr, *overheads = nullptr, *room = nullptr, *kitParam = nullptr, *notesParam = nullptr;
     std::atomic<int> shownChoice { -1 }; // the kit loaded or loading
     juce::File acousticFolder;           // where the acoustic kit is read from (the library's, or the tests')
-    juce::File sampleFolder;             // the same for the 80s Pop Drums kits
+    juce::File sampleRoot;               // the same for the sample kit packs
     struct Pad
     {
         std::atomic<float>* on = nullptr, *level = nullptr, *pan = nullptr, *tune = nullptr, *decay = nullptr;

@@ -21,6 +21,8 @@ Piece pieceOf (Hit h)
         case Hit::tom3: return Piece::tom3;
         case Hit::crash1: return Piece::crash1;
         case Hit::crash2: return Piece::crash2;
+        case Hit::clap: return Piece::clap;
+        case Hit::perc: return Piece::perc;
         case Hit::ride:
         case Hit::rideBell:
         case Hit::count: break;
@@ -30,14 +32,14 @@ Piece pieceOf (Hit h)
 
 const char* pieceName (Piece p)
 {
-    static const char* names[numPieces] { "Kick", "Snare", "Rim", "Hi-hat", "Tom 1", "Tom 2", "Tom 3", "Crash 1", "Crash 2", "Ride" };
+    static const char* names[numPieces] { "Kick", "Snare", "Rim", "Hi-hat", "Tom 1", "Tom 2", "Tom 3", "Crash 1", "Crash 2", "Ride", "Clap", "Perc" };
     return names[juce::jlimit (0, numPieces - 1, (int) p)];
 }
 
 const char* hitName (Hit h)
 {
     static const char* names[numHits] { "Kick", "Snare", "Side stick", "Hi-hat closed", "Hi-hat pedal", "Hi-hat open", "Tom 1",
-                                        "Tom 2", "Tom 3", "Crash 1", "Crash 2", "Ride", "Ride bell" };
+                                        "Tom 2", "Tom 3", "Crash 1", "Crash 2", "Ride", "Ride bell", "Clap", "Perc" };
     return names[juce::jlimit (0, numHits - 1, (int) h)];
 }
 
@@ -46,7 +48,9 @@ int hitForNote (int note)
     switch (note)
     {
         case 35: case 36: return (int) Hit::kick;
-        case 37: case 39: return (int) Hit::sideStick; // side stick, hand clap
+        case 37: return (int) Hit::sideStick;
+        case 39: return (int) Hit::clap;
+        case 54: case 56: case 69: case 70: case 82: return (int) Hit::perc; // tambourine, cowbell, cabasa, maracas, shaker
         case 38: case 40: return (int) Hit::snare;
         case 22: case 42: return (int) Hit::hatClosed;
         case 44: return (int) Hit::hatPedal;
@@ -70,7 +74,7 @@ juce::String noteName (int note)
 
 int noteForPiece (Piece p)
 {
-    static const int notes[numPieces] { 36, 38, 37, 42, 48, 45, 41, 49, 57, 51 };
+    static const int notes[numPieces] { 36, 38, 37, 42, 48, 45, 41, 49, 57, 51, 39, 54 };
     return notes[juce::jlimit (0, numPieces - 1, (int) p)];
 }
 
@@ -144,6 +148,7 @@ namespace
 {
     juce::File instrumentFile (const juce::File& folder, const HitSource& s)
     {
+        jassert (s.instrument != nullptr);
         return folder.getChildFile (s.instrument).getChildFile (juce::String (s.instrument) + ".xml");
     }
 
@@ -158,7 +163,7 @@ namespace
 bool isKitInstalled (const KitSpec& spec, const juce::File& folder)
 {
     for (const auto& s : spec.sources)
-        if (! instrumentFile (folder, s).existsAsFile())
+        if (s.instrument != nullptr && ! instrumentFile (folder, s).existsAsFile())
             return false;
     return true;
 }
@@ -173,7 +178,7 @@ bool isNeededEntry (const KitSpec& spec, const juce::String& path)
     if (top == inside)
         return false;
     for (const auto& s : spec.sources)
-        if (top == s.instrument)
+        if (s.instrument != nullptr && top == s.instrument)
             return true;
     return false;
 }
@@ -191,6 +196,8 @@ std::unique_ptr<Kit> loadDrumGizmoKit (const KitSpec& spec, const juce::File& fo
     int totalFiles = 0;
     for (const auto& source : spec.sources)
     {
+        if (source.instrument == nullptr)
+            continue; // a hit the kit does not have (DRSKit: no clap, no perc)
         const auto xmlFile = instrumentFile (folder, source);
         const auto xml = juce::XmlDocument::parse (xmlFile);
         if (xml == nullptr)
@@ -240,6 +247,8 @@ std::unique_ptr<Kit> loadDrumGizmoKit (const KitSpec& spec, const juce::File& fo
     juce::AudioBuffer<float> buffer;
     for (const auto& source : spec.sources)
     {
+        if (source.instrument == nullptr)
+            continue; // a hit the kit does not have (DRSKit: no clap, no perc)
         auto& articulation = kit->hits[(size_t) source.hit];
         articulation.hasClose = juce::String (source.closeMic).isNotEmpty();
         for (const auto& e : lists[(size_t) source.hit])

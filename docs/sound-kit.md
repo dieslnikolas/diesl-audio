@@ -147,4 +147,27 @@ GitHub (LinnDrum, DMX, 707, Simmons, but no licence: raw dumps of commercial mac
 Unpacked: `Drum Kits/` and `Gated Snares/` only (about 16 MB), the tempo loops stay in the zip, which is deleted.
 The plugin maps the files per kit in `shared/modules/drums/SampleKits.cpp`; the rim pad plays the clap, kits
 without their own crash or ride borrow kit C's and D's. 80s gated uses `80PD_GatedSnare-04` (a 0.4 s gate) with kit A's
-kick and toms and kit D's hats and cymbals. Levelled with the real files: `DIESL_POP80_DIR=<folder>` runs the level test.
+kick and toms and kit D's hats and cymbals. Levelled with the real files: `DIESL_SAMPLE_KITS=<folder holding the
+packs>` runs the level test.
+
+## Diesl Drums: Drum Hardware, House and Techno (2026-12-08)
+
+The built-in House kit (synthesised) sounded weak, so House and Techno got real drum machines. Searched 2026-12-08
+among SampleRadar's house and machine packs (same licence sentence as above):
+
+| Pick | Download | Why |
+|---|---|---|
+| 493 free hardware drum machine samples (SampleRadar) | direct zip `musicradar-hardware-drum-machine-samples.zip`, 252,193,632 bytes | One-shots of a Roland TR-8 (808 and 909 sounds) and a Jomox Airbase 99, 44.1 kHz 24-bit stereo, plus an Alesis HR-16b, a Drumbrute and a Nord Drum |
+
+Not taken: "330 free retro house samples" (194 MB, more loops than hits, no toms or cymbals for a full kit).
+
+Unpacked: `Hits/` only (all five machines, about 40 MB), the beat loops stay in the zip. **House TR-8**: Kick 01,
+Snare 02, Clap 01, Rim 02, Closed Hat 01 / 03 (pedal), Open Hat 01, Toms 05 / 03 / 01, Crash 01 / 02, Ride 01 /
+02 (bell), Cowbell 02 on the perc pad. **Techno Airbase**: Kick 02, Snare 01, Clap 01, Rim 01, Closed Hat 01 / 02,
+Open Hat 01, Toms 06 / 05 / 01, Cymbal 08 / 02 (crashes), 07 / 05 (ride, bell), Perc 01.
+
+## Diesl Drums: separate rim, clap and perc pads (2026-12-08)
+
+GM 37 (C#) plays the rim (side stick), 39 (D#) its own **Clap** pad, and a **Perc** pad takes the GM percussion:
+54 tambourine, 56 cowbell, 69 cabasa, 70 maracas, 82 shaker. The acoustic DRSKit has no clap, so 39 falls back to
+its side stick; the built-in kits make a clap and a perc (a cowbell for the machines, a shaker for the soft ones).

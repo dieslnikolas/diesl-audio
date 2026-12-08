@@ -9,8 +9,9 @@ namespace diesl::drums
 
 const char* kitChoiceName (KitChoice k)
 {
-    static const char* names[numKitChoices] { "Acoustic (DRSKit)", "House", "Synthwave", "Ambient", "Lo-fi",
-                                              "80s pop A", "80s pop B", "80s pop C", "80s pop D", "80s gated" };
+    static const char* names[numKitChoices] { "Acoustic (DRSKit)", "House (built in)", "Synthwave", "Ambient earthy", "Lo-fi",
+                                              "80s pop A", "80s pop B", "80s pop C", "80s pop D", "80s gated",
+                                              "Ambient space", "House TR-8", "Techno Airbase" };
     return names[juce::jlimit (0, numKitChoices - 1, (int) k)];
 }
 
@@ -20,13 +21,16 @@ const char* kitChoiceDescription (KitChoice k)
         "a real acoustic kit, recorded with 13 mics (a 2.6 GB download, about 1.8 GB on disk)",
         "a 909-style machine: punchy kick, clap on the rim pad, crisp hats (built in)",
         "an 80s machine: tight kick, snare in a big gated room, Simmons toms (built in)",
-        "soft and deep for slow, airy songs: round kick, brushed snare, swelling cymbals (built in)",
+        "earthy, soft and deep for slow songs: round kick, brushed snare, woody rim, swelling cymbals (built in)",
         "dusty and crushed, like a sampled record: soft boomy kick, boxy snare, dark hats (built in)",
         "80s Pop Drums kit A: punchy drum machine with a deep tom drop (a free 58 MB download)",
         "80s Pop Drums kit B: a snappier machine, sidestick and cymbal (a free 58 MB download)",
         "80s Pop Drums kit C: bright and roomy, two crashes (a free 58 MB download)",
         "80s Pop Drums kit D: the full kit, crash and ride (a free 58 MB download)",
         "the synthwave kit: a big gated snare from a real 80s reverb, kit D around it (a free 58 MB download)",
+        "the ambient kit far out: every hit floats in a huge, bright space (built in)",
+        "Roland TR-8, the 808 and 909 remade: deep kick, 909 clap and hats, cowbell (a free 252 MB download)",
+        "Jomox Airbase 99, a 909-style techno machine: hard kick, snappy snare, metallic hats (the same download)",
     };
     return text[juce::jlimit (0, numKitChoices - 1, (int) k)];
 }
@@ -263,11 +267,22 @@ namespace
         return r;
     }
 
-    // The rim pad: a clap in the machine kits, a woody rim click in the ambient one.
+    // The rim pad: a woody click (the 808 rim shot, a little brighter, in the machine kits).
     Recipe rim (KitChoice k, float v, double sr, juce::Random& rng)
     {
         Recipe r;
-        if (k == KitChoice::ambient || k == KitChoice::lofi)
+        if (k == KitChoice::house || k == KitChoice::synthwave)
+        {
+            r.left = sweep (samples (0.15, sr), sr, 1700.0, 0.05, 0.003, 0.009, 0.0002);
+            addScaled (r.left, sweep (samples (0.15, sr), sr, 470.0, 0.05, 0.003, 0.012, 0.0002), 0.6f);
+            auto tick = noise (samples (0.01, sr), rng);
+            filter (tick, Biquad::Type::highPass, sr, 4000);
+            shape (tick, 0.002, 0.0, sr);
+            addScaled (r.left, tick, 0.4f * v);
+            r.overheads = 0.3f;
+            r.room = k == KitChoice::house ? 0.2f : 0.5f;
+            return r;
+        }
         {
             r.left = sweep (samples (0.3, sr), sr, 1100.0, 0.1, 0.005, 0.014, 0.0003);
             addScaled (r.left, sweep (samples (0.3, sr), sr, 1900.0, 0.1, 0.004, 0.008, 0.0003), 0.5f);
@@ -279,9 +294,16 @@ namespace
             r.room = 0.6f;
             return r;
         }
+    }
+
+    // The clap pad: three quick claps and a tail (softer and darker in the ambient and lo-fi kits).
+    Recipe clap (KitChoice k, float v, double sr, juce::Random& rng)
+    {
+        Recipe r;
+        const bool soft = k == KitChoice::ambient || k == KitChoice::ambientSpace || k == KitChoice::lofi;
         const int n = samples (0.6, sr);
         auto source = noise (n, rng);
-        filter (source, Biquad::Type::bandPass, sr, 1150 + 200 * v, 1.3);
+        filter (source, Biquad::Type::bandPass, sr, (soft ? 850 : 1150) + 200 * v, 1.3);
         filter (source, Biquad::Type::highPass, sr, 600);
         r.left.assign ((size_t) n, 0.0f);
         // Three quick claps, then the tail.
@@ -298,6 +320,44 @@ namespace
         }
         r.overheads = 0.4f;
         r.room = k == KitChoice::house ? 0.35f : 0.7f;
+        return r;
+    }
+
+    // The perc pad: an 808 cowbell in the machine kits, a shaker in the soft ones.
+    Recipe perc (KitChoice k, float v, double sr, juce::Random& rng)
+    {
+        Recipe r;
+        if (k == KitChoice::house || k == KitChoice::synthwave)
+        {
+            const int n = samples (0.4, sr);
+            r.left.assign ((size_t) n, 0.0f);
+            for (double f : { 540.0, 800.0 })
+            {
+                double phase = 0.0;
+                for (int i = 0; i < n; ++i)
+                {
+                    const double t = i / sr;
+                    r.left[(size_t) i] += (phase < 0.5 ? 0.5f : -0.5f) * (0.75f * expEnv (t, 0.012) + 0.25f * expEnv (t, 0.09));
+                    phase += f / sr;
+                    phase -= std::floor (phase);
+                }
+            }
+            filter (r.left, Biquad::Type::bandPass, sr, 2600, 0.9);
+            r.overheads = 0.35f;
+            r.room = 0.3f;
+            return r;
+        }
+        const int n = samples (0.18, sr);
+        r.left = noise (n, rng);
+        filter (r.left, Biquad::Type::highPass, sr, 5000);
+        filter (r.left, Biquad::Type::lowPass, sr, k == KitChoice::lofi ? 9000 : 12000);
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = i / sr;
+            r.left[(size_t) i] *= attack (t, 0.02) * expEnv (t, 0.035) * (0.6f + 0.4f * v);
+        }
+        r.overheads = 0.5f;
+        r.room = 0.5f;
         return r;
     }
 
@@ -402,7 +462,13 @@ namespace
 
     Recipe recipe (KitChoice k, Hit hit, float v, double sr, juce::Random& rng)
     {
-        auto r = pieceRecipe (k, hit, v, sr, rng);
+        // The space kit is the ambient one in a bigger, brighter universe: more of every hit in the overheads and the room.
+        auto r = pieceRecipe (k == KitChoice::ambientSpace ? KitChoice::ambient : k, hit, v, sr, rng);
+        if (k == KitChoice::ambientSpace)
+        {
+            r.overheads = std::min (1.0f, r.overheads * 1.6f);
+            r.room = std::min (1.5f, r.room * 1.8f + 0.2f);
+        }
         if (k == KitChoice::lofi)
             for (auto* x : { &r.left, &r.right })
                 crush (*x, sr, 10, 18000.0, 9000.0);
@@ -416,6 +482,8 @@ namespace
             case Hit::kick: return kick (k, v, sr, rng);
             case Hit::snare: return snare (k, v, sr, rng);
             case Hit::sideStick: return rim (k, v, sr, rng);
+            case Hit::clap: return clap (k, v, sr, rng);
+            case Hit::perc: return perc (k, v, sr, rng);
             case Hit::hatClosed:
             case Hit::hatPedal:
             case Hit::hatOpen: return hihat (k, hit, v, sr, rng);
@@ -439,6 +507,7 @@ namespace
             case KitChoice::house: return { 0.6, 6000.0, 0.0 };
             case KitChoice::synthwave: return { 2.2, 7000.0, 0.34 };
             case KitChoice::ambient: return { 1.9, 3500.0, 0.0 };
+            case KitChoice::ambientSpace: return { 4.5, 11000.0, 0.0 };
             case KitChoice::lofi: return { 0.5, 3000.0, 0.0 };
             case KitChoice::acoustic: break;
         }
@@ -588,7 +657,7 @@ std::unique_ptr<Kit> makeSynthKit (KitChoice choice, double sr, const std::funct
     if (! isSynthKitChoice (choice))
         return nullptr;
     // The ambient kit is dark (nothing above 10 kHz) and rings long: made at 32 kHz it takes a third less memory.
-    if (choice == KitChoice::ambient || choice == KitChoice::lofi)
+    if (choice == KitChoice::ambient || choice == KitChoice::ambientSpace || choice == KitChoice::lofi)
         sr = std::min (sr, 32000.0);
     auto kit = std::make_unique<Kit>();
     kit->name = kitChoiceName (choice);

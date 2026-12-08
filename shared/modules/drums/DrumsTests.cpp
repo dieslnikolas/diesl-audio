@@ -10,7 +10,7 @@
 
 namespace
 {
-juce::File miniSampleKit(); // the 80s download, small (below)
+juce::File miniSampleKits(); // the sample kit downloads, small (below)
 }
 
 using namespace diesl;
@@ -41,6 +41,8 @@ juce::File miniKit()
         const auto& spec = drsKit();
         for (const auto& source : spec.sources)
         {
+            if (source.instrument == nullptr)
+                continue;
             const auto dir = kit.getChildFile (source.instrument);
             dir.getChildFile ("samples").createDirectory();
             const bool close = juce::String (source.closeMic).isNotEmpty();
@@ -181,13 +183,14 @@ TEST ("drums: General MIDI drum notes play the right pieces")
                                       { 42, Hit::hatClosed }, { 44, Hit::hatPedal }, { 46, Hit::hatOpen }, { 22, Hit::hatClosed },
                                       { 26, Hit::hatOpen }, { 50, Hit::tom1 }, { 48, Hit::tom1 }, { 47, Hit::tom2 }, { 45, Hit::tom2 },
                                       { 43, Hit::tom3 }, { 41, Hit::tom3 }, { 49, Hit::crash1 }, { 57, Hit::crash2 }, { 55, Hit::crash1 },
-                                      { 52, Hit::crash2 }, { 51, Hit::ride }, { 59, Hit::ride }, { 53, Hit::rideBell } };
+                                      { 52, Hit::crash2 }, { 51, Hit::ride }, { 59, Hit::ride }, { 53, Hit::rideBell },
+                                      { 39, Hit::clap }, { 54, Hit::perc }, { 56, Hit::perc }, { 70, Hit::perc } };
     for (const auto& [note, hit] : map)
     {
         INFO ("note " << note);
         CHECK (hitForNote (note) == (int) hit);
     }
-    for (int note : { 0, 54, 60, 127 })
+    for (int note : { 0, 58, 60, 127 })
         CHECK (hitForNote (note) == -1);
     // A click on a pad plays that pad, and the hi-hat pieces share one pad.
     for (int p = 0; p < numPieces; ++p)
@@ -206,6 +209,11 @@ TEST ("drums: the DrumGizmo loader reads every hit, sorted by strength, into clo
     {
         INFO (hitName ((Hit) h));
         const auto& a = kit.hits[(size_t) h];
+        if ((Hit) h == Hit::clap || (Hit) h == Hit::perc)
+        {
+            CHECK (a.samples.empty()); // DRSKit has neither
+            continue;
+        }
         CHECK (a.samples.size() == (size_t) hitsPerKind);
         for (size_t i = 1; i < a.samples.size(); ++i)
             CHECK_GT (a.samples[i].strength, a.samples[i - 1].strength);
@@ -430,7 +438,7 @@ TEST ("drums: presets load and play, the kit bus travels with them, state round 
     CHECK (presets.findMatch() == "Natural");
 
     drumsOf (p).loadKitFrom (miniKit());
-    drumsOf (p).setSampleKitFolder (miniSampleKit());
+    drumsOf (p).setSampleKitRoot (miniSampleKits());
     CHECK (drumsOf (p).waitForKit (20000));
     for (const auto& name : presets.getFactoryNames())
     {
@@ -512,7 +520,7 @@ TEST ("drums: the Kit parameter switches kits, every electronic preset plays the
     ModuleProcessor p (std::make_unique<DrumsModule>());
     auto& drums = drumsOf (p);
     BlockPresets presets (p.getState(), BlockPresetSpec::forModule (p.getModule()), presetRoot());
-    for (const char* name : { "House", "Deep house", "Synthwave", "Outrun", "Ambient", "Low roar", "Lo-fi", "Dusty tape" })
+    for (const char* name : { "Synthwave", "Outrun", "Ambient", "Low roar", "Universe", "Deep space", "Lo-fi", "Dusty tape" })
     {
         CHECK (presets.load (name));
         drums.applyPendingKitChange();
@@ -551,7 +559,7 @@ TEST ("drums: the Kit parameter switches kits, every electronic preset plays the
     CHECK (drums.getLoadedKit() == nullptr);
 }
 
-TEST ("drums: the note map starts on 36 (GM), 48 or 60; the clap (39) plays the rim pad")
+TEST ("drums: the note map starts on 36 (GM), 48 or 60; the side stick (37), clap (39) and perc (54, 56) have their pads")
 {
     ModuleProcessor p (std::make_unique<DrumsModule>());
     auto& drums = drumsOf (p);
@@ -559,7 +567,10 @@ TEST ("drums: the note map starts on 36 (GM), 48 or 60; the clap (39) plays the 
     CHECK (drums.waitForKit (20000));
     p.prepareToPlay (sr, 512);
     CHECK (drums.getNoteOffset() == 36);
-    CHECK (hitForNote (39) == (int) Hit::sideStick);
+    CHECK (hitForNote (37) == (int) Hit::sideStick);
+    CHECK (hitForNote (39) == (int) Hit::clap);
+    CHECK (hitForNote (54) == (int) Hit::perc && hitForNote (56) == (int) Hit::perc);
+    CHECK (pieceOf (Hit::clap) == Piece::clap && pieceOf (Hit::perc) == Piece::perc);
     CHECK (noteName (36) == "C2");
     CHECK (noteName (42) == "F#2");
 
@@ -590,6 +601,30 @@ TEST ("drums: the note map starts on 36 (GM), 48 or 60; the clap (39) plays the 
             playNote (36);
             CHECK (hits (Piece::kick) == before);
         }
+    }
+    // The acoustic kit has no clap: 39 plays its side stick, as before the clap had a pad.
+    {
+        notes->setValueNotifyingHost (notes->convertTo0to1 (0.0f));
+        const int rims = hits (Piece::rim);
+        playNote (39);
+        CHECK (hits (Piece::rim) == rims + 1);
+    }
+    // An electronic kit has both: 37 the rim, 39 the clap, 56 the perc.
+    {
+        auto* kitParam = p.getState().getParameter (DrumsModule::ids::kit);
+        kitParam->setValueNotifyingHost (kitParam->convertTo0to1 ((float) KitChoice::synthwave));
+        drums.applyPendingKitChange();
+        CHECK (drums.waitForKit (20000));
+        const int rims = hits (Piece::rim), claps = hits (Piece::clap), percs = hits (Piece::perc);
+        playNote (37);
+        playNote (39);
+        playNote (56);
+        CHECK (hits (Piece::rim) == rims + 1);
+        CHECK (hits (Piece::clap) == claps + 1);
+        CHECK (hits (Piece::perc) == percs + 1);
+        kitParam->setValueNotifyingHost (kitParam->convertTo0to1 (0.0f));
+        drums.applyPendingKitChange();
+        notes->setValueNotifyingHost (notes->convertTo0to1 (2.0f));
     }
     // The note map is not part of a preset: loading one keeps it.
     BlockPresets presets (p.getState(), BlockPresetSpec::forModule (p.getModule()), presetRoot());
@@ -788,40 +823,52 @@ TEST ("vst3: Diesl Drums loads as an instrument")
 
 namespace
 {
-// A small stand-in for the 80s Pop Drums download: every file the kits play, a short stereo burst each.
-juce::File miniSampleKit()
+// A small stand-in for the sample kit downloads: every file the kits play, a short stereo burst each.
+juce::File miniSampleKits()
 {
-    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("diesl-mini-pop80");
-    if (isSampleKitInstalled (dir))
-        return dir;
+    const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("diesl-mini-samplekits");
     juce::Random rng (80);
-    for (const auto& name : sampleKitFiles())
+    for (const auto* spec : sampleKitSpecs())
     {
-        const auto file = dir.getChildFile (name);
-        file.getParentDirectory().createDirectory();
-        juce::AudioBuffer<float> b (2, 8820);
-        for (int i = 0; i < b.getNumSamples(); ++i)
+        const auto dir = sampleKitFolder (*spec, root);
+        if (isSampleKitInstalled (*spec, dir))
+            continue;
+        for (const auto& name : sampleKitFiles (*spec))
         {
-            const float env = std::exp (-(float) i / 1500.0f);
-            b.setSample (0, i, 0.8f * env * (rng.nextFloat() * 2.0f - 1.0f));
-            b.setSample (1, i, 0.6f * env * (rng.nextFloat() * 2.0f - 1.0f));
+            const auto file = dir.getChildFile (name);
+            file.getParentDirectory().createDirectory();
+            juce::AudioBuffer<float> b (2, 8820);
+            for (int i = 0; i < b.getNumSamples(); ++i)
+            {
+                const float env = std::exp (-(float) i / 1500.0f);
+                b.setSample (0, i, 0.8f * env * (rng.nextFloat() * 2.0f - 1.0f));
+                b.setSample (1, i, 0.6f * env * (rng.nextFloat() * 2.0f - 1.0f));
+            }
+            std::unique_ptr<juce::AudioFormatWriter> w (
+                juce::WavAudioFormat().createWriterFor (new juce::FileOutputStream (file), 44100.0, 2, 16, {}, 0));
+            w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
         }
-        std::unique_ptr<juce::AudioFormatWriter> w (juce::WavAudioFormat().createWriterFor (new juce::FileOutputStream (file), 44100.0, 2, 16, {}, 0));
-        w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
     }
-    return dir;
+    return root;
 }
 } // namespace
 
-TEST ("drums: the 80s sample kits load from the download, every hit plays; missing, they stay silent")
+TEST ("drums: the sample kits load from the downloads, every hit plays; missing, they stay silent")
 {
     // The zip's loops and macOS junk stay out; the kits and the gated snares come in.
-    CHECK (isNeededSampleEntry ("80s Pop Drums/Drum Kits/Kit A/80PD_KitA-Kick01.wav"));
-    CHECK (isNeededSampleEntry ("80s Pop Drums/Gated Snares/80PD_GatedSnare-04.wav"));
-    CHECK (! isNeededSampleEntry ("80s Pop Drums/120bpm/80PD_120_Beat01.wav"));
-    CHECK (! isNeededSampleEntry ("__MACOSX/80s Pop Drums/Drum Kits/Kit A/._80PD_KitA-Kick01.wav"));
-    CHECK (sampleKitFiles().contains ("Gated Snares/80PD_GatedSnare-04.wav"));
-    CHECK (DrumsModule::sampleKitItem().optional);
+    const auto& pop = pop80Kit();
+    const auto& hw = hardwareKit();
+    CHECK (isNeededSampleEntry (pop, "80s Pop Drums/Drum Kits/Kit A/80PD_KitA-Kick01.wav"));
+    CHECK (isNeededSampleEntry (pop, "80s Pop Drums/Gated Snares/80PD_GatedSnare-04.wav"));
+    CHECK (! isNeededSampleEntry (pop, "80s Pop Drums/120bpm/80PD_120_Beat01.wav"));
+    CHECK (! isNeededSampleEntry (pop, "__MACOSX/80s Pop Drums/Drum Kits/Kit A/._80PD_KitA-Kick01.wav"));
+    CHECK (sampleKitFiles (pop).contains ("Gated Snares/80PD_GatedSnare-04.wav"));
+    CHECK (isNeededSampleEntry (hw, "Drum Hardware/Hits/Roland TR-8/Tr-8 Kick 01.wav"));
+    CHECK (! isNeededSampleEntry (hw, "Drum Hardware/Beats/Roland TR-8/Tr-8 Beat 120bpm.wav"));
+    CHECK (sampleKitFiles (hw).contains ("Hits/Jomox Airbase 99/Jomox Kick 02.wav"));
+    CHECK (! sampleKitFiles (hw).contains ("Gated Snares/80PD_GatedSnare-04.wav"));
+    CHECK (DrumsModule::sampleKitItem (pop).optional);
+    CHECK (DrumsModule::sampleKitItem (hw).optional);
 
     ModuleProcessor p (std::make_unique<DrumsModule>());
     auto& drums = drumsOf (p);
@@ -836,10 +883,12 @@ TEST ("drums: the 80s sample kits load from the download, every hit plays; missi
     CHECK (drums.getKitStatus().state == DrumsModule::KitState::missing);
     CHECK (drums.getLoadedKit() == nullptr);
 
-    drums.setSampleKitFolder (miniSampleKit());
-    for (int k = (int) KitChoice::pop80a; k <= (int) KitChoice::gated80; ++k)
+    drums.setSampleKitRoot (miniSampleKits());
+    for (int k = 0; k < numKitChoices; ++k)
     {
         const auto choice = (KitChoice) k;
+        if (! isSampleKitChoice (choice))
+            continue;
         INFO (kitChoiceName (choice));
         pick (choice);
         CHECK (drums.waitForKit (20000));
@@ -871,16 +920,16 @@ TEST ("drums: the 80s sample kits load from the download, every hit plays; missi
     }
 }
 
-TEST ("drums: the 80s presets play the groove at the acoustic kit's level (with the real download in DIESL_POP80_DIR)")
+TEST ("drums: the sample kit presets play the groove at the acoustic kit's level (with the real downloads in DIESL_SAMPLE_KITS)")
 {
-    const auto dir = juce::SystemStats::getEnvironmentVariable ("DIESL_POP80_DIR", {});
-    if (dir.isEmpty() || ! isSampleKitInstalled (juce::File (dir)))
-        return; // the real files are not in the repo; run it with them to level the kits
+    const auto dir = juce::SystemStats::getEnvironmentVariable ("DIESL_SAMPLE_KITS", {});
+    if (dir.isEmpty())
+        return; // the real files are not in the repo; run it with them (the folder holding "80s Pop Drums") to level the kits
     ModuleProcessor p (std::make_unique<DrumsModule>());
     auto& drums = drumsOf (p);
-    drums.setSampleKitFolder (juce::File (dir));
+    drums.setSampleKitRoot (juce::File (dir));
     BlockPresets presets (p.getState(), BlockPresetSpec::forModule (p.getModule()), presetRoot());
-    for (const char* name : { "Darksynth", "Midnight", "Gated 80s", "80s pop", "80s machine", "80s roomy" })
+    for (const char* name : { "Darksynth", "Midnight", "Gated 80s", "80s pop", "80s machine", "80s roomy", "House", "Deep house", "Techno", "Warehouse" })
     {
         CHECK (presets.load (name));
         drums.applyPendingKitChange();

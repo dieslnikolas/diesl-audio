@@ -177,9 +177,14 @@ Velocity picks among the recorded hits (up to 20 per piece) with round robin, th
 open one. One page: a pad per piece (level, pan, tune, decay, on/off; a click plays it, higher is harder), the
 overhead and room mics as two knobs, Master, then the kit bus from the shared modules: EQ, Drum Bus (whose smash is
 the Comp's FET) and Reverb. Presets Natural, Dry and tight, Punk rock, Punk room, Indie, Indie dry, Ballad, Ballad
-brushes feel, levelled to the same loudness. Besides the acoustic kit the plugin makes four electronic kits itself,
-nothing to download: **House**, **Synthwave** (gated snare, Simmons toms), **Ambient** and **Lo-fi** (dusty and
-crushed, like a sampled record), each with its presets. For synthwave, five **80s kits** play real drum machine
+brushes feel, levelled to the same loudness. Twelve pads in two rows: kick, snare, **clap** (D#, GM 39), rim (C#,
+GM 37), hi-hat, **perc** (tambourine, cowbell, shaker: GM 54, 56, 69, 70, 82), three toms, two crashes and ride.
+Besides the acoustic kit the plugin makes five electronic kits itself, nothing to download: **House** (built in),
+**Synthwave** (gated snare, Simmons toms), **Ambient earthy** (soft, close, woody), **Ambient space** (every hit far
+away in a huge, bright space; presets Universe and Deep space) and **Lo-fi** (dusty and crushed, like a sampled
+record), each with its presets. For house and techno, two real machines from the free **Drum Hardware** pack (an
+optional 252 MB row in the Sound kit): **House TR-8** (Roland TR-8; presets House, Deep house) and **Techno Airbase**
+(Jomox Airbase 99; presets Techno, Warehouse). For synthwave, five **80s kits** play real drum machine
 samples from the free **80s Pop Drums** pack (an optional 58 MB row in the Sound kit): **80s pop A-D** and **80s
 gated** (a snare through a real 80s gated reverb), presets Darksynth, Midnight, Gated 80s, 80s pop, 80s machine and
 80s roomy. Stereo out.
@@ -301,6 +306,7 @@ Diesl Drums' kit, DRSKit 2.1 by the DrumGizmo team (drumgizmo.org), is under Cre
 to use, also in commercial music, and to pass on, as long as it is credited ("Drums: DRSKit by DrumGizmo") wherever
 other credits are listed. The plugin downloads it from drumgizmo.org; it is not shipped in this repository.
 
-The 80s kits play "80s Pop Drums" by Cyclick Samples, given away by MusicRadar's SampleRadar: free to use in your
+The 80s kits play "80s Pop Drums" by Cyclick Samples, the House TR-8 and Techno Airbase kits SampleRadar's "493
+free hardware drum machine samples", both given away by MusicRadar's SampleRadar: free to use in your
 music in any way, but the samples may not be re-distributed. The plugin downloads them from MusicRadar; they are
 not shipped in this repository.

@@ -2,6 +2,12 @@
 
 ## 2026-12-08
 
+- **Diesl Drums: C# rim, D# clap, a Perc pad, real House and Techno machines.** The rim (C#, GM 37) and the clap
+  (D#, GM 39) are two pads now; a new **Perc** pad plays tambourine / cowbell / shaker (GM 54, 56, 69, 70, 82). The
+  pads sit in two rows of six. The **House** and **Deep house** presets play a real **Roland TR-8**, new **Techno**
+  and **Warehouse** presets a **Jomox Airbase 99**, both from SampleRadar's free hardware drum machine pack (an
+  optional 252 MB row in the Sound kit). **Ambient** is now **Ambient earthy**, and **Ambient space** is new (every
+  hit floats in a huge bright space; presets **Universe** and **Deep space**).
 - **Diesl Drums: real 80s kits for synthwave.** Five new kits from the free **80s Pop Drums** pack (Cyclick
   Samples via MusicRadar, an optional 58 MB row in the Sound kit): **80s pop A-D** (four drum machines) and **80s
   gated** (a snare through a real 80s gated reverb). Each hit's stereo is split into close and overheads and gets a

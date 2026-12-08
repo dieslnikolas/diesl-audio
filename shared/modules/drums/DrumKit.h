@@ -13,18 +13,19 @@ namespace diesl::drums
 {
 
 // The pieces of the kit, one pad each on the page.
-enum class Piece { kick, snare, rim, hihat, tom1, tom2, tom3, crash1, crash2, ride, count };
+// Clap and Perc came later: at the end, so the older pads keep their parameters.
+enum class Piece { kick, snare, rim, hihat, tom1, tom2, tom3, crash1, crash2, ride, clap, perc, count };
 inline constexpr int numPieces = (int) Piece::count;
 
 // What can be played: a piece can have more than one (the hi-hat closed, pedal and open; the ride and its bell).
-enum class Hit { kick, snare, sideStick, hatClosed, hatPedal, hatOpen, tom1, tom2, tom3, crash1, crash2, ride, rideBell, count };
+enum class Hit { kick, snare, sideStick, hatClosed, hatPedal, hatOpen, tom1, tom2, tom3, crash1, crash2, ride, rideBell, clap, perc, count };
 inline constexpr int numHits = (int) Hit::count;
 
 Piece pieceOf (Hit);
 const char* pieceName (Piece);
 const char* hitName (Hit);
-// The hit a MIDI note plays, General MIDI drum map (plus the EZdrummer hi-hat edge notes 22 and 26, and the hand clap 39
-// on the rim pad, where the electronic kits have their clap); -1 for none.
+// The hit a MIDI note plays, General MIDI drum map (plus the EZdrummer hi-hat edge notes 22 and 26): side stick 37 on
+// the rim pad, hand clap 39 on the clap pad, tambourine, cowbell and shakers on the perc pad; -1 for none.
 int hitForNote (int note);
 // A note as the pads show it: "C2" for 36 (middle C = C4, Reaper's default naming).
 juce::String noteName (int note);

@@ -44,7 +44,12 @@ void Engine::startFade (Voice& v, float seconds)
 void Engine::noteOn (int note, float velocity, const MixSettings& mix)
 {
     if (const int hit = hitForNote (note); hit >= 0)
+    {
+        // A kit without a clap (the acoustic one) plays the side stick for it, as before the clap had a pad.
+        if ((Hit) hit == Hit::clap && kit != nullptr && ! kit->has (Hit::clap))
+            return trigger (Hit::sideStick, velocity, mix);
         trigger ((Hit) hit, velocity, mix);
+    }
 }
 
 void Engine::trigger (Hit hit, float velocity, const MixSettings& mix)

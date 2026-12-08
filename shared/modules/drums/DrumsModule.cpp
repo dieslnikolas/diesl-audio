@@ -15,7 +15,7 @@ using namespace drums;
 
 const ModuleInfo DrumsModule::info {
     "Drums", "DRUMS", "Diesl Drums",
-    "An acoustic kit, four built-in electronic ones and five 80s machines (a free download) on the General MIDI drum map: a pad per piece, overheads and room, a kit bus.",
+    "An acoustic kit, five built-in electronic ones, five 80s machines and a TR-8 and an Airbase (free downloads) on the General MIDI drum map: a pad per piece, overheads and room, a kit bus.",
     ids::on, 0xfff2b134
 };
 
@@ -55,15 +55,16 @@ void DrumsModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLa
     addFloat (layout, ids::master, "Drums Master", Range (-24.0f, 6.0f, 0.1f), 0.0f, formatDb);
     addFloat (layout, ids::overheads, "Drums Overheads", Range (0.0f, 1.5f), 1.0f, formatPercent);
     addFloat (layout, ids::room, "Drums Room", Range (0.0f, 1.5f), 0.7f, formatPercent);
-    for (int p = 0; p < numPieces; ++p)
-    {
+    auto addPad = [&] (int p) {
         const juce::String n (pieceName ((Piece) p));
         addBool (layout, ids::padOn[p], (n + " On").toRawUTF8(), true);
         addFloat (layout, ids::level[p], (n + " Level").toRawUTF8(), Range (-30.0f, 6.0f, 0.1f), 0.0f, formatDb);
         addFloat (layout, ids::pan[p], (n + " Pan").toRawUTF8(), Range (-1.0f, 1.0f, 0.01f), defaultPan[p], formatPan);
         addFloat (layout, ids::tune[p], (n + " Tune").toRawUTF8(), Range (-12.0f, 12.0f, 0.1f), 0.0f, formatSemis);
         addFloat (layout, ids::decay[p], (n + " Decay").toRawUTF8(), Range (0.05f, 1.0f, 0.01f), 1.0f, formatDecay);
-    }
+    };
+    for (int p = 0; p <= (int) Piece::ride; ++p)
+        addPad (p);
     eq.addParameters (layout);
     bus.addParameters (layout);
     reverb.addParameters (layout);
@@ -74,6 +75,9 @@ void DrumsModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLa
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::kit, 1 }, "Drums Kit", kits, 0));
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { ids::notes, 1 }, "Drums Notes",
                                                               juce::StringArray { "Kick on C2 (36, GM)", "Kick on C3 (48)", "Kick on C4 (60)" }, 0));
+    // The clap and perc pads came later still.
+    addPad ((int) Piece::clap);
+    addPad ((int) Piece::perc);
 }
 
 juce::String DrumsModule::help (const juce::String& id)
@@ -87,8 +91,9 @@ juce::String DrumsModule::help (const juce::String& id)
         return "The room mics further back: more makes the kit bigger and further away, less makes it dry and close.";
     if (id == ids::kit)
         return "Which kit plays: the acoustic DRSKit (a download, in the Sound kit) or one of the electronic kits the plugin "
-               "makes itself: House (909-style), Synthwave (80s, gated snare, Simmons toms), Ambient (soft and deep), Lo-fi (dusty and crushed, "
-               "like a sampled record); or the 80s Pop Drums kits A-D and 80s gated, real 80s drum machines (a free 58 MB download in the Sound kit).";
+               "makes itself: House (909-style), Synthwave (80s, gated snare, Simmons toms), Ambient earthy and Ambient space, Lo-fi (dusty and "
+               "crushed); or real drum machines from free downloads in the Sound kit: the 80s Pop Drums kits A-D and 80s gated (58 MB), "
+               "House TR-8 and Techno Airbase (252 MB).";
     if (id == ids::notes)
         return "Where the drum map starts. GM puts the kick on 36 (C2 in Reaper), snare 38 (D), hi-hats 42 / 44 / 46 (F#, G#, A#); "
                "an octave up moves the whole map, for a keyboard or a groove that starts the kick on C3 or C4.";
@@ -305,8 +310,8 @@ void DrumsModule::loadKit()
     shownChoice = (int) choice;
     if (isSampleKitChoice (choice))
     {
-        const auto folder = sampleFolder != juce::File() ? sampleFolder : sampleKitFolder();
-        if (! isSampleKitInstalled (folder))
+        const auto folder = sampleKitFolder (specFor (choice), sampleRoot);
+        if (! isSampleKitInstalled (specFor (choice), folder))
         {
             setStatus (KitState::missing, 0.0f);
             swapIn (nullptr);
@@ -378,9 +383,9 @@ void DrumsModule::runLoad (const juce::File& folder)
     setStatus (KitState::ready, 1.0f, juce::File::descriptionOfSizeInBytes ((juce::int64) getLoadedKit()->bytes()) + " in memory");
 }
 
-void DrumsModule::setSampleKitFolder (const juce::File& folder)
+void DrumsModule::setSampleKitRoot (const juce::File& root)
 {
-    sampleFolder = folder;
+    sampleRoot = root;
     if (isSampleKitChoice (getKitChoice()))
         loadKit();
 }
@@ -411,22 +416,21 @@ void DrumsModule::runLoadSamples (KitChoice choice, const juce::File& folder)
     setStatus (KitState::ready, 1.0f, juce::File::descriptionOfSizeInBytes ((juce::int64) getLoadedKit()->bytes()) + " in memory");
 }
 
-KitItem DrumsModule::sampleKitItem()
+KitItem DrumsModule::sampleKitItem (const SampleKitSpec& spec)
 {
-    const auto& spec = pop80Kit();
     KitItem item;
     item.id = spec.id;
     item.type = KitItem::Type::archive;
     item.folder = spec.folder;
     item.title = spec.title;
-    item.usedFor = "the 80s kits: four drum machines and gated snares, for synthwave (a 58 MB zip, 20 MB on disk)";
+    item.usedFor = spec.usedFor;
     item.url = spec.url;
     item.credit = spec.credit;
-    item.keywords = { "80PD_" };
+    item.keywords = &spec == &pop80Kit() ? juce::StringArray { "80PD_" } : juce::StringArray { "Tr-8 ", "Jomox " };
     item.bytes = spec.zipBytes;
     item.optional = true;
-    item.install = [] (const kit::Progress& p, juce::String& error) { return installSampleKit (p.shouldStop, p.progress, error); };
-    item.isInstalled = [] { return isSampleKitInstalled (sampleKitFolder()); };
+    item.install = [&spec] (const kit::Progress& p, juce::String& error) { return installSampleKit (spec, p.shouldStop, p.progress, error); };
+    item.isInstalled = [&spec] { return isSampleKitInstalled (spec, sampleKitFolder (spec)); };
     return item;
 }
 
@@ -559,16 +563,27 @@ std::vector<FactoryBlockPreset> DrumsModule::factoryPresets()
                 { { ids::overheads, 1.2f }, { ids::room, 1.2f }, { pad (ids::level, P::kick), -3.0f }, { pad (ids::tune, P::snare), -2.0f },
                   { pad (ids::tune, P::tom1), -1.0f }, { pad (ids::tune, P::tom2), -1.0f }, { pad (ids::tune, P::tom3), -1.0f },
                   { R::on, 1 }, { R::size, 0.5f }, { R::decay, 1.8f }, { R::mix, 0.15f }, { ids::master, 1.1f } }),
-        // The electronic kits (made by the plugin, nothing to download).
-        preset ("House", "House", "a 909-style kit: punchy kick, clap, crisp hats, a little glue",
-                { { ids::kit, (float) KitChoice::house }, { ids::room, 0.5f }, { pad (ids::level, P::hihat), -2.0f },
+        // The drum machine kits (Drum Hardware, a free download): a real Roland TR-8 and a Jomox Airbase 99.
+        preset ("House", "House", "a Roland TR-8: deep kick, 909 clap, crisp hats, a little glue (hardware download)",
+                { { ids::kit, (float) KitChoice::tr8 }, { ids::room, 0.5f }, { pad (ids::level, P::hihat), -2.0f },
                   { B::on, 1 }, { B::punch, 0.4f }, { B::smash, 0.2f }, { B::mix, 0.25f }, { B::warmth, 0.2f }, { ids::master, 0.0f } }),
-        preset ("Deep house", "House", "warmer and darker: soft hats, a short room on the clap",
-                { { ids::kit, (float) KitChoice::house }, { ids::overheads, 0.8f }, { ids::room, 0.8f },
+        preset ("Deep house", "House", "the TR-8 warmer and darker: soft hats, a short room on the clap (hardware download)",
+                { { ids::kit, (float) KitChoice::tr8 }, { ids::overheads, 0.8f }, { ids::room, 0.8f },
                   { pad (ids::level, P::hihat), -5.0f }, { pad (ids::tune, P::hihat), -2.0f }, { pad (ids::tune, P::kick), -1.0f },
                   { E::on, 1 }, { E::lowCut, 25 }, { E::high, -3.0f }, { E::highCut, 12000 },
                   { B::on, 1 }, { B::punch, 0.3f }, { B::warmth, 0.5f }, { B::mix, 0.3f },
                   { R::on, 1 }, { R::size, 0.3f }, { R::decay, 0.8f }, { R::mix, 0.08f }, { ids::master, 0.0f } }),
+        preset ("Techno", "Techno", "a Jomox Airbase 99: hard kick, snappy snare, driven bus, a dark room (hardware download)",
+                { { ids::kit, (float) KitChoice::airbase }, { ids::room, 0.7f }, { pad (ids::level, P::hihat), -3.0f },
+                  { E::on, 1 }, { E::lowCut, 25 }, { E::mid1, -2.0f }, { E::mid1Freq, 450 }, { E::high, 1.0f },
+                  { B::on, 1 }, { B::punch, 0.6f }, { B::smash, 0.5f }, { B::mix, 0.4f }, { B::drive, 5.0f },
+                  { R::on, 1 }, { R::size, 0.5f }, { R::decay, 1.4f }, { R::mix, 0.08f }, { ids::master, -3.0f } }),
+        preset ("Warehouse", "Techno", "the Airbase in a big concrete hall: long room, wide hats, rumble (hardware download)",
+                { { ids::kit, (float) KitChoice::airbase }, { ids::room, 1.4f }, { ids::overheads, 1.2f }, { pad (ids::level, P::hihat), -4.0f },
+                  { E::on, 1 }, { E::lowCut, 25 }, { E::high, -1.0f },
+                  { B::on, 1 }, { B::punch, 0.5f }, { B::smash, 0.4f }, { B::mix, 0.35f }, { B::warmth, 0.4f },
+                  { R::on, 1 }, { R::size, 0.85f }, { R::decay, 3.2f }, { R::predelay, 20 }, { R::mix, 0.14f }, { ids::master, -4.5f } }),
+        // The electronic kits made by the plugin (nothing to download).
         preset ("Synthwave", "Synthwave", "an 80s machine: the snare in its big gated room, Simmons toms",
                 { { ids::kit, (float) KitChoice::synthwave }, { ids::room, 0.9f }, { pad (ids::level, P::hihat), -3.0f },
                   { B::on, 1 }, { B::punch, 0.35f }, { B::smash, 0.3f }, { B::mix, 0.3f }, { ids::master, 0.0f } }),
@@ -621,6 +636,16 @@ std::vector<FactoryBlockPreset> DrumsModule::factoryPresets()
                   { pad (ids::tune, P::snare), -2.0f }, { E::on, 1 }, { E::lowCut, 30 }, { E::high, -4.0f }, { E::highCut, 9000 },
                   { R::on, 1 }, { R::size, 1.0f }, { R::decay, 7.0f }, { R::predelay, 40 }, { R::mix, 0.35f },
                   { R::tone, 3000 }, { ids::master, 0.0f } }),
+        preset ("Universe", "Ambient", "the ambient kit far out: every hit floats in a huge, bright space",
+                { { ids::kit, (float) KitChoice::ambientSpace }, { ids::overheads, 1.2f }, { ids::room, 1.2f },
+                  { pad (ids::level, P::hihat), -4.0f }, { E::on, 1 }, { E::lowCut, 30 }, { E::high, 2.0f },
+                  { R::on, 1 }, { R::size, 1.0f }, { R::decay, 8.0f }, { R::predelay, 60 }, { R::mix, 0.3f }, { ids::master, -2.0f } }),
+        preset ("Deep space", "Ambient", "slow and huge: tuned down, the kick a distant boom, shakers like stars",
+                { { ids::kit, (float) KitChoice::ambientSpace }, { ids::overheads, 1.3f }, { ids::room, 1.5f },
+                  { pad (ids::tune, P::kick), -3.0f }, { pad (ids::tune, P::snare), -3.0f }, { pad (ids::tune, P::tom1), -2.0f },
+                  { pad (ids::tune, P::tom2), -2.0f }, { pad (ids::tune, P::tom3), -2.0f }, { pad (ids::level, P::hihat), -6.0f },
+                  { pad (ids::level, P::perc), -3.0f }, { E::on, 1 }, { E::lowCut, 25 }, { E::high, 1.0f },
+                  { R::on, 1 }, { R::size, 1.0f }, { R::decay, 10.0f }, { R::predelay, 80 }, { R::mix, 0.4f }, { ids::master, -4.0f } }),
     };
 }
 
@@ -636,7 +661,7 @@ namespace
         switch (s.state)
         {
             case DrumsModule::KitState::missing:
-                return "Not downloaded yet (" + juce::File::descriptionOfSizeInBytes (isSampleKitChoice (choice) ? pop80Kit().zipBytes : drsKit().zipBytes)
+                return "Not downloaded yet (" + juce::File::descriptionOfSizeInBytes (isSampleKitChoice (choice) ? specFor (choice).zipBytes : drsKit().zipBytes)
                        + "): get it in the Sound kit, or pick a built-in kit";
             case DrumsModule::KitState::downloading: return "Downloading " + percent;
             case DrumsModule::KitState::unpacking: return "Unpacking " + percent;
@@ -698,7 +723,7 @@ namespace
             g.setFont (DieslLookAndFeel::font (12.0f));
             const juce::String about = choice == KitChoice::acoustic
                                            ? "Paiste cymbals, 13 mics. " + juce::String (drsKit().credit) + ", " + drsKit().licence
-                                       : isSampleKitChoice (choice) ? juce::String (kitChoiceDescription (choice)) + ". " + pop80Kit().credit + ": " + pop80Kit().licence
+                                       : isSampleKitChoice (choice) ? juce::String (kitChoiceDescription (choice)) + ". " + specFor (choice).credit + ": " + specFor (choice).licence
                                                                     : juce::String (kitChoiceDescription (choice));
             g.drawFittedText (about, top, juce::Justification::centredLeft, 1, 0.8f);
 
@@ -754,7 +779,7 @@ namespace
             const auto choice = module.getKitChoice();
             if ((s.state == DrumsModule::KitState::missing || s.state == DrumsModule::KitState::failed) && ++checks % 16 == 0
                 && ((choice == KitChoice::acoustic && isKitInstalled (drsKit(), kitFolder (drsKit())))
-                    || (isSampleKitChoice (choice) && isSampleKitInstalled (sampleKitFolder()))))
+                    || (isSampleKitChoice (choice) && isSampleKitInstalled (specFor (choice), sampleKitFolder (specFor (choice))))))
                 module.loadKit();
             update();
             repaint();
@@ -936,8 +961,11 @@ namespace
         DrumsPage (juce::AudioProcessorValueTreeState& s, DrumsModule& m) : kitRow (s, m)
         {
             addAndMakeVisible (kitRow);
-            for (int p = 0; p < numPieces; ++p)
-                addAndMakeVisible (pads.add (new Pad (s, m, (Piece) p)));
+            // Two rows of six: the hits up top (the clap next to the snare, the perc next to the hats), drums and
+            // cymbals below.
+            for (auto p : { Piece::kick, Piece::snare, Piece::clap, Piece::rim, Piece::hihat, Piece::perc, Piece::tom1, Piece::tom2,
+                            Piece::tom3, Piece::crash1, Piece::crash2, Piece::ride })
+                addAndMakeVisible (pads.add (new Pad (s, m, p)));
 
             auto* mics = section (s, m, "KIT", drumColour);
             mics->knob (DrumsModule::ids::overheads, "Overheads");

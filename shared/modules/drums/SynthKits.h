@@ -5,16 +5,17 @@
 namespace diesl::drums
 {
 
-// The kits Diesl Drums can play: the downloaded acoustic DRSKit, and three electronic kits the plugin makes itself
+// The kits Diesl Drums can play: the downloaded acoustic DRSKit, the electronic kits the plugin makes itself
 // (nothing to download, no licence: every hit is synthesised when the kit is picked).
 // After them, kits played from the free 80s Pop Drums download (SampleRadar; SampleKits.h). New kits go at the end,
 // so saved projects keep their kit.
-enum class KitChoice { acoustic, house, synthwave, ambient, lofi, pop80a, pop80b, pop80c, pop80d, gated80, count };
+enum class KitChoice { acoustic, house, synthwave, ambient, lofi, pop80a, pop80b, pop80c, pop80d, gated80, ambientSpace,
+                       tr8, airbase, count };
 inline constexpr int numKitChoices = (int) KitChoice::count;
 
 const char* kitChoiceName (KitChoice);
-// The kits the plugin makes itself (House, Synthwave, Ambient, Lo-fi).
-inline bool isSynthKitChoice (KitChoice k) { return k >= KitChoice::house && k <= KitChoice::lofi; }
+// The kits the plugin makes itself (House, Synthwave, Ambient earthy and space, Lo-fi); the sample kits are in SampleKits.h.
+inline bool isSynthKitChoice (KitChoice k) { return (k >= KitChoice::house && k <= KitChoice::lofi) || k == KitChoice::ambientSpace; }
 // One line on what the kit is for.
 const char* kitChoiceDescription (KitChoice);
 

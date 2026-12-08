@@ -12,21 +12,57 @@ const SampleKitSpec& pop80Kit()
         "https://cdn.mos.musicradar.com/audio/samples/sampleradar-80s-pop-drums-samples.zip", 60380073,
         "free from MusicRadar's SampleRadar: use the samples in your music any way you like, do not re-distribute them",
         "80s Pop Drums by Cyclick Samples, free from MusicRadar SampleRadar",
+        "the 80s kits: four drum machines and gated snares, for synthwave (a 58 MB zip, 16 MB on disk)",
+        { "Drum Kits/", "Gated Snares/" },
     };
     return spec;
+}
+
+const SampleKitSpec& hardwareKit()
+{
+    static const SampleKitSpec spec {
+        "drumhardware", "Drum Hardware (SampleRadar)", "Drums/Drum Hardware",
+        "https://cdn.mos.musicradar.com/audio/musicradar-hardware-drum-machine-samples.zip", 252193632,
+        "free from MusicRadar's SampleRadar: use the samples in your music any way you like, do not re-distribute them",
+        "493 free hardware drum machine samples, free from MusicRadar SampleRadar",
+        "the House (Roland TR-8) and Techno (Jomox Airbase 99) kits (a 252 MB zip, the hits about 40 MB on disk)",
+        { "Hits/" },
+    };
+    return spec;
+}
+
+const std::vector<const SampleKitSpec*>& sampleKitSpecs()
+{
+    static const std::vector<const SampleKitSpec*> all { &pop80Kit(), &hardwareKit() };
+    return all;
+}
+
+const SampleKitSpec& specFor (KitChoice k)
+{
+    return k == KitChoice::tr8 || k == KitChoice::airbase ? hardwareKit() : pop80Kit();
+}
+
+juce::File sampleKitFolder (const SampleKitSpec& spec, const juce::File& root)
+{
+    const auto library = libraryFolder().getChildFile (spec.folder);
+    return root == juce::File() ? library : root.getChildFile (library.getFileName());
 }
 
 namespace
 {
     using Signal = std::vector<float>;
 
+    juce::String tr8 (const char* name) { return juce::String ("Hits/Roland TR-8/Tr-8 ") + name + ".wav"; }
+    juce::String jomox (const char* name) { return juce::String ("Hits/Jomox Airbase 99/Jomox ") + name + ".wav"; }
+
     juce::String kitFile (char kit, const char* name)
     {
         return juce::String ("Drum Kits/Kit ") + kit + "/80PD_Kit" + kit + "-" + name + ".wav";
     }
 
-    // Which file each hit plays. Kits without their own crash or ride borrow kit C's and D's; the rim pad plays the
-    // clap (the synth-pop rim), the bell the ride.
+    // Which file each hit plays. Kits without their own crash, ride or side stick borrow them (kit B's side stick,
+    // C's crashes, D's ride); the bell plays the ride. The perc pad: kit A's shaker, B's perc, C's cowbell, D's
+    // tambourine, the gated kit's cowbell.
     std::array<juce::String, numHits> sourcesFor (KitChoice k)
     {
         std::array<juce::String, numHits> s;
@@ -45,7 +81,9 @@ namespace
             case KitChoice::pop80a:
                 set (Hit::kick, kitFile ('A', "Kick01"));
                 set (Hit::snare, kitFile ('A', "Snare01"));
-                set (Hit::sideStick, kitFile ('A', "Clap"));
+                set (Hit::clap, kitFile ('A', "Clap"));
+                set (Hit::sideStick, kitFile ('B', "Sidestick"));
+                set (Hit::perc, kitFile ('A', "Shaker"));
                 set (Hit::hatClosed, kitFile ('A', "ClHat"));
                 set (Hit::hatPedal, kitFile ('A', "HfHat"));
                 set (Hit::hatOpen, kitFile ('A', "OpHat"));
@@ -54,7 +92,9 @@ namespace
             case KitChoice::pop80b:
                 set (Hit::kick, kitFile ('B', "Kick01"));
                 set (Hit::snare, kitFile ('B', "Snare01"));
-                set (Hit::sideStick, kitFile ('B', "Clap"));
+                set (Hit::clap, kitFile ('B', "Clap"));
+                set (Hit::sideStick, kitFile ('B', "Sidestick"));
+                set (Hit::perc, kitFile ('B', "Perc"));
                 set (Hit::hatClosed, kitFile ('B', "ClHat01"));
                 set (Hit::hatPedal, kitFile ('B', "ClHat02"));
                 set (Hit::hatOpen, kitFile ('B', "OpHat01"));
@@ -64,7 +104,9 @@ namespace
             case KitChoice::pop80c:
                 set (Hit::kick, kitFile ('C', "Kick"));
                 set (Hit::snare, kitFile ('C', "Snare01"));
-                set (Hit::sideStick, kitFile ('C', "Clap"));
+                set (Hit::clap, kitFile ('C', "Clap"));
+                set (Hit::sideStick, kitFile ('B', "Sidestick"));
+                set (Hit::perc, kitFile ('C', "Cowbell"));
                 set (Hit::hatClosed, kitFile ('C', "ClHat"));
                 set (Hit::hatPedal, kitFile ('C', "ClHat"));
                 set (Hit::hatOpen, kitFile ('C', "OpHat"));
@@ -74,13 +116,49 @@ namespace
             case KitChoice::gated80:
                 set (Hit::kick, k == KitChoice::gated80 ? kitFile ('A', "Kick01") : kitFile ('D', "Kick"));
                 set (Hit::snare, k == KitChoice::gated80 ? juce::String ("Gated Snares/80PD_GatedSnare-04.wav") : kitFile ('D', "Snare"));
-                set (Hit::sideStick, kitFile ('D', "Clap"));
+                set (Hit::clap, kitFile ('D', "Clap"));
+                set (Hit::sideStick, kitFile ('D', "Sidestick"));
+                set (Hit::perc, k == KitChoice::gated80 ? kitFile ('D', "Cowbell") : kitFile ('D', "Tamb"));
                 set (Hit::hatClosed, kitFile ('D', "ClHat"));
                 set (Hit::hatPedal, kitFile ('D', "ClHat"));
                 set (Hit::hatOpen, kitFile ('D', "OpHat"));
                 set (Hit::crash1, kitFile ('D', "Crash01"));
                 set (Hit::crash2, kitFile ('D', "Crash02"));
                 toms (k == KitChoice::gated80 ? 'A' : 'D', k == KitChoice::gated80);
+                break;
+            case KitChoice::tr8:
+                set (Hit::kick, tr8 ("Kick 01"));
+                set (Hit::snare, tr8 ("Snare 02"));
+                set (Hit::clap, tr8 ("Clap 01"));
+                set (Hit::sideStick, tr8 ("Rim 02"));
+                set (Hit::hatClosed, tr8 ("Closed Hat 01"));
+                set (Hit::hatPedal, tr8 ("Closed Hat 03"));
+                set (Hit::hatOpen, tr8 ("Open Hat 01"));
+                set (Hit::tom1, tr8 ("Tom 05"));
+                set (Hit::tom2, tr8 ("Tom 03"));
+                set (Hit::tom3, tr8 ("Tom 01"));
+                set (Hit::crash1, tr8 ("Crash 01"));
+                set (Hit::crash2, tr8 ("Crash 02"));
+                set (Hit::ride, tr8 ("Ride 01"));
+                set (Hit::rideBell, tr8 ("Ride 02"));
+                set (Hit::perc, tr8 ("Cowbell 02"));
+                break;
+            case KitChoice::airbase:
+                set (Hit::kick, jomox ("Kick 02"));
+                set (Hit::snare, jomox ("Snare 01"));
+                set (Hit::clap, jomox ("Clap 01"));
+                set (Hit::sideStick, jomox ("Rim 01"));
+                set (Hit::hatClosed, jomox ("Closed Hat 01"));
+                set (Hit::hatPedal, jomox ("Closed Hat 02"));
+                set (Hit::hatOpen, jomox ("Open Hat 01"));
+                set (Hit::tom1, jomox ("Tom 06"));
+                set (Hit::tom2, jomox ("Tom 05"));
+                set (Hit::tom3, jomox ("Tom 01"));
+                set (Hit::crash1, jomox ("Cymbal 08"));
+                set (Hit::crash2, jomox ("Cymbal 02"));
+                set (Hit::ride, jomox ("Cymbal 07"));
+                set (Hit::rideBell, jomox ("Cymbal 05"));
+                set (Hit::perc, jomox ("Perc 01"));
                 break;
             default: break;
         }
@@ -103,6 +181,8 @@ namespace
             case KitChoice::pop80c: return -10.5f;
             case KitChoice::pop80d: return -10.6f;
             case KitChoice::gated80: return -11.4f;
+            case KitChoice::tr8: return -12.0f;
+            case KitChoice::airbase: return -12.0f;
             default: return 0.0f;
         }
     }
@@ -162,19 +242,20 @@ namespace
     std::atomic<bool> installing { false };
 } // namespace
 
-juce::StringArray sampleKitFiles()
+juce::StringArray sampleKitFiles (const SampleKitSpec& spec)
 {
     juce::StringArray files;
-    for (int k = (int) KitChoice::pop80a; k <= (int) KitChoice::gated80; ++k)
-        for (const auto& f : sourcesFor ((KitChoice) k))
-            if (f.isNotEmpty())
-                files.addIfNotAlreadyThere (f);
+    for (int k = 0; k < numKitChoices; ++k)
+        if (isSampleKitChoice ((KitChoice) k) && &specFor ((KitChoice) k) == &spec)
+            for (const auto& f : sourcesFor ((KitChoice) k))
+                if (f.isNotEmpty())
+                    files.addIfNotAlreadyThere (f);
     return files;
 }
 
-bool isSampleKitInstalled (const juce::File& folder)
+bool isSampleKitInstalled (const SampleKitSpec& spec, const juce::File& folder)
 {
-    for (const auto& f : sampleKitFiles())
+    for (const auto& f : sampleKitFiles (spec))
         if (! folder.getChildFile (f).existsAsFile())
             return false;
     return true;
@@ -252,23 +333,27 @@ std::unique_ptr<Kit> loadSampleKit (KitChoice choice, const juce::File& folder, 
     return kit;
 }
 
-bool isNeededSampleEntry (const juce::String& path)
+bool isNeededSampleEntry (const SampleKitSpec& spec, const juce::String& path)
 {
     const auto p = path.replaceCharacter ('\\', '/');
     if (p.contains ("__MACOSX") || ! p.endsWithIgnoreCase (".wav"))
         return false;
-    return p.startsWith ("80s Pop Drums/Drum Kits/") || p.startsWith ("80s Pop Drums/Gated Snares/");
+    const auto top = juce::File (libraryFolder().getChildFile (spec.folder)).getFileName() + "/";
+    for (const auto& keep : spec.keep)
+        if (p.startsWith (top + keep))
+            return true;
+    return false;
 }
 
-bool installSampleKit (const std::function<bool()>& shouldStop, const std::function<void (float)>& progress, juce::String& error)
+bool installSampleKit (const SampleKitSpec& spec, const std::function<bool()>& shouldStop, const std::function<void (float)>& progress,
+                       juce::String& error)
 {
     if (installing.exchange (true))
     {
         error = "Another Diesl Drums is downloading the kit; it loads here once it is there";
         return false;
     }
-    const auto& spec = pop80Kit();
-    const auto folder = sampleKitFolder();
+    const auto folder = sampleKitFolder (spec);
     const auto zipFile = folder.getParentDirectory().getChildFile (juce::URL (spec.url).getFileName());
     folder.getParentDirectory().createDirectory();
     kit::Progress cb;
@@ -284,7 +369,7 @@ bool installSampleKit (const std::function<bool()>& shouldStop, const std::funct
         juce::ZipFile zip (zipFile);
         int total = 0, done = 0;
         for (int i = 0; i < zip.getNumEntries(); ++i)
-            total += isNeededSampleEntry (zip.getEntry (i)->filename) ? 1 : 0;
+            total += isNeededSampleEntry (spec, zip.getEntry (i)->filename) ? 1 : 0;
         if (total == 0)
         {
             error = zipFile.getFileName() + " is not the " + spec.title + " zip";
@@ -292,7 +377,7 @@ bool installSampleKit (const std::function<bool()>& shouldStop, const std::funct
         }
         for (int i = 0; ok && i < zip.getNumEntries(); ++i)
         {
-            if (! isNeededSampleEntry (zip.getEntry (i)->filename))
+            if (! isNeededSampleEntry (spec, zip.getEntry (i)->filename))
                 continue;
             if (shouldStop != nullptr && shouldStop())
             {
