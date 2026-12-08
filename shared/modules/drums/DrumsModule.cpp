@@ -1,6 +1,7 @@
 #include "DrumsModule.h"
 
 #include "KitInstall.h"
+#include "SampleKits.h"
 #include "shared/ui/LookAndFeel.h"
 #include "shared/ui/Widgets.h"
 
@@ -14,7 +15,7 @@ using namespace drums;
 
 const ModuleInfo DrumsModule::info {
     "Drums", "DRUMS", "Diesl Drums",
-    "An acoustic kit and four electronic ones (House, Synthwave, Ambient, Lo-fi) on the General MIDI drum map: a pad per piece, overheads and room, a kit bus.",
+    "An acoustic kit, four built-in electronic ones and five 80s machines (a free download) on the General MIDI drum map: a pad per piece, overheads and room, a kit bus.",
     ids::on, 0xfff2b134
 };
 
@@ -86,7 +87,8 @@ juce::String DrumsModule::help (const juce::String& id)
         return "The room mics further back: more makes the kit bigger and further away, less makes it dry and close.";
     if (id == ids::kit)
         return "Which kit plays: the acoustic DRSKit (a download, in the Sound kit) or one of the electronic kits the plugin "
-               "makes itself: House (909-style), Synthwave (80s, gated snare, Simmons toms), Ambient (soft and deep), Lo-fi (dusty and crushed, like a sampled record).";
+               "makes itself: House (909-style), Synthwave (80s, gated snare, Simmons toms), Ambient (soft and deep), Lo-fi (dusty and crushed, "
+               "like a sampled record); or the 80s Pop Drums kits A-D and 80s gated, real 80s drum machines (a free 58 MB download in the Sound kit).";
     if (id == ids::notes)
         return "Where the drum map starts. GM puts the kick on 36 (C2 in Reaper), snare 38 (D), hi-hats 42 / 44 / 46 (F#, G#, A#); "
                "an octave up moves the whole map, for a keyboard or a groove that starts the kick on C3 or C4.";
@@ -301,6 +303,20 @@ void DrumsModule::loadKit()
     if (choice == KitChoice::acoustic)
         return loadKitFrom (acousticFolder != juce::File() ? acousticFolder : kitFolder (drsKit()));
     shownChoice = (int) choice;
+    if (isSampleKitChoice (choice))
+    {
+        const auto folder = sampleFolder != juce::File() ? sampleFolder : sampleKitFolder();
+        if (! isSampleKitInstalled (folder))
+        {
+            setStatus (KitState::missing, 0.0f);
+            swapIn (nullptr);
+            return;
+        }
+        cancel = false;
+        setStatus (KitState::loading, 0.0f);
+        jobs.addJob ([this, choice, folder] { runLoadSamples (choice, folder); });
+        return;
+    }
     cancel = false;
     setStatus (KitState::loading, 0.0f);
     jobs.addJob ([this, choice] { runMake (choice); });
@@ -362,6 +378,58 @@ void DrumsModule::runLoad (const juce::File& folder)
     setStatus (KitState::ready, 1.0f, juce::File::descriptionOfSizeInBytes ((juce::int64) getLoadedKit()->bytes()) + " in memory");
 }
 
+void DrumsModule::setSampleKitFolder (const juce::File& folder)
+{
+    sampleFolder = folder;
+    if (isSampleKitChoice (getKitChoice()))
+        loadKit();
+}
+
+void DrumsModule::runLoadSamples (KitChoice choice, const juce::File& folder)
+{
+    std::shared_ptr<const Kit> loaded;
+    juce::String error;
+    {
+        const std::scoped_lock lock (cacheMutex);
+        const auto key = juce::String ("samples:") + kitChoiceName (choice) + "|" + folder.getFullPathName();
+        loaded = kitCache[key].lock();
+        if (loaded == nullptr)
+        {
+            loaded = loadSampleKit (choice, folder, [this] { return cancel.load(); }, error);
+            if (loaded != nullptr)
+                kitCache[key] = loaded;
+        }
+    }
+    if (loaded == nullptr)
+    {
+        setStatus (KitState::failed, 0.0f, error);
+        return;
+    }
+    if (shownChoice != (int) choice)
+        return;
+    swapIn (std::move (loaded));
+    setStatus (KitState::ready, 1.0f, juce::File::descriptionOfSizeInBytes ((juce::int64) getLoadedKit()->bytes()) + " in memory");
+}
+
+KitItem DrumsModule::sampleKitItem()
+{
+    const auto& spec = pop80Kit();
+    KitItem item;
+    item.id = spec.id;
+    item.type = KitItem::Type::archive;
+    item.folder = spec.folder;
+    item.title = spec.title;
+    item.usedFor = "the 80s kits: four drum machines and gated snares, for synthwave (a 58 MB zip, 20 MB on disk)";
+    item.url = spec.url;
+    item.credit = spec.credit;
+    item.keywords = { "80PD_" };
+    item.bytes = spec.zipBytes;
+    item.optional = true;
+    item.install = [] (const kit::Progress& p, juce::String& error) { return installSampleKit (p.shouldStop, p.progress, error); };
+    item.isInstalled = [] { return isSampleKitInstalled (sampleKitFolder()); };
+    return item;
+}
+
 void DrumsModule::runMake (KitChoice choice)
 {
     std::shared_ptr<const Kit> made;
@@ -403,7 +471,7 @@ KitItem DrumsModule::acousticKitItem()
 void DrumsModule::kitChanged()
 {
     const auto s = getKitStatus().state;
-    if (getKitChoice() == KitChoice::acoustic && (s == KitState::missing || s == KitState::failed))
+    if ((getKitChoice() == KitChoice::acoustic || isSampleKitChoice (getKitChoice())) && (s == KitState::missing || s == KitState::failed))
         loadKit();
 }
 
@@ -509,15 +577,31 @@ std::vector<FactoryBlockPreset> DrumsModule::factoryPresets()
                   { pad (ids::level, P::hihat), -4.0f }, { E::on, 1 }, { E::lowCut, 30 }, { E::high, 2.0f },
                   { B::on, 1 }, { B::punch, 0.5f }, { B::smash, 0.4f }, { B::mix, 0.35f },
                   { R::on, 1 }, { R::size, 0.7f }, { R::decay, 2.6f }, { R::predelay, 30 }, { R::mix, 0.15f }, { ids::master, 0.0f } }),
-        preset ("Darksynth", "Synthwave", "hard and crushed, a tighter room: for dark, violent 80s action tracks",
-                { { ids::kit, (float) KitChoice::synthwave }, { ids::room, 0.6f }, { pad (ids::level, P::hihat), -2.0f },
+        // The 80s Pop Drums kits (a free download): real 80s machines and gated snares.
+        preset ("Darksynth", "Synthwave", "hard and crushed, the big gated snare: for dark, violent 80s action tracks (80s download)",
+                { { ids::kit, (float) KitChoice::gated80 }, { ids::room, 0.6f }, { pad (ids::level, P::hihat), -2.0f },
                   { E::on, 1 }, { E::lowCut, 30 }, { E::high, 1.5f },
                   { B::on, 1 }, { B::punch, 0.8f }, { B::smash, 0.6f }, { B::mix, 0.45f }, { ids::master, -2.5f } }),
-        preset ("Midnight", "Synthwave", "warm and nostalgic: a softer machine in a long plate, for sunset songs",
-                { { ids::kit, (float) KitChoice::synthwave }, { ids::room, 1.0f }, { pad (ids::level, P::hihat), -5.0f },
+        preset ("Midnight", "Synthwave", "warm and nostalgic: an 80s machine in a long plate, for sunset songs (80s download)",
+                { { ids::kit, (float) KitChoice::pop80a }, { ids::room, 1.0f }, { pad (ids::level, P::hihat), -5.0f },
                   { E::on, 1 }, { E::lowCut, 30 }, { E::high, -1.0f },
                   { B::on, 1 }, { B::punch, 0.25f }, { B::smash, 0.2f }, { B::mix, 0.25f },
                   { R::on, 1 }, { R::size, 0.75f }, { R::decay, 3.0f }, { R::predelay, 40 }, { R::mix, 0.18f }, { ids::master, 2.0f } }),
+        preset ("Gated 80s", "Synthwave", "the power-ballad snare in its gated room, tom drops, a bright crash (80s download)",
+                { { ids::kit, (float) KitChoice::gated80 }, { ids::room, 1.0f }, { ids::overheads, 1.1f }, { pad (ids::level, P::hihat), -3.0f },
+                  { E::on, 1 }, { E::lowCut, 30 }, { E::high, 1.5f },
+                  { B::on, 1 }, { B::punch, 0.4f }, { B::smash, 0.3f }, { B::mix, 0.3f }, { ids::master, 0.0f } }),
+        preset ("80s pop", "Synthwave", "the full 80s machine, crash and ride: synth-pop and new wave (80s download)",
+                { { ids::kit, (float) KitChoice::pop80d }, { ids::room, 0.8f }, { pad (ids::level, P::hihat), -3.0f },
+                  { B::on, 1 }, { B::punch, 0.35f }, { B::smash, 0.25f }, { B::mix, 0.25f }, { ids::master, 0.0f } }),
+        preset ("80s machine", "Synthwave", "a snappy, dry drum machine: sequenced synthwave and electro (80s download)",
+                { { ids::kit, (float) KitChoice::pop80b }, { ids::room, 0.5f }, { pad (ids::level, P::hihat), -2.0f },
+                  { E::on, 1 }, { E::lowCut, 30 }, { E::high, 1.0f },
+                  { B::on, 1 }, { B::punch, 0.5f }, { B::smash, 0.3f }, { B::mix, 0.3f }, { ids::master, 0.0f } }),
+        preset ("80s roomy", "Synthwave", "kit C, bright and big, two crashes: anthems and chases (80s download)",
+                { { ids::kit, (float) KitChoice::pop80c }, { ids::room, 1.2f }, { ids::overheads, 1.1f }, { pad (ids::level, P::hihat), -3.0f },
+                  { B::on, 1 }, { B::punch, 0.4f }, { B::smash, 0.3f }, { B::mix, 0.3f },
+                  { R::on, 1 }, { R::size, 0.6f }, { R::decay, 2.0f }, { R::mix, 0.12f }, { ids::master, 0.0f } }),
         preset ("Lo-fi", "Lo-fi", "dusty and crushed, a small dark room: for chill beats and bedroom songs",
                 { { ids::kit, (float) KitChoice::lofi }, { ids::room, 0.8f }, { pad (ids::level, P::hihat), -4.0f },
                   { E::on, 1 }, { E::lowCut, 40 }, { E::highCut, 9000 },
@@ -551,11 +635,12 @@ namespace
         const auto percent = juce::String (juce::roundToInt (s.progress * 100.0f)) + " %";
         switch (s.state)
         {
-            case DrumsModule::KitState::missing: return "Not downloaded yet (" + juce::File::descriptionOfSizeInBytes (drsKit().zipBytes)
-                                                        + "): get it in the Sound kit, or pick an electronic kit";
+            case DrumsModule::KitState::missing:
+                return "Not downloaded yet (" + juce::File::descriptionOfSizeInBytes (isSampleKitChoice (choice) ? pop80Kit().zipBytes : drsKit().zipBytes)
+                       + "): get it in the Sound kit, or pick a built-in kit";
             case DrumsModule::KitState::downloading: return "Downloading " + percent;
             case DrumsModule::KitState::unpacking: return "Unpacking " + percent;
-            case DrumsModule::KitState::loading: return choice == KitChoice::acoustic ? "Loading the kit " + percent : juce::String ("Making the kit...");
+            case DrumsModule::KitState::loading: return isSynthKitChoice (choice) ? juce::String ("Making the kit...") : "Loading the kit " + percent;
             case DrumsModule::KitState::ready: return "Ready, " + s.message;
             case DrumsModule::KitState::failed: return s.message;
         }
@@ -613,7 +698,8 @@ namespace
             g.setFont (DieslLookAndFeel::font (12.0f));
             const juce::String about = choice == KitChoice::acoustic
                                            ? "Paiste cymbals, 13 mics. " + juce::String (drsKit().credit) + ", " + drsKit().licence
-                                           : juce::String (kitChoiceDescription (choice));
+                                       : isSampleKitChoice (choice) ? juce::String (kitChoiceDescription (choice)) + ". " + pop80Kit().credit + ": " + pop80Kit().licence
+                                                                    : juce::String (kitChoiceDescription (choice));
             g.drawFittedText (about, top, juce::Justification::centredLeft, 1, 0.8f);
 
             const auto s = module.getKitStatus();
@@ -665,9 +751,10 @@ namespace
         {
             // The acoustic kit arrived (the Sound kit, or another Diesl Drums, downloaded it): load it here too.
             const auto s = module.getKitStatus();
-            if (module.getKitChoice() == KitChoice::acoustic
-                && (s.state == DrumsModule::KitState::missing || s.state == DrumsModule::KitState::failed) && ++checks % 16 == 0
-                && isKitInstalled (drsKit(), kitFolder (drsKit())))
+            const auto choice = module.getKitChoice();
+            if ((s.state == DrumsModule::KitState::missing || s.state == DrumsModule::KitState::failed) && ++checks % 16 == 0
+                && ((choice == KitChoice::acoustic && isKitInstalled (drsKit(), kitFolder (drsKit())))
+                    || (isSampleKitChoice (choice) && isSampleKitInstalled (sampleKitFolder()))))
                 module.loadKit();
             update();
             repaint();

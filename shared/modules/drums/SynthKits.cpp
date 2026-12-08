@@ -9,7 +9,8 @@ namespace diesl::drums
 
 const char* kitChoiceName (KitChoice k)
 {
-    static const char* names[numKitChoices] { "Acoustic (DRSKit)", "House", "Synthwave", "Ambient", "Lo-fi" };
+    static const char* names[numKitChoices] { "Acoustic (DRSKit)", "House", "Synthwave", "Ambient", "Lo-fi",
+                                              "80s pop A", "80s pop B", "80s pop C", "80s pop D", "80s gated" };
     return names[juce::jlimit (0, numKitChoices - 1, (int) k)];
 }
 
@@ -21,6 +22,11 @@ const char* kitChoiceDescription (KitChoice k)
         "an 80s machine: tight kick, snare in a big gated room, Simmons toms (built in)",
         "soft and deep for slow, airy songs: round kick, brushed snare, swelling cymbals (built in)",
         "dusty and crushed, like a sampled record: soft boomy kick, boxy snare, dark hats (built in)",
+        "80s Pop Drums kit A: punchy drum machine with a deep tom drop (a free 58 MB download)",
+        "80s Pop Drums kit B: a snappier machine, sidestick and cymbal (a free 58 MB download)",
+        "80s Pop Drums kit C: bright and roomy, two crashes (a free 58 MB download)",
+        "80s Pop Drums kit D: the full kit, crash and ride (a free 58 MB download)",
+        "the synthwave kit: a big gated snare from a real 80s reverb, kit D around it (a free 58 MB download)",
     };
     return text[juce::jlimit (0, numKitChoices - 1, (int) k)];
 }
@@ -429,12 +435,12 @@ namespace
     {
         switch (k)
         {
+            default: break;
             case KitChoice::house: return { 0.6, 6000.0, 0.0 };
             case KitChoice::synthwave: return { 2.2, 7000.0, 0.34 };
             case KitChoice::ambient: return { 1.9, 3500.0, 0.0 };
             case KitChoice::lofi: return { 0.5, 3000.0, 0.0 };
-            case KitChoice::acoustic:
-            case KitChoice::count: break;
+            case KitChoice::acoustic: break;
         }
         return {};
     }
@@ -571,9 +577,15 @@ namespace
     }
 } // namespace
 
+void renderKitRoom (const std::vector<float>& dryL, const std::vector<float>& dryR, std::vector<float>& outL, std::vector<float>& outR,
+                    double seconds, double damping, double gate, double sampleRate, float level)
+{
+    renderRoom (dryL, dryR, outL, outR, Room { seconds, damping, gate }, sampleRate, level);
+}
+
 std::unique_ptr<Kit> makeSynthKit (KitChoice choice, double sr, const std::function<bool()>& shouldStop)
 {
-    if (choice == KitChoice::acoustic || choice == KitChoice::count)
+    if (! isSynthKitChoice (choice))
         return nullptr;
     // The ambient kit is dark (nothing above 10 kHz) and rings long: made at 32 kHz it takes a third less memory.
     if (choice == KitChoice::ambient || choice == KitChoice::lofi)

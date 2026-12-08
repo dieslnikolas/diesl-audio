@@ -35,7 +35,7 @@ HeaderBar::HeaderBar (AmpStackProcessor& p)
     moreButton.onClick = [this] { showMainMenu(); };
 
     kitWarning.onClick = [this] { if (onOpenKit) onOpenKit(); };
-    addAndMakeVisible (kitWarning);
+    // kitWarning is not shown: the main menu holds the Sound kit, the button keeps its status for the menu's red dot.
 
     tunerButton.setClickingTogglesState (true);
     tunerButton.onColour = juce::Colour (0xff3ec9b6);
@@ -219,7 +219,7 @@ void HeaderBar::showMainMenu()
     menu.addSubMenu ("Presets", presetsMenu);
     menu.addSubMenu ("Settings", settings);
     menu.addSeparator();
-    menu.addItem (40, "Sound kit: get the amps and cabinets for the presets...");
+    menu.addItem (40, diesl::chrome::kitMenuLabel (kitWarning.isWarning(), kitWarning.getButtonText()));
     menu.addSeparator();
     menu.addItem (30, "Get more amp and pedal captures (TONE3000)...");
     menu.addItem (31, "Open the AmpStack library folder");
@@ -277,6 +277,11 @@ void HeaderBar::timerCallback()
 
     if (lowLatencyButton.getToggleState() != processor.isLowLatency())
         lowLatencyButton.setToggleState (processor.isLowLatency(), juce::dontSendNotification);
+    if (kitWarning.isWarning() != kitMissing)
+    {
+        kitMissing = kitWarning.isWarning();
+        repaint (moreButton.getBounds().expanded (4));
+    }
 
     const auto text = "CPU " + juce::String (juce::roundToInt (processor.getCpuLoad() * 100.0)) + " %";
     const auto ram = "RAM " + juce::String (juce::jmax (1, (int) (processor.getMemoryEstimate() / (1024 * 1024)))) + " MB";
@@ -322,6 +327,12 @@ void HeaderBar::paint (juce::Graphics& g)
 
 }
 
+void HeaderBar::paintOverChildren (juce::Graphics& g)
+{
+    if (kitMissing)
+        diesl::chrome::paintMenuBadge (g, moreButton.getBounds());
+}
+
 void HeaderBar::resized()
 {
     auto r = getLocalBounds().reduced (20, 10);
@@ -338,8 +349,6 @@ void HeaderBar::resized()
     tunerButton.setBounds (r.removeFromRight (44).withSizeKeepingCentre (42, 40));
     r.removeFromRight (6);
     lowLatencyButton.setBounds (r.removeFromRight (44).withSizeKeepingCentre (42, 40));
-    r.removeFromRight (10);
-    kitWarning.setBounds (r.removeFromRight (120).withSizeKeepingCentre (120, 38));
     r.removeFromRight (10);
     r.removeFromRight (6);
 

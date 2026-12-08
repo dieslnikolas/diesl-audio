@@ -27,6 +27,8 @@ public:
     ~HeaderBar() override;
 
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
+    bool kitMissing = false;
     void resized() override;
     juce::String getTooltip() override;
 

@@ -71,8 +71,16 @@ public:
     int activeVoices() const;
     // The unison copies' offsets in units of Detune (-1..1, symmetric around the note; 0 for one copy).
     static float unisonSpread (int index, int count) { return count <= 1 ? 0.0f : 2.0f * (float) index / (float) (count - 1) - 1.0f; }
-    // The LFOs right now (-1..1), for the page.
+    // The LFOs right now (-1..1) and where they are in their cycle (0..1), for the page.
     float lfoValue (int i) const { return lfoOut[i]; }
+    float lfoPhaseNow (int i) const { return (float) lfoPhase[i]; }
+    // The newest sounding note's envelopes, for the page (audio thread; the module publishes them).
+    struct EnvelopeView
+    {
+        int ampStage = 0, filterStage = 0; // Adsr::Stage: idle, attack, decay, sustain, release
+        float ampLevel = 0.0f, filterLevel = 0.0f;
+    };
+    EnvelopeView newestEnvelopes() const;
 
 private:
     struct Voice

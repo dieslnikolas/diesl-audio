@@ -94,6 +94,7 @@ public:
     ~ModuleEditor() override;
 
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
     void resized() override;
 
     static constexpr int baseWidth = 920, baseHeight = 600;
@@ -123,6 +124,7 @@ private:
     std::unique_ptr<SoundKitButton> kitButton;
     std::unique_ptr<SoundKitPanel> kitPanel;
     juce::Rectangle<int> panelArea, brandArea;
+    bool kitMissing = false;
 };
 
 } // namespace diesl

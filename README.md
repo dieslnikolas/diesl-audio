@@ -179,7 +179,10 @@ overhead and room mics as two knobs, Master, then the kit bus from the shared mo
 the Comp's FET) and Reverb. Presets Natural, Dry and tight, Punk rock, Punk room, Indie, Indie dry, Ballad, Ballad
 brushes feel, levelled to the same loudness. Besides the acoustic kit the plugin makes four electronic kits itself,
 nothing to download: **House**, **Synthwave** (gated snare, Simmons toms), **Ambient** and **Lo-fi** (dusty and
-crushed, like a sampled record), each with its presets. Stereo out.
+crushed, like a sampled record), each with its presets. For synthwave, five **80s kits** play real drum machine
+samples from the free **80s Pop Drums** pack (an optional 58 MB row in the Sound kit): **80s pop A-D** and **80s
+gated** (a snare through a real 80s gated reverb), presets Darksynth, Midnight, Gated 80s, 80s pop, 80s machine and
+80s roomy. Stereo out.
 
 ![Diesl Drums](docs/screenshots/Diesl-Drums.png)
 
@@ -297,3 +300,7 @@ pitch A/B render tool in the tests, not by the plugins.
 Diesl Drums' kit, DRSKit 2.1 by the DrumGizmo team (drumgizmo.org), is under Creative Commons Attribution 4.0: free
 to use, also in commercial music, and to pass on, as long as it is credited ("Drums: DRSKit by DrumGizmo") wherever
 other credits are listed. The plugin downloads it from drumgizmo.org; it is not shipped in this repository.
+
+The 80s kits play "80s Pop Drums" by Cyclick Samples, given away by MusicRadar's SampleRadar: free to use in your
+music in any way, but the samples may not be re-distributed. The plugin downloads them from MusicRadar; they are
+not shipped in this repository.

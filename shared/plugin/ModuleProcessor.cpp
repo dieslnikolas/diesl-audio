@@ -349,8 +349,8 @@ ModuleEditor::ModuleEditor (ModuleProcessor& p)
     {
         const juce::String name (p.getModule().getInfo().pluginName);
         kitButton = std::make_unique<SoundKitButton> (items);
+        // Not shown: the main menu holds the Sound kit, the button keeps its status (and the menu's red dot).
         kitButton->onClick = [this] { setKitOpen (! kitPanel->isOpen()); };
-        addAndMakeVisible (*kitButton);
         SoundKitPanel::Options options;
         options.intro = "The free downloads " + name + " plays";
         options.allSet = "All set: everything " + name + " plays is in place. Download fetches a row again, Check tries its files.";
@@ -438,11 +438,6 @@ void ModuleEditor::resized()
         bar.removeFromRight (8);
     }
     groupBox.setBounds (bar.removeFromRight (116).withSizeKeepingCentre (116, 28));
-    if (kitButton != nullptr)
-    {
-        bar.removeFromRight (8);
-        kitButton->setBounds (bar.removeFromRight (124).withSizeKeepingCentre (124, 30));
-    }
     brandArea = bar.withTrimmedRight (10).withWidth (std::min (260, std::max (0, bar.getWidth() - 10)));
 
     panelArea = r.reduced (16, 0).withTrimmedBottom (12);
@@ -479,6 +474,17 @@ void ModuleEditor::timerCallback()
     usage.set (processor.getCpuLoad(), processor.getModule().getMemoryEstimate (rate), processor.getLatencySamples() * 1000.0 / rate,
                processor.isLowLatency());
     footer.setSampleRate (now);
+    if (const bool missing = kitButton != nullptr && kitButton->isWarning(); missing != kitMissing)
+    {
+        kitMissing = missing;
+        repaint (menuButton.getBounds().expanded (4));
+    }
+}
+
+void ModuleEditor::paintOverChildren (juce::Graphics& g)
+{
+    if (kitMissing)
+        chrome::paintMenuBadge (g, menuButton.getBounds());
 }
 
 void ModuleEditor::showMainMenu()
@@ -487,7 +493,7 @@ void ModuleEditor::showMainMenu()
     const juce::String name (module.getInfo().pluginName);
     juce::PopupMenu menu;
     if (kitPanel != nullptr)
-        menu.addItem (1, "Sound kit: downloads and checks");
+        menu.addItem (1, chrome::kitMenuLabel (kitButton->isWarning(), kitButton->getButtonText()));
     menu.addItem (2, "Open your preset folder");
     juce::PopupMenu groupMenu;
     const auto groups = RegistryLink::groupNames();

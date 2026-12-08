@@ -44,6 +44,7 @@ set(DIESL_SYNTH_SOURCES
 set(DIESL_DRUMS_SOURCES
   "${DIESL_SHARED_DIR}/modules/drums/DrumKit.cpp"
   "${DIESL_SHARED_DIR}/modules/drums/SynthKits.cpp"
+  "${DIESL_SHARED_DIR}/modules/drums/SampleKits.cpp"
   "${DIESL_SHARED_DIR}/modules/drums/DrumEngine.cpp"
   "${DIESL_SHARED_DIR}/modules/drums/KitInstall.cpp"
   "${DIESL_SHARED_DIR}/modules/drums/DrumsModule.cpp")

@@ -129,3 +129,22 @@ Each would be one more row (the kit panel scrolls now), and these overlap the pi
    `AMPSTACK_KIT_FROM=~/Music/AmpStack build/plugins/ampstack/AmpStackTests_artefacts/Release/AmpStackTests > levels.txt`,
    then `scripts/make-genre-presets.py --levels levels.txt --relative`, then the same again for the presets that
    hit the limiter.
+
+## Diesl Drums: 80s Pop Drums (2026-12-08)
+
+The built-in Synthwave kit (synthesised) did not sound like the records, so Diesl Drums got an optional row with
+real 80s drum machine samples. Searched 2026-12-08 for a free kit with a direct download (no login, no e-mail gate)
+and terms that allow releasing music:
+
+| Pick | Download | Licence | Why |
+|---|---|---|---|
+| [80s Pop Drums](https://www.musicradar.com/news/sampleradar-free-80s-pop-drums-samples) (Cyclick Samples, SampleRadar) | direct zip, 60,380,073 bytes | "use the samples in your music in any way you like - all we ask is that you don't re-distribute them" | Four kits (kick, snare, clap, hats, toms, crashes, ride) and 32 snares through real 80s gated reverbs, 16-bit 44.1 kHz stereo |
+
+Not taken: SampleRadar's Classic synth-pop (280 MB, mostly synth loops) and Analogue drums (dry machines, not
+80s); Goldbaby and Synthwave Dojo packs (download pages or an e-mail form); `geikha/tidal-drum-machines` on
+GitHub (LinnDrum, DMX, 707, Simmons, but no licence: raw dumps of commercial machines).
+
+Unpacked: `Drum Kits/` and `Gated Snares/` only (about 16 MB), the tempo loops stay in the zip, which is deleted.
+The plugin maps the files per kit in `shared/modules/drums/SampleKits.cpp`; the rim pad plays the clap, kits
+without their own crash or ride borrow kit C's and D's. 80s gated uses `80PD_GatedSnare-04` (a 0.4 s gate) with kit A's
+kick and toms and kit D's hats and cymbals. Levelled with the real files: `DIESL_POP80_DIR=<folder>` runs the level test.

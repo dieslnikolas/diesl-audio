@@ -60,6 +60,24 @@ namespace chrome
         menu.addItem (about, "About " + pluginName + " " + dieslVersion);
     }
 
+    // The Sound kit's item in the main menu: says how much is missing, if anything ("SOUND KIT 3/10" on the kit's status).
+    inline juce::String kitMenuLabel (bool missing, const juce::String& status)
+    {
+        if (! missing)
+            return "Sound kit: downloads and checks";
+        return "Sound kit: " + status.fromLastOccurrenceOf (" ", false, false) + " downloaded, get the rest...";
+    }
+
+    // A red dot on the main menu button while the Sound kit misses something the presets need.
+    inline void paintMenuBadge (juce::Graphics& g, juce::Rectangle<int> menuButton)
+    {
+        const auto dot = juce::Rectangle<float> (9.0f, 9.0f).withCentre ({ (float) menuButton.getRight() - 6.0f, (float) menuButton.getY() + 7.0f });
+        g.setColour (palette::background);
+        g.fillEllipse (dot.expanded (2.0f));
+        g.setColour (palette::danger);
+        g.fillEllipse (dot);
+    }
+
     inline void showAbout (const juce::String& pluginName, const juce::String& description, juce::Component* over)
     {
         juce::String text;

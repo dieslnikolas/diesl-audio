@@ -49,6 +49,18 @@ int Engine::activeVoices() const
     return n;
 }
 
+Engine::EnvelopeView Engine::newestEnvelopes() const
+{
+    EnvelopeView view;
+    const Voice* newest = nullptr;
+    for (const auto& v : voices)
+        if (v.isActive() && (newest == nullptr || v.age > newest->age))
+            newest = &v;
+    if (newest != nullptr)
+        view = { (int) newest->amp.stage, (int) newest->filterEnv.stage, newest->amp.level, newest->filterEnv.level };
+    return view;
+}
+
 void Engine::handleMidi (const juce::MidiMessage& m)
 {
     if (m.isNoteOn())

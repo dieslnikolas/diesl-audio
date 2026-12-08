@@ -76,11 +76,6 @@ public:
         r.removeFromRight (10);
         cpuArea = r.removeFromRight (70);
         r.removeFromRight (10);
-        if (editor.kitButton != nullptr)
-        {
-            editor.kitButton->setBounds (r.removeFromRight (120).withSizeKeepingCentre (120, 34));
-            r.removeFromRight (10);
-        }
         tunerButton.setBounds (r.removeFromRight (44).withSizeKeepingCentre (42, 40));
         r.removeFromRight (6);
         lowLatencyButton.setBounds (r.removeFromRight (44).withSizeKeepingCentre (42, 40));
@@ -105,6 +100,13 @@ public:
     }
 
 private:
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        if (kitMissing)
+            chrome::paintMenuBadge (g, moreButton.getBounds());
+    }
+    bool kitMissing = false;
+
     void timerCallback() override
     {
         input.setLevel (processor.inputPeak.exchange (0.0f));
@@ -112,6 +114,11 @@ private:
         output.setSwitchActive (processor.getLimiterReduction() < -0.1f);
         tunerButton.setToggleState (editor.isTunerOpen(), juce::dontSendNotification);
         lowLatencyButton.setToggleState (processor.isLowLatency(), juce::dontSendNotification);
+        if (const bool missing = editor.kitButton != nullptr && editor.kitButton->isWarning(); missing != kitMissing)
+        {
+            kitMissing = missing;
+            repaint (moreButton.getBounds().expanded (4));
+        }
 
         const auto name = processor.getCurrentPreset();
         const auto label = (name.isEmpty() ? juce::String ("Unsaved settings") : name) + (processor.isDirty() ? "  *" : "");
@@ -245,7 +252,7 @@ private:
             groupMenu.addItem (40 + g, groups[g], true, processor.getRegistryLink().getGroup() == g);
         juce::PopupMenu menu;
         if (editor.kitPanel != nullptr)
-            menu.addItem (50, "Sound kit: downloads and checks");
+            menu.addItem (50, chrome::kitMenuLabel (editor.kitButton->isWarning(), editor.kitButton->getButtonText()));
         menu.addSubMenu ("Presets", presetsMenu);
         menu.addSubMenu ("Settings", settingsMenu);
         menu.addSubMenu ("Group in Diesl Mix", groupMenu);
@@ -399,8 +406,6 @@ ChainEditor::ChainEditor (ChainProcessor& p) : juce::AudioProcessorEditor (p), p
     }
     header = std::make_unique<Header> (*this, p);
     addAndMakeVisible (*header);
-    if (kitButton != nullptr)
-        header->addAndMakeVisible (*kitButton);
     std::vector<BlockStrip::Block> blocks;
     for (int i = 0; i < p.getNumModules(); ++i)
     {

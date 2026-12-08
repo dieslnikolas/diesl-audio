@@ -1,5 +1,8 @@
 #include "SynthModule.h"
 
+#include <complex>
+#include <optional>
+
 #include "shared/ui/Widgets.h"
 
 #include <map>
@@ -376,6 +379,22 @@ void SynthModule::updateArp()
     arpWasOn = on;
 }
 
+void SynthModule::publishLive()
+{
+    constexpr auto relaxed = std::memory_order_relaxed;
+    for (int i = 0; i < 2; ++i)
+    {
+        live.lfoPhase[i].store (engine.lfoPhaseNow (i), relaxed);
+        live.lfoValue[i].store (engine.lfoValue (i), relaxed);
+    }
+    const auto env = engine.newestEnvelopes();
+    live.ampStage.store (env.ampStage, relaxed);
+    live.ampLevel.store (env.ampLevel, relaxed);
+    live.filterStage.store (env.filterStage, relaxed);
+    live.filterLevel.store (env.filterLevel, relaxed);
+    live.voices.store (engine.activeVoices(), relaxed);
+}
+
 void SynthModule::playArpEvent (const synth::Arp::Event& e)
 {
     if (e.velocity > 0.0f)
@@ -434,6 +453,7 @@ void SynthModule::process (float* const* channels, int numChannels, int n)
         arpStepNow.store (arp.currentStep(), std::memory_order_relaxed);
     }
 
+    publishLive();
     float* stereo[2] { left, right };
     for (EffectModule* fx : { (EffectModule*) &chorus, (EffectModule*) &delay, (EffectModule*) &reverb })
         if (fx->isOn())
@@ -1563,42 +1583,438 @@ namespace
         return box;
     }
 
-    // One cycle of an oscillator as it is set now, Shape and wavetable included.
-    class OscPicture : public juce::Component, private juce::Timer
+    // The pictures above the sections: what the knobs do now, and what the sound does as it plays (the LFOs move,
+    // the envelopes follow the newest note, detuned copies drift against each other). Each repaints only when what
+    // it shows changes, at most 30 times a second.
+    class LivePicture : public juce::Component, private juce::Timer
     {
     public:
-        OscPicture (juce::AudioProcessorValueTreeState& s, int index, juce::Colour c) : state (s), osc (index), colour (c) { startTimerHz (15); }
-
-        void paint (juce::Graphics& g) override
+        LivePicture (juce::AudioProcessorValueTreeState& s, const SynthModule& m, juce::Colour c) : state (s), module (m), colour (c)
         {
-            auto v = [this] (const char* id) { return state.getRawParameterValue (id)->load(); };
-            const auto wave = (Wave) juce::roundToInt (v (SynthModule::ids::wave[osc]));
-            const int table = juce::roundToInt (v (SynthModule::ids::table[osc]));
-            const float shape = v (SynthModule::ids::shape[osc]), level = v (SynthModule::ids::level[osc]);
+            setInterceptsMouseClicks (false, false);
+            startTimerHz (30);
+        }
+
+    protected:
+        float v (const char* id) const { return state.getRawParameterValue (id)->load(); }
+        // A number that changes whenever the picture would; animated pictures add the time while they move.
+        virtual double signature() const = 0;
+        static double now() { return juce::Time::getMillisecondCounterHiRes() / 1000.0; }
+
+        juce::Rectangle<float> frame (juce::Graphics& g) const
+        {
             auto r = getLocalBounds().toFloat();
             g.setColour (palette::background);
             g.fillRoundedRectangle (r, 6.0f);
-            r = r.reduced (8.0f, 6.0f);
+            return r.reduced (8.0f, 6.0f);
+        }
+        void dot (juce::Graphics& g, juce::Point<float> p) const
+        {
+            g.setColour (colour.withAlpha (0.25f));
+            g.fillEllipse (juce::Rectangle<float> (14.0f, 14.0f).withCentre (p));
+            g.setColour (palette::text);
+            g.fillEllipse (juce::Rectangle<float> (6.0f, 6.0f).withCentre (p));
+        }
+
+        juce::AudioProcessorValueTreeState& state;
+        const SynthModule& module;
+        juce::Colour colour;
+
+    private:
+        void timerCallback() override
+        {
+            if (const double s = signature(); s != last)
+            {
+                last = s;
+                repaint();
+            }
+        }
+        double last = -1.0;
+    };
+
+    // One oscillator: its wave as set now, Shape and wavetable included, squeezed by Octave and Semi (one cycle at the
+    // note, two an octave up), and detuned copies (Fine, Unison) drifting against it as fast as they beat.
+    class OscPicture : public LivePicture
+    {
+    public:
+        OscPicture (juce::AudioProcessorValueTreeState& s, const SynthModule& m, int index, juce::Colour c) : LivePicture (s, m, c), osc (index) {}
+
+        void paint (juce::Graphics& g) override
+        {
+            using I = SynthModule::ids;
+            const auto wave = (Wave) juce::roundToInt (v (I::wave[osc]));
+            const int table = juce::roundToInt (v (I::table[osc]));
+            const float shape = v (I::shape[osc]), level = v (I::level[osc]);
+            const float cycles = juce::jlimit (0.5f, 4.0f, std::pow (2.0f, (v (I::octave[osc]) * 12.0f + v (I::semi[osc])) / 12.0f));
+            auto r = frame (g);
             g.setColour (palette::outline);
             g.drawHorizontalLine ((int) r.getCentreY(), r.getX(), r.getRight());
-            juce::Path p;
             const auto& tables = Wavetables::get();
-            for (int i = 0; i <= 200; ++i)
-            {
-                const float ph = (float) i / 200.0f;
-                const float y = wave == Wave::table ? tables.sample (table, shape, std::min (ph, 0.9999f), 3) : basicWave (wave, std::fmod (ph, 1.0f), 0.0f, shape);
-                const juce::Point<float> pt (r.getX() + ph * r.getWidth(), r.getCentreY() - 0.45f * r.getHeight() * y);
-                i == 0 ? p.startNewSubPath (pt) : p.lineTo (pt);
-            }
-            g.setColour (colour.withAlpha (level > 0.001f ? 1.0f : 0.3f));
-            g.strokePath (p, juce::PathStrokeType (2.0f));
+            auto path = [&] (float offset) {
+                juce::Path p;
+                for (int i = 0; i <= 240; ++i)
+                {
+                    const float x = (float) i / 240.0f, ph = std::fmod (x * cycles + offset + 8.0f, 1.0f);
+                    const float y = wave == Wave::table ? tables.sample (table, shape, std::min (ph, 0.9999f), 3) : basicWave (wave, ph, 0.0f, shape);
+                    const juce::Point<float> pt (r.getX() + x * r.getWidth(), r.getCentreY() - 0.42f * r.getHeight() * y);
+                    i == 0 ? p.startNewSubPath (pt) : p.lineTo (pt);
+                }
+                return p;
+            };
+            const float alpha = level > 0.001f ? 1.0f : 0.3f;
+            if (const float d = drift(); d != 0.0f)
+                for (float sign : { -1.0f, 1.0f })
+                {
+                    g.setColour (colour.withAlpha (0.28f * alpha));
+                    g.strokePath (path (sign * d), juce::PathStrokeType (1.5f));
+                }
+            g.setColour (colour.withAlpha (alpha));
+            g.strokePath (path (0.0f), juce::PathStrokeType (2.0f));
         }
 
     private:
-        void timerCallback() override { repaint(); }
-        juce::AudioProcessorValueTreeState& state;
+        // How far the detuned copies have slid, as a share of a cycle: a slowed-down picture of the beating.
+        float drift() const
+        {
+            using I = SynthModule::ids;
+            const float cents = std::abs (v (I::fine[osc])) + (v (I::unison) > 1.5f ? v (I::detune) : 0.0f);
+            if (cents < 0.05f)
+                return 0.0f;
+            return (float) std::fmod (now() * 0.04 * cents, 1.0) * 0.5f;
+        }
+        double signature() const override
+        {
+            using I = SynthModule::ids;
+            double s = 0.0;
+            for (const char* id : { I::wave[osc], I::table[osc], I::shape[osc], I::level[osc], I::octave[osc], I::semi[osc] })
+                s = s * 1.618 + v (id);
+            return s + drift() * 1000.0;
+        }
         int osc;
-        juce::Colour colour;
+    };
+
+    // Sub (a sine an octave below) and noise, as much of each as is set; the noise fizzes.
+    class SubNoisePicture : public LivePicture
+    {
+    public:
+        using LivePicture::LivePicture;
+        void paint (juce::Graphics& g) override
+        {
+            const float sub = v (SynthModule::ids::sub), noise = v (SynthModule::ids::noise);
+            auto r = frame (g);
+            juce::Path p;
+            juce::Random rng ((juce::int64) (now() * 12.0));
+            for (int i = 0; i <= 120; ++i)
+            {
+                const float x = (float) i / 120.0f;
+                const float y = sub * std::sin (juce::MathConstants<float>::twoPi * x) + noise * (rng.nextFloat() * 2.0f - 1.0f) * 0.6f;
+                const juce::Point<float> pt (r.getX() + x * r.getWidth(), r.getCentreY() - 0.42f * r.getHeight() * juce::jlimit (-1.0f, 1.0f, y));
+                i == 0 ? p.startNewSubPath (pt) : p.lineTo (pt);
+            }
+            g.setColour (colour.withAlpha (sub + noise > 0.001f ? 1.0f : 0.3f));
+            g.strokePath (p, juce::PathStrokeType (1.6f));
+        }
+
+    private:
+        double signature() const override
+        {
+            const float noise = v (SynthModule::ids::noise);
+            return v (SynthModule::ids::sub) * 7.0 + noise + (noise > 0.001f ? std::floor (now() * 12.0) : 0.0);
+        }
+    };
+
+    // The filter's response; while a note plays, a bright copy where the envelope has moved the cutoff to.
+    class FilterPicture : public LivePicture
+    {
+    public:
+        using LivePicture::LivePicture;
+        void paint (juce::Graphics& g) override
+        {
+            using I = SynthModule::ids;
+            auto r = frame (g);
+            const float cutoff = v (I::cutoff);
+            g.setColour (palette::outline);
+            for (float f : { 100.0f, 1000.0f, 10000.0f })
+                g.drawVerticalLine ((int) xFor (f, r), r.getY(), r.getBottom());
+            g.setColour (colour.withAlpha (0.35f));
+            g.strokePath (curve (cutoff, r), juce::PathStrokeType (1.5f));
+            const float moved = movedCutoff();
+            g.setColour (colour);
+            g.strokePath (curve (moved, r), juce::PathStrokeType (2.0f));
+        }
+
+    private:
+        float movedCutoff() const
+        {
+            const auto& live = module.getLive();
+            if (live.voices.load (std::memory_order_relaxed) == 0)
+                return v (SynthModule::ids::cutoff);
+            const float semis = v (SynthModule::ids::envAmount) * live.filterLevel.load (std::memory_order_relaxed);
+            return juce::jlimit (20.0f, 20000.0f, v (SynthModule::ids::cutoff) * std::pow (2.0f, semis / 12.0f));
+        }
+        static float xFor (float hz, juce::Rectangle<float> r)
+        {
+            return r.getX() + r.getWidth() * (std::log10 (hz / 20.0f) / 3.0f);
+        }
+        juce::Path curve (float fc, juce::Rectangle<float> r) const
+        {
+            const int type = juce::roundToInt (v (SynthModule::ids::filterType));
+            const float q = 0.7f + 9.0f * std::pow (v (SynthModule::ids::resonance), 2.0f);
+            juce::Path p;
+            for (int i = 0; i <= 120; ++i)
+            {
+                const float hz = 20.0f * std::pow (1000.0f, (float) i / 120.0f), w = hz / fc;
+                const std::complex<float> den (1.0f - w * w, w / q);
+                const std::complex<float> num = type == 0 ? std::complex<float> (1.0f) : type == 1 ? std::complex<float> (-w * w) : std::complex<float> (0.0f, w / q);
+                const float db = juce::Decibels::gainToDecibels (std::abs (num / den), -60.0f);
+                const float y = r.getY() + r.getHeight() * juce::jlimit (0.0f, 1.0f, (12.0f - db) / 48.0f);
+                const juce::Point<float> pt (xFor (hz, r), y);
+                i == 0 ? p.startNewSubPath (pt) : p.lineTo (pt);
+            }
+            return p;
+        }
+        double signature() const override
+        {
+            using I = SynthModule::ids;
+            return movedCutoff() + v (I::resonance) * 1.0e5 + v (I::filterType) * 1.0e6;
+        }
+    };
+
+    // An ADSR as set (times on a square-root scale, so short and long both show), the dot where the newest note is.
+    class EnvPicture : public LivePicture
+    {
+    public:
+        EnvPicture (juce::AudioProcessorValueTreeState& s, const SynthModule& m, juce::Colour c, bool filterEnvelope)
+            : LivePicture (s, m, c), filter (filterEnvelope) {}
+
+        void paint (juce::Graphics& g) override
+        {
+            auto r = frame (g);
+            const auto e = shape (r);
+            juce::Path p;
+            p.startNewSubPath (e.start);
+            p.lineTo (e.peak);
+            p.quadraticTo ({ e.peak.x, e.sustain.y }, e.sustain);
+            p.lineTo (e.held);
+            p.quadraticTo ({ e.held.x, e.end.y }, e.end);
+            auto fill = p;
+            fill.lineTo (e.start);
+            fill.closeSubPath();
+            g.setColour (colour.withAlpha (0.15f));
+            g.fillPath (fill);
+            g.setColour (colour);
+            g.strokePath (p, juce::PathStrokeType (2.0f));
+            if (const auto at = where (e, r); at.has_value())
+                dot (g, *at);
+        }
+
+    private:
+        struct Shape
+        {
+            juce::Point<float> start, peak, sustain, held, end;
+        };
+        const char* id (int k) const
+        {
+            using I = SynthModule::ids;
+            static const char* amp[] { I::attack, I::decay, I::sustain, I::release };
+            static const char* flt[] { I::fAttack, I::fDecay, I::fSustain, I::fRelease };
+            return filter ? flt[k] : amp[k];
+        }
+        Shape shape (juce::Rectangle<float> r) const
+        {
+            const float a = std::sqrt (std::max (1.0f, v (id (0)))), d = std::sqrt (std::max (1.0f, v (id (1)))),
+                        rel = std::sqrt (std::max (1.0f, v (id (3)))), hold = 0.25f * (a + d + rel) + 4.0f;
+            const float total = a + d + hold + rel, w = r.getWidth() / total, sus = v (id (2));
+            const float x0 = r.getX(), y0 = r.getBottom(), top = r.getY(), ys = y0 - sus * r.getHeight();
+            return { { x0, y0 }, { x0 + a * w, top }, { x0 + (a + d) * w, ys }, { x0 + (a + d + hold) * w, ys }, { r.getRight(), y0 } };
+        }
+        std::optional<juce::Point<float>> where (const Shape& e, juce::Rectangle<float> r) const
+        {
+            const auto& live = module.getLive();
+            const int stage = (filter ? live.filterStage : live.ampStage).load (std::memory_order_relaxed);
+            const float level = (filter ? live.filterLevel : live.ampLevel).load (std::memory_order_relaxed);
+            const float y = r.getBottom() - level * r.getHeight();
+            const float sus = v (id (2));
+            switch (stage)
+            {
+                case 1: return juce::Point<float> (e.start.x + level * (e.peak.x - e.start.x), y);
+                case 2:
+                {
+                    const float k = 1.0f - (level - sus) / std::max (1.0e-3f, 1.0f - sus);
+                    return juce::Point<float> (e.peak.x + juce::jlimit (0.0f, 1.0f, k) * (e.sustain.x - e.peak.x), y);
+                }
+                case 3: return juce::Point<float> ((e.sustain.x + e.held.x) * 0.5f, y);
+                case 4:
+                {
+                    const float k = 1.0f - level / std::max (1.0e-3f, std::max (sus, level));
+                    return juce::Point<float> (e.held.x + juce::jlimit (0.0f, 1.0f, k) * (e.end.x - e.held.x), y);
+                }
+                default: return std::nullopt;
+            }
+        }
+        double signature() const override
+        {
+            const auto& live = module.getLive();
+            double s = 0.0;
+            for (int k = 0; k < 4; ++k)
+                s = s * 1.618 + v (id (k));
+            return s + (filter ? live.filterLevel : live.ampLevel).load (std::memory_order_relaxed) * 1.0e6
+                   + (filter ? live.filterStage : live.ampStage).load (std::memory_order_relaxed) * 1.0e7;
+        }
+        bool filter;
+    };
+
+    // One LFO cycle in its shape, as tall as Amount (a faint outline at 0), the dot where it is now.
+    class LfoPicture : public LivePicture
+    {
+    public:
+        LfoPicture (juce::AudioProcessorValueTreeState& s, const SynthModule& m, int index, juce::Colour c) : LivePicture (s, m, c), lfo (index) {}
+
+        void paint (juce::Graphics& g) override
+        {
+            auto r = frame (g);
+            const float amount = v (SynthModule::ids::lfoAmount[lfo]), height = 0.15f + 0.85f * amount;
+            g.setColour (palette::outline);
+            g.drawHorizontalLine ((int) r.getCentreY(), r.getX(), r.getRight());
+            juce::Path p;
+            for (int i = 0; i <= 160; ++i)
+            {
+                const float x = (float) i / 160.0f;
+                const juce::Point<float> pt (r.getX() + x * r.getWidth(), r.getCentreY() - 0.45f * r.getHeight() * height * value (x));
+                i == 0 ? p.startNewSubPath (pt) : p.lineTo (pt);
+            }
+            g.setColour (colour.withAlpha (amount > 0.001f ? 1.0f : 0.35f));
+            g.strokePath (p, juce::PathStrokeType (2.0f));
+            const auto& live = module.getLive();
+            const float phase = live.lfoPhase[lfo].load (std::memory_order_relaxed), now = live.lfoValue[lfo].load (std::memory_order_relaxed);
+            dot (g, { r.getX() + phase * r.getWidth(), r.getCentreY() - 0.45f * r.getHeight() * height * now });
+        }
+
+    private:
+        float value (float x) const
+        {
+            switch (juce::roundToInt (v (SynthModule::ids::lfoShape[lfo])))
+            {
+                case 0: return std::sin (juce::MathConstants<float>::twoPi * x);
+                case 1: return 1.0f - 4.0f * std::abs (x - 0.5f);
+                case 2: return x < 0.5f ? 1.0f : -1.0f;
+                default:
+                {
+                    static const float steps[] { 0.6f, -0.3f, 0.9f, -0.8f, 0.1f, -0.5f, 0.4f, -0.1f };
+                    return steps[std::min (7, (int) (x * 8.0f))];
+                }
+            }
+        }
+        double signature() const override
+        {
+            const auto& live = module.getLive();
+            return live.lfoPhase[lfo].load (std::memory_order_relaxed) * 1000.0 + v (SynthModule::ids::lfoShape[lfo]) * 1.0e4
+                   + v (SynthModule::ids::lfoAmount[lfo]) * 1.0e5;
+        }
+        int lfo;
+    };
+
+    // The unison copies across the stereo field (Width) and in pitch (Detune), and eight lights for the voices playing.
+    class VoicesPicture : public LivePicture
+    {
+    public:
+        using LivePicture::LivePicture;
+        void paint (juce::Graphics& g) override
+        {
+            using I = SynthModule::ids;
+            auto r = frame (g);
+            auto lights = r.removeFromRight (34.0f);
+            r.removeFromRight (8.0f);
+            const int unison = juce::roundToInt (v (I::unison));
+            const float width = v (I::width), detune = v (I::detune);
+            g.setColour (palette::outline);
+            g.drawVerticalLine ((int) r.getCentreX(), r.getY(), r.getBottom());
+            g.drawHorizontalLine ((int) r.getCentreY(), r.getX(), r.getRight());
+            for (int k = 0; k < unison; ++k)
+            {
+                const float spread = synth::Engine::unisonSpread (k, unison);
+                const float x = r.getCentreX() + 0.45f * r.getWidth() * spread * width;
+                const float y = r.getCentreY() - 0.42f * r.getHeight() * spread * juce::jlimit (0.0f, 1.0f, detune / 50.0f);
+                g.setColour (colour.withAlpha (0.25f));
+                g.fillEllipse (juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ x, y }));
+                g.setColour (colour);
+                g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ x, y }));
+            }
+            const int playing = module.getLive().voices.load (std::memory_order_relaxed);
+            const float cell = lights.getHeight() / 4.0f;
+            for (int i = 0; i < synth::Engine::maxVoices; ++i)
+            {
+                const auto led = juce::Rectangle<float> (lights.getX() + (float) (i % 2) * 17.0f, lights.getY() + (float) (i / 2) * cell, 14.0f, cell - 3.0f);
+                g.setColour (i < playing ? colour : palette::panelRaised);
+                g.fillRoundedRectangle (led, 2.0f);
+            }
+        }
+
+    private:
+        double signature() const override
+        {
+            using I = SynthModule::ids;
+            return v (I::unison) + v (I::width) * 10.0 + v (I::detune) * 1000.0 + module.getLive().voices.load (std::memory_order_relaxed) * 1.0e6;
+        }
+    };
+
+    // The effects as a timeline: the chorus wobbles, the echoes fall away by Repeats, the room's tail by Size.
+    class EffectsPicture : public LivePicture
+    {
+    public:
+        using LivePicture::LivePicture;
+        void paint (juce::Graphics& g) override
+        {
+            auto r = frame (g);
+            const bool chorusOn = v (ChorusModule::ids::on) > 0.5f, delayOn = v (DelayModule::ids::on) > 0.5f, reverbOn = v (ReverbModule::ids::on) > 0.5f;
+            // The room: a tail from the start, as long as Size, as tall as its mix.
+            const float size = v (ReverbModule::ids::size), rmix = v (ReverbModule::ids::mix);
+            juce::Path tail;
+            tail.startNewSubPath (r.getBottomLeft());
+            const float len = r.getWidth() * (0.3f + 0.7f * size), top = r.getHeight() * juce::jlimit (0.1f, 1.0f, 0.2f + 1.6f * rmix);
+            for (int i = 0; i <= 60; ++i)
+            {
+                const float x = (float) i / 60.0f;
+                tail.lineTo (r.getX() + x * len, r.getBottom() - top * std::exp (-4.0f * x));
+            }
+            tail.lineTo (r.getX() + len, r.getBottom());
+            tail.closeSubPath();
+            g.setColour (juce::Colour (ReverbModule::info.colour).withAlpha (reverbOn ? 0.3f : 0.08f));
+            g.fillPath (tail);
+            // The echoes.
+            const float fb = v (DelayModule::ids::feedback), dmix = v (DelayModule::ids::mix);
+            g.setColour (palette::text.withAlpha (0.7f));
+            g.fillRect (juce::Rectangle<float> (r.getX(), r.getY(), 3.0f, r.getHeight()));
+            float h = juce::jlimit (0.15f, 1.0f, 0.2f + 1.6f * dmix);
+            for (int k = 1; k <= 8 && h > 0.03f; ++k, h *= fb)
+            {
+                const float x = r.getX() + (float) k * r.getWidth() / 8.5f;
+                g.setColour (juce::Colour (DelayModule::info.colour).withAlpha (delayOn ? 0.9f : 0.2f));
+                g.fillRect (juce::Rectangle<float> (x, r.getBottom() - h * r.getHeight(), 3.0f, h * r.getHeight()));
+            }
+            // The chorus: a wobbling line along the top.
+            const float cmix = v (ChorusModule::ids::mix);
+            juce::Path wobble;
+            const double t = chorusOn ? now() : 0.0;
+            for (int i = 0; i <= 80; ++i)
+            {
+                const float x = (float) i / 80.0f;
+                const float y = r.getY() + 5.0f + 4.0f * cmix * (float) std::sin (juce::MathConstants<double>::twoPi * (x * 3.0 + t * 0.6));
+                i == 0 ? wobble.startNewSubPath (r.getX() + x * r.getWidth(), y) : wobble.lineTo (r.getX() + x * r.getWidth(), y);
+            }
+            g.setColour (juce::Colour (ChorusModule::info.colour).withAlpha (chorusOn ? 0.9f : 0.2f));
+            g.strokePath (wobble, juce::PathStrokeType (1.5f));
+        }
+
+    private:
+        double signature() const override
+        {
+            double s = 0.0;
+            for (const char* id : { ChorusModule::ids::on, ChorusModule::ids::mix, DelayModule::ids::on, DelayModule::ids::feedback,
+                                    DelayModule::ids::mix, ReverbModule::ids::on, ReverbModule::ids::size, ReverbModule::ids::mix })
+                s = s * 1.618 + v (id);
+            return s + (v (ChorusModule::ids::on) > 0.5f ? std::floor (now() * 30.0) * 1.0e3 : 0.0);
+        }
     };
 
     // The arp's step pattern: one cell per step, a bar as long as the gate (tall for an accent, none for a rest), the
@@ -1855,7 +2271,7 @@ namespace
             for (int o = 0; o < 2; ++o)
             {
                 auto* osc = section (0, s, m, o == 0 ? "OSC 1" : "OSC 2", pink, 5);
-                osc->picture (std::make_unique<OscPicture> (s, o, pink), 72);
+                osc->picture (std::make_unique<OscPicture> (s, m, o, pink), 64);
                 osc->choice (0, I::wave[o], SynthModule::waveNames());
                 osc->choice (0, I::table[o], Wavetables::names());
                 osc->knob (I::octave[o], "Octave");
@@ -1865,7 +2281,7 @@ namespace
                 osc->knob (I::level[o], "Level");
             }
             auto* arpeggio = section (0, s, m, "ARP", amber, 6);
-            arpeggio->picture (std::make_unique<ArpGrid> (s, m, amber), 72);
+            arpeggio->picture (std::make_unique<ArpGrid> (s, m, amber), 64);
             arpeggio->toggle (0, I::arpOn, "ARP");
             arpeggio->toggle (0, I::arpHold, "HOLD");
             arpeggio->choice (0, I::arpMode, SynthModule::arpModeNames());
@@ -1875,10 +2291,12 @@ namespace
             arpeggio->knob (I::arpSteps, "Steps");
 
             auto* extra = section (1, s, m, "SUB / NOISE", pink, 2);
+            extra->picture (std::make_unique<SubNoisePicture> (s, m, pink), 48);
             extra->knob (I::sub, "Sub");
             extra->knob (I::noise, "Noise");
 
             auto* filter = section (1, s, m, "FILTER", cyan, 5);
+            filter->picture (std::make_unique<FilterPicture> (s, m, cyan), 48);
             filter->choice (0, I::filterType, { "Low-pass", "High-pass", "Band-pass" });
             filter->knob (I::cutoff, "Cutoff");
             filter->knob (I::resonance, "Reso");
@@ -1886,11 +2304,13 @@ namespace
             filter->knob (I::keyTrack, "Key");
             filter->knob (I::envAmount, "Env");
             auto* fenv = section (1, s, m, "FILTER ENVELOPE", cyan, 4);
+            fenv->picture (std::make_unique<EnvPicture> (s, m, cyan, true), 48);
             fenv->knob (I::fAttack, "Attack");
             fenv->knob (I::fDecay, "Decay");
             fenv->knob (I::fSustain, "Sustain");
             fenv->knob (I::fRelease, "Release");
             auto* amp = section (1, s, m, "AMP", amber, 6);
+            amp->picture (std::make_unique<EnvPicture> (s, m, amber, false), 48);
             amp->knob (I::attack, "Attack");
             amp->knob (I::decay, "Decay");
             amp->knob (I::sustain, "Sustain");
@@ -1901,6 +2321,7 @@ namespace
             for (int i = 0; i < 2; ++i)
             {
                 auto* lfo = section (2, s, m, i == 0 ? "LFO 1" : "LFO 2", violet, 3);
+                lfo->picture (std::make_unique<LfoPicture> (s, m, i, violet), 48);
                 lfo->choice (0, I::lfoShape[i], { "Sine", "Triangle", "Square", "Random" });
                 lfo->choice (0, I::lfoTarget[i], { "Pitch", "Cutoff", "Shape", "Volume", "Pan" });
                 lfo->toggle (1, I::lfoSync[i], "SYNC");
@@ -1909,12 +2330,14 @@ namespace
                 lfo->knob (I::lfoAmount[i], "Amount");
             }
             auto* voice = section (2, s, m, "VOICES", violet, 4);
+            voice->picture (std::make_unique<VoicesPicture> (s, m, violet), 48);
             voice->choice (0, I::mode, { "Poly", "Mono", "Legato" });
             voice->knob (I::unison, "Unison");
             voice->knob (I::detune, "Detune");
             voice->knob (I::width, "Width");
             voice->knob (I::glide, "Glide");
             auto* fx = section (2, s, m, "EFFECTS", juce::Colour (ReverbModule::info.colour), 5);
+            fx->picture (std::make_unique<EffectsPicture> (s, m, juce::Colour (ReverbModule::info.colour)), 48);
             fx->toggle (0, ChorusModule::ids::on, "CHORUS");
             fx->toggle (0, DelayModule::ids::on, "DELAY");
             fx->toggle (0, ReverbModule::ids::on, "REVERB");

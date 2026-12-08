@@ -2,6 +2,18 @@
 
 ## 2026-12-08
 
+- **Diesl Drums: real 80s kits for synthwave.** Five new kits from the free **80s Pop Drums** pack (Cyclick
+  Samples via MusicRadar, an optional 58 MB row in the Sound kit): **80s pop A-D** (four drum machines) and **80s
+  gated** (a snare through a real 80s gated reverb). Each hit's stereo is split into close and overheads and gets a
+  short room, so the Overheads, Room and pad knobs work as on every kit. **Darksynth** and **Midnight** now use
+  them; new presets **Gated 80s**, **80s pop**, **80s machine**, **80s roomy**. All levelled to the other kits.
+- **Diesl Synth: live pictures in every section.** The oscillators squeeze with Octave / Semi and show their detuned
+  copies drifting as they beat (Fine, Unison); the filter shows its curve and where the envelope moves the cutoff;
+  both envelopes show their shape with a dot that follows the newest note; the LFOs run along their shape; Voices
+  shows the unison copies across the stereo field and a light per playing voice; Effects shows the chorus wobble,
+  the echoes falling away and the room's tail.
+- **Sound kit button gone from the headers.** It lives in the main menu (with how much is downloaded); a red dot on
+  the menu button says when something the presets need is missing.
 - **One look for every plugin** (`docs/UI.md`). Every Diesl window now has the same frame: the header with the
   plugin name, its actions, **CPU / RAM / LAT**, **IN and OUT gain with meters** (new in the single plugins, -24 to
   +24 dB; the Synth and Drums have OUT only) and the **main menu** on the right with the same **Links** in every

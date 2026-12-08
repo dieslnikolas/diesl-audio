@@ -76,8 +76,12 @@ public:
     void loadExtraState (const juce::XmlElement& xml) override { reverb.loadExtraState (xml); }
 
     // The acoustic kit is the one download: its row in the Sound kit installs it; once there it loads.
-    KitItems getKitItems() const override { return { acousticKitItem() }; }
+    KitItems getKitItems() const override { return { acousticKitItem(), sampleKitItem() }; }
     static KitItem acousticKitItem();
+    // The 80s Pop Drums download (optional): the 80s kits A-D and 80s gated.
+    static KitItem sampleKitItem();
+    // The sample kits from another folder (the tests' small copy).
+    void setSampleKitFolder (const juce::File&);
     void kitChanged() override;
 
     // The knobs as the engine takes them.
@@ -119,6 +123,7 @@ private:
     void setStatus (KitState, float progress, const juce::String& message = {});
     void runLoad (const juce::File& folder);
     void runMake (drums::KitChoice);
+    void runLoadSamples (drums::KitChoice, const juce::File& folder);
     void swapIn (std::shared_ptr<const drums::Kit>);
     void parameterChanged (const juce::String&, float) override { triggerAsyncUpdate(); }
     void handleAsyncUpdate() override;
@@ -145,6 +150,7 @@ private:
     std::atomic<float>* master = nullptr, *overheads = nullptr, *room = nullptr, *kitParam = nullptr, *notesParam = nullptr;
     std::atomic<int> shownChoice { -1 }; // the kit loaded or loading
     juce::File acousticFolder;           // where the acoustic kit is read from (the library's, or the tests')
+    juce::File sampleFolder;             // the same for the 80s Pop Drums kits
     struct Pad
     {
         std::atomic<float>* on = nullptr, *level = nullptr, *pan = nullptr, *tune = nullptr, *decay = nullptr;

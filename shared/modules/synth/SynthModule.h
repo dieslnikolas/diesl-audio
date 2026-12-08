@@ -109,7 +109,7 @@ public:
 
     void setTempo (double bpm) override;
     double getTailSeconds() const override { return 15.0 + delay.getTailSeconds(); }
-    juce::Point<int> getEditorSize() const override { return { 1380, 840 }; }
+    juce::Point<int> getEditorSize() const override { return { 1380, 910 }; }
     size_t getMemoryEstimate (double rate) const override;
     void saveExtraState (juce::XmlElement& xml) const override { reverb.saveExtraState (xml); }
     void loadExtraState (const juce::XmlElement& xml) override { reverb.loadExtraState (xml); }
@@ -119,12 +119,21 @@ public:
     const synth::Engine& getEngine() const { return engine; }
     // The arp step that plays now, -1 when the arp is quiet (any thread; for the step lights).
     int getArpStep() const { return arpStepNow.load (std::memory_order_relaxed); }
+    // What the page animates: the LFOs, the newest note's envelopes, how many voices sound. Written after each block.
+    struct Live
+    {
+        std::atomic<float> lfoPhase[2] {}, lfoValue[2] {}, ampLevel { 0.0f }, filterLevel { 0.0f };
+        std::atomic<int> ampStage { 0 }, filterStage { 0 }, voices { 0 };
+    };
+    const Live& getLive() const { return live; }
 
 private:
     synth::Engine engine;
     synth::Arp arp;
     bool arpWasOn = false;
     std::atomic<int> arpStepNow { -1 };
+    Live live;
+    void publishLive();
     void updateArp();
     void playArpEvent (const synth::Arp::Event&);
     ChorusModule chorus;

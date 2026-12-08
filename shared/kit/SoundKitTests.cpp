@@ -53,7 +53,8 @@ TEST ("sound kit: every plugin brings its own rows, and only its own")
         if (e != nullptr && e->getKitPanel() != nullptr)
         {
             const auto& items = e->getKitPanel()->getItems();
-            CHECK (idsOf (items) == juce::StringArray ({ "drskit" }));
+            CHECK (idsOf (items) == juce::StringArray ({ "drskit", "pop80" }));
+            CHECK (items[1].optional && items[1].bytes > 50000000);
             CHECK (items[0].type == KitItem::Type::archive && items[0].bytes > 1000000000 && ! items[0].optional);
             CHECK (items[0].install != nullptr && items[0].isInstalled != nullptr);
         }

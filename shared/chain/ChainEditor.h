@@ -57,7 +57,7 @@ private:
     std::unique_ptr<BlockPresetBar> blockPresets;
     std::unique_ptr<juce::Component> page;
     std::unique_ptr<TunerOverlay> tuner;
-    std::unique_ptr<SoundKitButton> kitButton; // in the header
+    std::unique_ptr<SoundKitButton> kitButton; // not shown: its status labels the menu item and the red dot
     std::unique_ptr<SoundKitPanel> kitPanel;
     UnsavedPanel unsavedPanel;
     std::unique_ptr<FooterBar> footer;
