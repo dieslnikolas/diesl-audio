@@ -14,7 +14,7 @@ using namespace drums;
 
 const ModuleInfo DrumsModule::info {
     "Drums", "DRUMS", "Diesl Drums",
-    "An acoustic kit and three electronic ones (House, Synthwave, Ambient) on the General MIDI drum map: a pad per piece, overheads and room, a kit bus.",
+    "An acoustic kit and four electronic ones (House, Synthwave, Ambient, Lo-fi) on the General MIDI drum map: a pad per piece, overheads and room, a kit bus.",
     ids::on, 0xfff2b134
 };
 
@@ -86,7 +86,7 @@ juce::String DrumsModule::help (const juce::String& id)
         return "The room mics further back: more makes the kit bigger and further away, less makes it dry and close.";
     if (id == ids::kit)
         return "Which kit plays: the acoustic DRSKit (a download, in the Sound kit) or one of the electronic kits the plugin "
-               "makes itself: House (909-style), Synthwave (80s, gated snare, Simmons toms), Ambient (soft and deep).";
+               "makes itself: House (909-style), Synthwave (80s, gated snare, Simmons toms), Ambient (soft and deep), Lo-fi (dusty and crushed, like a sampled record).";
     if (id == ids::notes)
         return "Where the drum map starts. GM puts the kick on 36 (C2 in Reaper), snare 38 (D), hi-hats 42 / 44 / 46 (F#, G#, A#); "
                "an octave up moves the whole map, for a keyboard or a groove that starts the kick on C3 or C4.";
@@ -512,12 +512,21 @@ std::vector<FactoryBlockPreset> DrumsModule::factoryPresets()
         preset ("Darksynth", "Synthwave", "hard and crushed, a tighter room: for dark, violent 80s action tracks",
                 { { ids::kit, (float) KitChoice::synthwave }, { ids::room, 0.6f }, { pad (ids::level, P::hihat), -2.0f },
                   { E::on, 1 }, { E::lowCut, 30 }, { E::high, 1.5f },
-                  { B::on, 1 }, { B::punch, 0.8f }, { B::smash, 0.6f }, { B::mix, 0.45f }, { ids::master, -2.0f } }),
+                  { B::on, 1 }, { B::punch, 0.8f }, { B::smash, 0.6f }, { B::mix, 0.45f }, { ids::master, -2.5f } }),
         preset ("Midnight", "Synthwave", "warm and nostalgic: a softer machine in a long plate, for sunset songs",
                 { { ids::kit, (float) KitChoice::synthwave }, { ids::room, 1.0f }, { pad (ids::level, P::hihat), -5.0f },
                   { E::on, 1 }, { E::lowCut, 30 }, { E::high, -1.0f },
                   { B::on, 1 }, { B::punch, 0.25f }, { B::smash, 0.2f }, { B::mix, 0.25f },
                   { R::on, 1 }, { R::size, 0.75f }, { R::decay, 3.0f }, { R::predelay, 40 }, { R::mix, 0.18f }, { ids::master, 2.0f } }),
+        preset ("Lo-fi", "Lo-fi", "dusty and crushed, a small dark room: for chill beats and bedroom songs",
+                { { ids::kit, (float) KitChoice::lofi }, { ids::room, 0.8f }, { pad (ids::level, P::hihat), -4.0f },
+                  { E::on, 1 }, { E::lowCut, 40 }, { E::highCut, 9000 },
+                  { B::on, 1 }, { B::punch, 0.3f }, { B::smash, 0.4f }, { B::mix, 0.3f }, { ids::master, 0.0f } }),
+        preset ("Dusty tape", "Lo-fi", "darker and squashed, the hats far back: an old cassette of a drum break",
+                { { ids::kit, (float) KitChoice::lofi }, { ids::room, 1.1f }, { ids::overheads, 0.7f },
+                  { pad (ids::level, P::hihat), -7.0f }, { pad (ids::tune, P::snare), -1.0f },
+                  { E::on, 1 }, { E::lowCut, 50 }, { E::high, -3.0f }, { E::highCut, 6500 },
+                  { B::on, 1 }, { B::punch, 0.2f }, { B::smash, 0.6f }, { B::mix, 0.4f }, { ids::master, 0.0f } }),
         preset ("Ambient", "Ambient", "soft and deep, a long dark room: for slow, airy songs",
                 { { ids::kit, (float) KitChoice::ambient }, { ids::room, 1.0f }, { pad (ids::level, P::hihat), -2.0f },
                   { R::on, 1 }, { R::size, 0.8f }, { R::decay, 4.0f }, { R::predelay, 20 }, { R::mix, 0.25f },

@@ -25,7 +25,7 @@ ReverbModule::~ReverbModule()
 void ReverbModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout) const
 {
     for (auto id : { ids::on, ids::size, ids::decay, ids::predelay, ids::tone, ids::lowCut, ids::highCut, ids::mix, ids::mode, ids::duck,
-                     ids::duckRelease })
+                     ids::duckRelease, ids::gate })
         addParameter (layout, id);
     if (returnAvailable)
         addParameter (layout, ids::wetOnly);
@@ -59,6 +59,9 @@ void ReverbModule::addParameter (juce::AudioProcessorValueTreeState::ParameterLa
                   [] (float v, int) { return v < 0.05f ? juce::String ("Off") : "-" + juce::String (v, 1) + " dB"; });
     else if (id == ids::duckRelease)
         addFloat (layout, ids::duckRelease, "Reverb Duck Release", skewed (50.0f, 2000.0f, 400.0f), 400.0f, formatMs);
+    else if (id == ids::gate)
+        addFloat (layout, ids::gate, "Reverb Gate", Range (0.0f, 800.0f, 1.0f), 0.0f,
+                  [] (float v, int) { return v < 1.0f ? juce::String ("Off") : formatMs (v, 0); });
     else if (id == ids::wetOnly)
         addBool (layout, ids::wetOnly, "Reverb Return", false);
     else
@@ -78,6 +81,8 @@ juce::String ReverbModule::help (const juce::String& id)
         { ids::duck, "Ducking: while you sing, the reverb tail is turned down by this much, and it blooms in the gaps. "
                      "Keeps a big space without washing out the words. 6-10 dB is typical on a vocal." },
         { ids::duckRelease, "How fast the tail comes back after a phrase. Short pumps with the words, long swells in slowly." },
+        { ids::gate, "Gated reverb, the 80s snare: each hit opens a big tail that stops dead this many ms later instead of "
+                     "fading. 200-400 ms on a snare or toms. Off: the tail rings out as usual." },
         { ids::wetOnly, "Return: only the reverb, no dry sound. For an FX return track that the other tracks send to." },
         { ids::mode, "Algorithmic: a smooth synthetic room you can shape freely. Real space: a measured room, hall or "
                      "cathedral from the OpenAIR library (download them in the Sound kit)." },
@@ -100,6 +105,7 @@ void ReverbModule::attach (juce::AudioProcessorValueTreeState& s)
     duck = param (s, ids::duck);
     duckRelease = param (s, ids::duckRelease);
     wetOnly = s.getRawParameterValue (ids::wetOnly);
+    gateMs = s.getRawParameterValue (ids::gate);
 }
 
 void ReverbModule::prepare (double sr, int maxBlock, int)
@@ -112,6 +118,7 @@ void ReverbModule::prepare (double sr, int maxBlock, int)
     dryR.assign ((size_t) maxBlock, 0.0f);
     duckGains.assign ((size_t) maxBlock, 1.0f);
     ducker.prepare (sr);
+    wetGate.prepare (sr);
     lastMode = -1;
 }
 
@@ -120,6 +127,7 @@ void ReverbModule::reset()
     reverb.reset();
     space.reset();
     ducker.reset();
+    wetGate.reset();
 }
 
 void ReverbModule::process (float* const* channels, int numChannels, int n)
@@ -150,6 +158,16 @@ void ReverbModule::process (float* const* channels, int numChannels, int n)
     }
     else
         ducker.current.store (0.0f, std::memory_order_relaxed);
+    // Gate: the tail stops dead after each hit (on top of the ducking, if any).
+    if (const float g = gateMs != nullptr ? gateMs->load() : 0.0f; g >= 1.0f)
+    {
+        if (gains == nullptr)
+            std::fill (duckGains.begin(), duckGains.begin() + n, 1.0f);
+        wetGate.apply (left, right, n, g, duckGains.data());
+        gains = duckGains.data();
+    }
+    else
+        wetGate.reset();
     if (m == 0)
     {
         reverb.setCuts (val (lowCut), val (highCut));
@@ -437,7 +455,12 @@ public:
         const float duckDb = v (ReverbModule::ids::duck), duckRelease = v (ReverbModule::ids::duckRelease) * 0.001f;
         const bool ducking = duckDb > 0.05f;
         const float phrase = span * 0.3f;
+        // Gate: the tail stops dead the gate time after the hit (drawn as a cliff).
+        const auto* gateParam = state.getRawParameterValue (ReverbModule::ids::gate);
+        const float gate = gateParam != nullptr ? gateParam->load() * 0.001f : 0.0f;
         auto duckAt = [=] (float t) {
+            if (gate > 0.0005f && t > gate + 0.03f)
+                return 120.0f;
             if (! ducking)
                 return 0.0f;
             return t <= phrase ? duckDb : duckDb * std::exp (-4.6f * (t - phrase) / std::max (0.02f, duckRelease));
@@ -475,6 +498,8 @@ public:
                    << (space.rt60 < space.naturalRt60 - 0.01f ? " (the space: " + juce::String (space.naturalRt60, 2) + " s)" : juce::String (" (as measured)"));
         if (v (ReverbModule::ids::duck) > 0.05f)
             header << "   DUCK -" << juce::String (module.getDuckDb(), 1) << " dB";
+        if (gate > 0.0005f)
+            header << "   GATE " << juce::String (juce::roundToInt (gate * 1000.0f)) << " ms";
         g.drawText (header, area.withHeight (14.0f), juce::Justification::topRight);
 
         // The reverb's EQ over the same picture: which frequencies ring (frequency axis along the top).
@@ -782,6 +807,7 @@ private:
                 { ReverbModule::ids::size, "Size" }, { ReverbModule::ids::decay, "Decay" }, { ReverbModule::ids::predelay, "Pre-delay" },
                 { ReverbModule::ids::tone, "Tone" }, { ReverbModule::ids::lowCut, "Low cut" }, { ReverbModule::ids::highCut, "High cut" },
                 { ReverbModule::ids::mix, "Mix" }, { ReverbModule::ids::duck, "Duck" }, { ReverbModule::ids::duckRelease, "Release" },
+                { ReverbModule::ids::gate, "Gate" },
             };
             for (auto [id, label] : knobIds)
                 addAndMakeVisible (knobs.add (new Knob (state, id, label, colour, ReverbModule::help (id))));
@@ -870,6 +896,14 @@ std::vector<FactoryBlockPreset> ReverbModule::factoryPresets()
         { "Vocal plate ducked", { { ids::size, 0.5f }, { ids::decay, 2.2f }, { ids::predelay, 40 }, { ids::tone, 8000 },
                                   { ids::lowCut, 300 }, { ids::highCut, 10000 }, { ids::mix, 0.25f }, { ids::duck, 8 }, { ids::duckRelease, 400 } },
           "Vox", "big tail in the gaps, clear words" },
+        // Gated (the 80s snare): a big bright room that stops dead.
+        { "Gated snare", { { ids::size, 0.7f }, { ids::decay, 2.5f }, { ids::predelay, 5 }, { ids::tone, 9000 }, { ids::lowCut, 200 },
+                           { ids::highCut, 12000 }, { ids::mix, 0.35f }, { ids::gate, 280 } }, "Drums", "the 80s snare: big, then cut" },
+        { "Gated toms", { { ids::size, 0.8f }, { ids::decay, 3.0f }, { ids::predelay, 5 }, { ids::tone, 7000 }, { ids::lowCut, 120 },
+                          { ids::highCut, 10000 }, { ids::mix, 0.3f }, { ids::gate, 400 } }, "Drums", "huge toms for the fill" },
+        { "Gated return", { { ids::size, 0.75f }, { ids::decay, 2.5f }, { ids::predelay, 5 }, { ids::tone, 8000 }, { ids::lowCut, 200 },
+                            { ids::highCut, 11000 }, { ids::mix, 1.0f }, { ids::wetOnly, 1.0f }, { ids::gate, 300 } },
+          "Bus", "gated room as an FX return for the snare send" },
         // Real space (#7): the OpenAIR spaces of the sound kit, as measured (Size 50 %, Decay at the top).
         { "Real room", { { ids::mode, 1 }, { ids::size, 0.5f }, { ids::decay, 10 }, { ids::predelay, 0 },
                          { ids::tone, 8000 }, { ids::lowCut, 150 }, { ids::highCut, 12000 }, { ids::mix, 0.15f } },

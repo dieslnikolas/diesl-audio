@@ -500,7 +500,7 @@ TEST ("drums: the Kit parameter switches kits, every electronic preset plays the
     ModuleProcessor p (std::make_unique<DrumsModule>());
     auto& drums = drumsOf (p);
     BlockPresets presets (p.getState(), BlockPresetSpec::forModule (p.getModule()), presetRoot());
-    for (const char* name : { "House", "Deep house", "Synthwave", "Outrun", "Ambient", "Low roar" })
+    for (const char* name : { "House", "Deep house", "Synthwave", "Outrun", "Darksynth", "Midnight", "Ambient", "Low roar", "Lo-fi", "Dusty tape" })
     {
         CHECK (presets.load (name));
         drums.applyPendingKitChange();

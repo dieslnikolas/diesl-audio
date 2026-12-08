@@ -172,6 +172,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     ReverbModule::addParameter (layout, ids::revDuckRelease);
     // Dynamic EQ bands.
     EqModule::addDynamicParameters (layout);
+    // Gated reverb.
+    ReverbModule::addParameter (layout, ReverbModule::ids::gate);
 
     return layout;
 }

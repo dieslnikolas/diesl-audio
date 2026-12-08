@@ -219,6 +219,40 @@ TEST ("ducking: the reverb and delay tails dip while the dry sound plays and blo
     }
 }
 
+TEST ("reverb gate: a hit opens a big tail that stops dead after the gate time, off leaves it ringing")
+{
+    // A snare-like hit: 30 ms of decaying noise, then silence.
+    auto hit = [] {
+        std::vector<float> v (48000, 0.0f);
+        juce::Random rng (3);
+        for (int i = 0; i < 1440; ++i)
+            v[(size_t) i] = 0.5f * (rng.nextFloat() * 2.0f - 1.0f) * (1.0f - (float) i / 1440.0f);
+        return v;
+    };
+    auto run = [&] (float gateMs) {
+        ModuleProcessor p (std::make_unique<ReverbModule>());
+        setParam (p.getState(), ReverbModule::ids::on, 1.0f);
+        setParam (p.getState(), ReverbModule::ids::mix, 1.0f);
+        setParam (p.getState(), ReverbModule::ids::size, 0.8f);
+        setParam (p.getState(), ReverbModule::ids::decay, 3.0f);
+        setParam (p.getState(), ReverbModule::ids::predelay, 0.0f);
+        setParam (p.getState(), ReverbModule::ids::gate, gateMs);
+        p.prepareToPlay (sr, 256);
+        auto l = hit(), r = l;
+        runStereo (p, l, r, 256);
+        return l;
+    };
+    const auto open = run (0.0f), gated = run (250.0f);
+    // 250 ms gate: the hold starts at the hit's last loud sample (~30 ms) and the gate shuts in ~12 ms.
+    const float during = db (rms (gated.data() + 4800, 4800)), duringOpen = db (rms (open.data() + 4800, 4800));
+    const float after = db (rms (gated.data() + 19200, 4800)), afterOpen = db (rms (open.data() + 19200, 4800));
+    INFO ("100-200 ms: " << duringOpen << " -> " << during << " dB; 400-500 ms: " << afterOpen << " -> " << after << " dB");
+    CHECK_NEAR (during, duringOpen, 1.0);  // the tail is all there while the gate is open
+    CHECK_GT (afterOpen, -60.0f);          // without the gate the 3 s tail still rings
+    CHECK_LT (after, afterOpen - 40.0f);   // with it, the tail has stopped dead
+    CHECK (finite (gated.data(), (int) gated.size()));
+}
+
 TEST ("reverb, delay and doubler Return: only the effect, no dry sound (FX return and ADT tracks)")
 {
     for (int which = 0; which < 3; ++which)

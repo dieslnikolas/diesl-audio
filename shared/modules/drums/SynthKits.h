@@ -7,7 +7,7 @@ namespace diesl::drums
 
 // The kits Diesl Drums can play: the downloaded acoustic DRSKit, and three electronic kits the plugin makes itself
 // (nothing to download, no licence: every hit is synthesised when the kit is picked).
-enum class KitChoice { acoustic, house, synthwave, ambient, count };
+enum class KitChoice { acoustic, house, synthwave, ambient, lofi, count };
 inline constexpr int numKitChoices = (int) KitChoice::count;
 
 const char* kitChoiceName (KitChoice);

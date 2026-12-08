@@ -9,7 +9,7 @@ namespace diesl::drums
 
 const char* kitChoiceName (KitChoice k)
 {
-    static const char* names[numKitChoices] { "Acoustic (DRSKit)", "House", "Synthwave", "Ambient" };
+    static const char* names[numKitChoices] { "Acoustic (DRSKit)", "House", "Synthwave", "Ambient", "Lo-fi" };
     return names[juce::jlimit (0, numKitChoices - 1, (int) k)];
 }
 
@@ -20,6 +20,7 @@ const char* kitChoiceDescription (KitChoice k)
         "a 909-style machine: punchy kick, clap on the rim pad, crisp hats (built in)",
         "an 80s machine: tight kick, snare in a big gated room, Simmons toms (built in)",
         "soft and deep for slow, airy songs: round kick, brushed snare, swelling cymbals (built in)",
+        "dusty and crushed, like a sampled record: soft boomy kick, boxy snare, dark hats (built in)",
     };
     return text[juce::jlimit (0, numKitChoices - 1, (int) k)];
 }
@@ -133,12 +134,54 @@ namespace
 
     int samples (double seconds, double sr) { return (int) (seconds * sr); }
 
+    // The sampler-and-record treatment: fewer bits, a lower sample rate (held, so it aliases a little), the top
+    // rolled off and a little saturation.
+    void crush (Signal& x, double sr, int bits, double holdRate, double topHz)
+    {
+        if (x.empty())
+            return;
+        filter (x, Biquad::Type::lowPass, sr, topHz);
+        const float steps = (float) (1 << (bits - 1));
+        const double step = holdRate / sr;
+        double phase = 1.0;
+        float held = 0.0f;
+        float p = 0.0f;
+        for (auto v : x)
+            p = std::max (p, std::abs (v));
+        const float norm = p > 0.0f ? 1.0f / p : 1.0f;
+        for (auto& v : x)
+        {
+            phase += step;
+            if (phase >= 1.0)
+            {
+                phase -= 1.0;
+                held = std::round (v * norm * steps) / steps / norm;
+            }
+            v = held;
+        }
+        filter (x, Biquad::Type::lowPass, sr, topHz * 1.2);
+        drive (x, 1.4f);
+    }
+
     // --- The pieces, per kit --------------------------------------------------------------------------
     // v: the layer's velocity (0..1): harder hits are louder, brighter and have more attack.
 
     Recipe kick (KitChoice k, float v, double sr, juce::Random& rng)
     {
         Recipe r;
+        if (k == KitChoice::lofi)
+        {
+            // Soft and boomy, the click rounded off.
+            r.left = sweep (samples (0.6, sr), sr, 52.0, 1.0 + 0.4 * v, 0.025, 0.2 + 0.05 * v, 0.001);
+            auto thump = noise (samples (0.02, sr), rng);
+            filter (thump, Biquad::Type::lowPass, sr, 1500);
+            shape (thump, 0.004, 0.0, sr);
+            addScaled (r.left, thump, 0.2f + 0.2f * v);
+            drive (r.left, 1.6f);
+            r.overheads = 0.1f;
+            r.room = 0.15f;
+            return r;
+        }
         if (k == KitChoice::ambient)
         {
             // Round and deep: a slow start, a low sweep, no click.
@@ -168,6 +211,21 @@ namespace
     Recipe snare (KitChoice k, float v, double sr, juce::Random& rng)
     {
         Recipe r;
+        if (k == KitChoice::lofi)
+        {
+            // Boxy: more body than wires, the wires dark.
+            const int n = samples (0.45, sr);
+            r.left = sweep (n, sr, 190.0, 0.2, 0.015, 0.07);
+            auto wires = noise (n, rng);
+            filter (wires, Biquad::Type::highPass, sr, 600);
+            filter (wires, Biquad::Type::lowPass, sr, 3500 + 1500 * v);
+            shape (wires, 0.12, 0.0, sr);
+            addScaled (r.left, wires, 0.6f + 0.3f * v);
+            drive (r.left, 1.8f);
+            r.overheads = 0.25f;
+            r.room = 0.3f;
+            return r;
+        }
         if (k == KitChoice::ambient)
         {
             // A brushed snare: soft noise, a little body, a slow start.
@@ -203,7 +261,7 @@ namespace
     Recipe rim (KitChoice k, float v, double sr, juce::Random& rng)
     {
         Recipe r;
-        if (k == KitChoice::ambient)
+        if (k == KitChoice::ambient || k == KitChoice::lofi)
         {
             r.left = sweep (samples (0.3, sr), sr, 1100.0, 0.1, 0.005, 0.014, 0.0003);
             addScaled (r.left, sweep (samples (0.3, sr), sr, 1900.0, 0.1, 0.004, 0.008, 0.0003), 0.5f);
@@ -243,7 +301,14 @@ namespace
         const bool open = hit == Hit::hatOpen, pedal = hit == Hit::hatPedal;
         const double length = open ? (k == KitChoice::ambient ? 1.6 : 1.2) : 0.3;
         const int n = samples (length, sr);
-        if (k == KitChoice::ambient)
+        if (k == KitChoice::lofi)
+        {
+            r.left = noise (n, rng);
+            filter (r.left, Biquad::Type::bandPass, sr, 6000, 0.8);
+            filter (r.left, Biquad::Type::lowPass, sr, 8000);
+            shape (r.left, open ? 0.3 : (pedal ? 0.025 : 0.035 + 0.01 * v), 0.001, sr);
+        }
+        else if (k == KitChoice::ambient)
         {
             r.left = noise (n, rng);
             filter (r.left, Biquad::Type::bandPass, sr, 7500, 0.6);
@@ -267,7 +332,8 @@ namespace
     Recipe tom (KitChoice k, int which, float v, double sr, juce::Random& rng)
     {
         Recipe r;
-        static const double house[] { 190.0, 135.0, 95.0 }, synthwave[] { 240.0, 170.0, 120.0 }, ambient[] { 150.0, 110.0, 80.0 };
+        static const double house[] { 190.0, 135.0, 95.0 }, synthwave[] { 240.0, 170.0, 120.0 }, ambient[] { 150.0, 110.0, 80.0 },
+                            lofi[] { 170.0, 125.0, 90.0 };
         if (k == KitChoice::synthwave)
         {
             // Simmons: a long pitch dive and a burst of noise.
@@ -282,7 +348,7 @@ namespace
             return r;
         }
         const bool soft = k == KitChoice::ambient;
-        const double f = soft ? ambient[which] : house[which];
+        const double f = soft ? ambient[which] : (k == KitChoice::lofi ? lofi[which] : house[which]);
         r.left = sweep (samples (soft ? 1.8 : 0.9, sr), sr, f, soft ? 0.12 : 0.5, soft ? 0.05 : 0.04, soft ? 0.5 : 0.24, soft ? 0.003 : 0.0005);
         auto skin = noise (samples (0.08, sr), rng);
         filter (skin, Biquad::Type::lowPass, sr, soft ? 1500 : 3000);
@@ -297,7 +363,7 @@ namespace
     Recipe cymbal (KitChoice k, Hit hit, float v, double sr, juce::Random& rng)
     {
         Recipe r;
-        const bool ambientKit = k == KitChoice::ambient;
+        const bool ambientKit = k == KitChoice::ambient || k == KitChoice::lofi;
         const bool ride = hit == Hit::ride || hit == Hit::rideBell;
         const double tau = ride ? (ambientKit ? 1.5 : (k == KitChoice::synthwave ? 1.1 : 0.8))
                                 : (ambientKit ? 1.9 : (k == KitChoice::synthwave ? 1.2 : 0.6)) * (hit == Hit::crash2 ? 1.2 : 1.0);
@@ -326,7 +392,18 @@ namespace
         return r;
     }
 
+    Recipe pieceRecipe (KitChoice k, Hit hit, float v, double sr, juce::Random& rng);
+
     Recipe recipe (KitChoice k, Hit hit, float v, double sr, juce::Random& rng)
+    {
+        auto r = pieceRecipe (k, hit, v, sr, rng);
+        if (k == KitChoice::lofi)
+            for (auto* x : { &r.left, &r.right })
+                crush (*x, sr, 10, 18000.0, 9000.0);
+        return r;
+    }
+
+    Recipe pieceRecipe (KitChoice k, Hit hit, float v, double sr, juce::Random& rng)
     {
         switch (hit)
         {
@@ -355,6 +432,7 @@ namespace
             case KitChoice::house: return { 0.6, 6000.0, 0.0 };
             case KitChoice::synthwave: return { 2.2, 7000.0, 0.34 };
             case KitChoice::ambient: return { 1.9, 3500.0, 0.0 };
+            case KitChoice::lofi: return { 0.5, 3000.0, 0.0 };
             case KitChoice::acoustic:
             case KitChoice::count: break;
         }
@@ -498,13 +576,14 @@ std::unique_ptr<Kit> makeSynthKit (KitChoice choice, double sr, const std::funct
     if (choice == KitChoice::acoustic || choice == KitChoice::count)
         return nullptr;
     // The ambient kit is dark (nothing above 10 kHz) and rings long: made at 32 kHz it takes a third less memory.
-    if (choice == KitChoice::ambient)
+    if (choice == KitChoice::ambient || choice == KitChoice::lofi)
         sr = std::min (sr, 32000.0);
     auto kit = std::make_unique<Kit>();
     kit->name = kitChoiceName (choice);
     kit->sampleRate = sr;
     // Levelled against the acoustic kit: each kit's presets play the test groove at about -26 dB RMS.
-    kit->gain = juce::Decibels::decibelsToGain (choice == KitChoice::house ? -19.0f : choice == KitChoice::synthwave ? -18.5f : -10.0f);
+    kit->gain = juce::Decibels::decibelsToGain (choice == KitChoice::house ? -19.0f : choice == KitChoice::synthwave ? -18.5f
+                                                    : choice == KitChoice::lofi ? -18.0f : -10.0f);
     const auto room = roomOf (choice);
     juce::Random rng (0xd1e5 + (int) choice); // the same kit every time
     for (int h = 0; h < numHits; ++h)

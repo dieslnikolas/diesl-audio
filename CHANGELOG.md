@@ -2,6 +2,12 @@
 
 ## 2026-12-08
 
+- **Diesl Reverb: Gate, the 80s gated reverb.** Each hit opens the tail and it stops dead the Gate time later
+  (Off by default; 200-400 ms on a snare). The picture shows the cut. Presets **Gated snare**, **Gated toms** and
+  **Gated return** (an FX return for the snare send). The Gate is in every plugin with the Reverb, AmpStack too.
+- **Diesl Drums: a Lo-fi kit**, made in the plugin like the other electronic ones: soft boomy kick, boxy snare,
+  dark hats, everything through 10 bits and a lower sample rate like a sampled record, in a small dark room.
+  Presets **Lo-fi** and **Dusty tape** (darker, squashed, hats far back). Both levelled with the other kits.
 - **Diesl Tape: two Synthwave presets.** Synthwave tape (light 80s tape glue for the synth bus or the mix) and
   Horror VHS (a chewed-up tape, dark and warbling, for menace).
 - **Diesl Synth: an arpeggiator.** Hold a chord and the ARP section plays its notes one after another in the

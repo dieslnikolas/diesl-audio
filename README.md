@@ -114,6 +114,8 @@ as a plugin of its own (A4 430-450 Hz, Mute).
 **Diesl Reverb, Delay and Doubler** have a **Return** switch: only the effect, no dry sound, for an FX return track
 (or an ADT track) that other tracks send to. AmpStack and VoxStack leave it out. The Reverb picture shows the
 ducked tail (and dashed, the tail without ducking) and the reverb's EQ as a curve: where it rings.
+The Reverb's **Gate** makes it the 80s gated reverb: each hit opens a big tail that stops dead the set time later
+(presets Gated snare, Gated toms, Gated return).
 
 **AmpStack's acoustic sim** turns an electric guitar into an acoustic: with the amp off, the Cab plays a guitar body
 (Dreadnought or Parlor, impulse responses AmpStack writes into `Cabs/Diesl Acoustic Body`), the EQ takes the pickup's
@@ -175,7 +177,9 @@ Velocity picks among the recorded hits (up to 20 per piece) with round robin, th
 open one. One page: a pad per piece (level, pan, tune, decay, on/off; a click plays it, higher is harder), the
 overhead and room mics as two knobs, Master, then the kit bus from the shared modules: EQ, Drum Bus (whose smash is
 the Comp's FET) and Reverb. Presets Natural, Dry and tight, Punk rock, Punk room, Indie, Indie dry, Ballad, Ballad
-brushes feel, levelled to the same loudness. Stereo out.
+brushes feel, levelled to the same loudness. Besides the acoustic kit the plugin makes four electronic kits itself,
+nothing to download: **House**, **Synthwave** (gated snare, Simmons toms), **Ambient** and **Lo-fi** (dusty and
+crushed, like a sampled record), each with its presets. Stereo out.
 
 ![Diesl Drums](docs/screenshots/Diesl-Drums.png)
 

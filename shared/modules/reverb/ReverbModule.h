@@ -5,6 +5,7 @@
 #include "Spaces.h"
 #include "shared/core/Ducker.h"
 #include "shared/core/EffectModule.h"
+#include "shared/core/WetGate.h"
 
 #include <functional>
 #include <vector>
@@ -33,6 +34,8 @@ public:
         // Ducking (added later, at the end): the tail dips while the dry sound plays.
         static constexpr auto duck = "rev_duck";
         static constexpr auto duckRelease = "rev_duck_release";
+        // Gate (added later): the 80s gated reverb, the tail shuts this many ms after the hit. 0 = off.
+        static constexpr auto gate = "rev_gate";
         // Return (wet only): no dry sound, for an FX return track fed by sends. Only in the Diesl Reverb plugin.
         static constexpr auto wetOnly = "rev_return";
     };
@@ -124,6 +127,8 @@ private:
     double sampleRate = 0.0;
     int lastMode = -1;
     std::atomic<float>* wetOnly = nullptr; // null where the Return switch is left out
+    std::atomic<float>* gateMs = nullptr;  // null where the host leaves the Gate out (AmpStack)
+    WetGate wetGate;
     std::vector<float> dryL, dryR;
     std::atomic<float>* size = nullptr, *decay = nullptr, *predelay = nullptr, *tone = nullptr, *mix = nullptr,
                       *lowCut = nullptr, *highCut = nullptr, *mode = nullptr, *duck = nullptr, *duckRelease = nullptr;
