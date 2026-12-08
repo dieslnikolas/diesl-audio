@@ -2,6 +2,10 @@
 
 ## 2026-12-08
 
+- **Reaper action "Diesl: New synthwave song"** (`reaper/scripts/new-synthwave-song`). Pick warm and nostalgic
+  (100 BPM, A minor) or dark and hard (darksynth, 118 BPM, F minor): it adds a folder with Drums, Bass, Pad, Keys,
+  Arp, Lead and a gated reverb return, every track on its Diesl plugin and preset, Diesl Tape on the folder, and a
+  4-bar loop of MIDI to play at once (beat, bass, chords, arp chords; Lead left empty). Not run in Reaper yet.
 - **Diesl Reverb: Gate, the 80s gated reverb.** Each hit opens the tail and it stops dead the Gate time later
   (Off by default; 200-400 ms on a snare). The picture shows the cut. Presets **Gated snare**, **Gated toms** and
   **Gated return** (an FX return for the snare send). The Gate is in every plugin with the Reverb, AmpStack too.

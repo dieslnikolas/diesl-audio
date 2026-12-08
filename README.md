@@ -238,6 +238,12 @@ under 3 cents, CPU about 0.2 % of a core. Signalsmith Stretch (MIT, a phase voco
 blocks (120 ms latency); at 60 ms it drifts up to 7 cents and smears chords. Held notes float 4-30 ms behind; chords
 at large intervals get a slight chorus, like the hardware.
 
+## Reaper
+
+`reaper/scripts/new-synthwave-song`: the action **Diesl: New synthwave song** starts a song with the Diesl plugins
+(warm 80s or darksynth): tracks on their presets, a gated reverb return, tape on the folder, tempo and a 4-bar MIDI
+loop. Install notes in its README.
+
 ## Build
 
 Needs CMake, Ninja and a C++20 compiler, plus the usual JUCE Linux packages (ALSA, JACK/PipeWire, X11, freetype).
