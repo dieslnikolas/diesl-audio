@@ -7,7 +7,10 @@
   pluck, Rolling bass, Neon riser, ...), plus nine new ones in two directions: **warm and nostalgic** (Cruising pad,
   Golden hour keys, Nostalgia lead, Summer chorus bass) and **dark and hard**, darksynth for 80s action-game
   soundtracks (Darksynth bass, Neon blood lead, Hallway stab, Acid panic, VHS terror). All levelled to -20 dB RMS;
-  the test now asks for at least 45 Synthwave presets and 4 in every category. Ambient and Lo-fi follow.
+  the test asks for at least 45 presets per style and 4 in every category.
+- **Diesl Synth: Ambient and Lo-fi get their full libraries too, 50 presets each** (#39): the 37 Ambient (Tide
+  pad, Halo choir, Crystal bells, Kalimba drift, Ocean wash, ...) and 39 Lo-fi presets (Felt piano, Worn EP, Tape bass, Rain on glass, Vinyl hiss,
+  ...) from the same #39 run. About 160 presets in all, still sorted Style > Category > preset.
 - **Diesl Drums: Darksynth and Midnight presets** on the Synthwave kit: Darksynth hard and crushed in a tight room,
   Midnight softer and warm in a long plate.
 - Nobody has listened to the new presets yet: levels are measured, the sound is not checked by ear.

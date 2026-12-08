@@ -378,12 +378,15 @@ TEST ("synth: every preset loads and plays at a sane level")
         for (const auto& name : presets.getFactoryNames (source))
             CHECK (categories.contains (presets.categoryOf (name)));
     }
-    // Synthwave has its full library (#39): about 50 presets, every category filled.
-    CHECK_GT (presets.getFactoryNames ("Synthwave").size(), 44);
-    for (const auto& category : categories)
+    // Every style has its full library (#39): about 50 presets, every category filled.
+    for (const char* source : { "Ambient", "Synthwave", "Lo-fi" })
     {
-        INFO ("Synthwave > " << category);
-        CHECK_GT (presets.getFactoryNames ("Synthwave", category).size(), 3);
+        CHECK_GT (presets.getFactoryNames (source).size(), 44);
+        for (const auto& category : categories)
+        {
+            INFO (source << " > " << category);
+            CHECK_GT (presets.getFactoryNames (source, category).size(), 3);
+        }
     }
     // The effects travel with the presets.
     CHECK (presets.getParameterIds().contains (ReverbModule::ids::on));
