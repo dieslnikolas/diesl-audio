@@ -2,6 +2,15 @@
 
 ## 2026-12-08
 
+- **Diesl Synth: an arpeggiator.** Hold a chord and the ARP section plays its notes one after another in the
+  song's tempo: Up, Down, Up-down, Random or As played, 1/4 to 1/32 (with triplets), over 1 to 4 octaves, a Gate
+  for short plucky or touching notes (at 100% Legato slides between them), and Hold to keep the pattern going
+  after you let go. Every note starts on its own sample. Turning the arp off with keys down plays them as a chord
+  again. New presets built on it: **Night drive arp** and **Darksynth arp** (Synthwave), **Starlight arp**
+  (Ambient). The window is a little wider to fit the ARP box.
+- Diesl Synth sounds the same after every reset: the random start phases used to carry over from whatever played
+  before, so one preset could measure 5 dB apart depending on the one before it.
+
 - **Diesl Synth: the full Synthwave library, 59 presets** (#39). The 37 Synthwave presets written for #39 and
   split off at review are in (Neon pad, Strings 1984, Gated pad, DX keys, Glass EP, Reed lead, PWM lead, Dotted
   pluck, Rolling bass, Neon riser, ...), plus nine new ones in two directions: **warm and nostalgic** (Cruising pad,

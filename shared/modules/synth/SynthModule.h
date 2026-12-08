@@ -1,5 +1,6 @@
 #pragma once
 
+#include "SynthArp.h"
 #include "SynthEngine.h"
 #include "shared/core/EffectModule.h"
 #include "shared/modules/chorus/ChorusModule.h"
@@ -62,11 +63,20 @@ public:
         static constexpr auto detune = "syn_detune";
         static constexpr auto width = "syn_width";
         static constexpr auto glide = "syn_glide";
+        // Arpeggiator.
+        static constexpr auto arpOn = "syn_arp_on";
+        static constexpr auto arpMode = "syn_arp_mode";
+        static constexpr auto arpDivision = "syn_arp_div";
+        static constexpr auto arpOctaves = "syn_arp_oct";
+        static constexpr auto arpGate = "syn_arp_gate";
+        static constexpr auto arpHold = "syn_arp_hold";
     };
     static const ModuleInfo info;
 
     static const juce::StringArray& waveNames();
     static const juce::StringArray& lfoDivisionNames();
+    static const juce::StringArray& arpModeNames();
+    static const juce::StringArray& arpDivisionNames();
     static constexpr float lfoDivisionBeats[] = { 16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 1.5f, 0.75f, 2.0f / 3.0f, 1.0f / 3.0f };
 
     SynthModule();
@@ -87,15 +97,13 @@ public:
     juce::StringArray getPresetParameterIds() const override;
 
     bool isInstrument() const override { return true; }
-    void handleMidi (const juce::MidiMessage& m) override
-    {
-        engine.setMode ((synth::VoiceMode) juce::roundToInt (val (mode)));
-        engine.handleMidi (m);
-    }
+    // Notes go to the arpeggiator when it is on (it keeps track of the held keys either way); everything else
+    // (pitch bend, sustain pedal) goes straight to the voices.
+    void handleMidi (const juce::MidiMessage& m) override;
 
     void setTempo (double bpm) override;
     double getTailSeconds() const override { return 15.0 + delay.getTailSeconds(); }
-    juce::Point<int> getEditorSize() const override { return { 1280, 820 }; }
+    juce::Point<int> getEditorSize() const override { return { 1380, 820 }; }
     size_t getMemoryEstimate (double rate) const override;
     void saveExtraState (juce::XmlElement& xml) const override { reverb.saveExtraState (xml); }
     void loadExtraState (const juce::XmlElement& xml) override { reverb.loadExtraState (xml); }
@@ -106,6 +114,10 @@ public:
 
 private:
     synth::Engine engine;
+    synth::Arp arp;
+    bool arpWasOn = false;
+    void updateArp();
+    void playArpEvent (const synth::Arp::Event&);
     ChorusModule chorus;
     DelayModule delay;
     ReverbModule reverb;
@@ -125,7 +137,8 @@ private:
                       *keyTrack = nullptr, *envAmount = nullptr, *fAttack = nullptr, *fDecay = nullptr, *fSustain = nullptr,
                       *fRelease = nullptr, *attack = nullptr, *decay = nullptr, *sustain = nullptr, *release = nullptr,
                       *velocity = nullptr, *volume = nullptr, *mode = nullptr, *unison = nullptr, *detune = nullptr, *width = nullptr,
-                      *glide = nullptr;
+                      *glide = nullptr, *arpOn = nullptr, *arpMode = nullptr, *arpDivision = nullptr, *arpOctaves = nullptr,
+                      *arpGate = nullptr, *arpHold = nullptr;
 };
 
 } // namespace diesl

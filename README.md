@@ -152,7 +152,8 @@ bus.
 oscillators (band-limited saw, square with pulse width, triangle, sine, or a **wavetable**: Analog, Vowel, Sweep,
 Organ, moved through with Shape) plus sub and noise, one filter (low-, high- or band-pass with drive and key
 tracking), two envelopes, two LFOs (free or synced), unison up to 4 with detune and width, 8 voices or Mono / Legato
-with glide, then the shared Chorus, Delay and Reverb. About 160 presets (50 or more per style), levelled to the same loudness and carrying
+with glide, an **arpeggiator** (Up, Down, Up-down, Random or As played; 1/4 to 1/32 and triplets in the song's tempo,
+1-4 octaves, gate, Hold), then the shared Chorus, Delay and Reverb. About 160 presets (50 or more per style), levelled to the same loudness and carrying
 their effects: **Ambient** (Warm pad, Dark drone, Shimmer swell, Breathing choir, Sine bells, ...), **Synthwave**
 (59: Outrun bass, Juno pad, Strings 1984, DX keys, Reed lead, Hero lead, the warm Cruising pad and Golden hour keys,
 the dark Darksynth bass, Neon blood lead, Hallway stab and Acid panic, ...), **Lo-fi** (Dusty keys, Tremolo

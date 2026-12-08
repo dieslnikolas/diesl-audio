@@ -666,3 +666,176 @@ TEST ("vst3: Diesl Synth loads as an instrument and plays")
     plugin->releaseResources();
 }
 #endif
+
+// --- Arpeggiator ---------------------------------------------------------------------------------------------------
+
+namespace
+{
+struct ArpNote
+{
+    int at, note;
+    bool on;
+};
+
+// Runs the arp the way SynthModule does, n samples at a tempo, and lists what it plays. keys: (sample, note, down).
+std::vector<ArpNote> runArp (Arp& a, int n, double bpm, std::vector<std::tuple<int, int, bool>> keys)
+{
+    std::vector<ArpNote> out;
+    size_t k = 0;
+    int done = 0;
+    while (done < n)
+    {
+        while (k < keys.size() && std::get<0> (keys[k]) <= done)
+        {
+            const auto& [at, note, down] = keys[k++];
+            down ? a.keyDown (note, 0.8f) : a.keyUp (note);
+        }
+        a.advance (0, bpm);
+        int until = n - done;
+        if (k < keys.size())
+            until = std::min (until, std::get<0> (keys[k]) - done);
+        int run = a.samplesUntilEvent (until);
+        if (run == 0)
+        {
+            Arp::Event events[3];
+            const int count = a.next (events);
+            for (int i = 0; i < count; ++i)
+                out.push_back ({ done, events[i].note, events[i].velocity > 0.0f });
+            run = std::max (1, a.samplesUntilEvent (until));
+        }
+        a.advance (run, bpm);
+        done += run;
+    }
+    return out;
+}
+
+std::vector<int> onsets (const std::vector<ArpNote>& notes, std::vector<int>* times = nullptr)
+{
+    std::vector<int> result;
+    for (const auto& n : notes)
+        if (n.on)
+        {
+            result.push_back (n.note);
+            if (times != nullptr)
+                times->push_back (n.at);
+        }
+    return result;
+}
+} // namespace
+
+TEST ("synth arp: up, down, up-down, as played and octaves, in tempo to the sample")
+{
+    auto play = [] (Arp::Mode mode, int octaves, std::vector<std::tuple<int, int, bool>> keys, std::vector<int>* times = nullptr) {
+        Arp a;
+        a.prepare (sr);
+        a.setSettings (mode, 3, octaves, 0.5f, false); // 1/16
+        return onsets (runArp (a, (int) sr, 120.0, std::move (keys)), times);
+    };
+    const std::vector<std::tuple<int, int, bool>> chord { { 0, 64, true }, { 0, 60, true }, { 0, 67, true } };
+    std::vector<int> times;
+    auto up = play (Arp::Mode::up, 1, chord, &times);
+    // 120 BPM, 1/16: a note every 6000 samples at 48 kHz, eight in a second.
+    CHECK (up.size() == 8);
+    CHECK ((std::vector<int> (up.begin(), up.begin() + 4) == std::vector<int> { 60, 64, 67, 60 }));
+    for (size_t i = 0; i < times.size(); ++i)
+        CHECK (times[i] == (int) i * 6000);
+    auto down = play (Arp::Mode::down, 1, chord);
+    CHECK ((std::vector<int> (down.begin(), down.begin() + 4) == std::vector<int> { 67, 64, 60, 67 }));
+    auto bounce = play (Arp::Mode::upDown, 1, chord);
+    CHECK ((std::vector<int> (bounce.begin(), bounce.begin() + 6) == std::vector<int> { 60, 64, 67, 64, 60, 64 }));
+    auto octaves = play (Arp::Mode::up, 2, chord);
+    CHECK ((std::vector<int> (octaves.begin(), octaves.begin() + 7) == std::vector<int> { 60, 64, 67, 72, 76, 79, 60 }));
+    auto played = play (Arp::Mode::played, 1, { { 0, 67, true }, { 0, 60, true }, { 0, 64, true } });
+    CHECK ((std::vector<int> (played.begin(), played.begin() + 4) == std::vector<int> { 67, 60, 64, 67 }));
+    auto random = play (Arp::Mode::random, 2, chord);
+    for (int n : random)
+        CHECK (n == 60 || n == 64 || n == 67 || n == 72 || n == 76 || n == 79);
+}
+
+TEST ("synth arp: gate, release, hold, and every note that starts also stops")
+{
+    Arp a;
+    a.prepare (sr);
+    a.setSettings (Arp::Mode::up, 3, 1, 0.25f, false);
+    // Keys down for half a second, then up: the pattern stops and its last note ends.
+    auto notes = runArp (a, (int) sr, 120.0, { { 0, 60, true }, { 0, 64, true }, { 24000, 60, false }, { 24000, 64, false } });
+    int sounding = 0, last = 0;
+    for (const auto& n : notes)
+    {
+        sounding += n.on ? 1 : -1;
+        CHECK (sounding >= 0 && sounding <= 1);
+        last = n.at;
+        // Gate 25%: every note stops 1500 samples after it starts.
+        if (! n.on && n.at < 24000)
+            CHECK (n.at % 6000 == 1500);
+    }
+    CHECK (sounding == 0);
+    CHECK (last <= 24000);
+    CHECK (onsets (notes).size() == 4);
+
+    // Hold: the chord keeps playing after the keys are let go; a new key with none held starts a new set.
+    Arp h;
+    h.prepare (sr);
+    h.setSettings (Arp::Mode::up, 3, 1, 0.5f, true);
+    std::vector<int> times;
+    auto held = onsets (runArp (h, (int) sr * 2, 120.0, { { 0, 60, true }, { 0, 64, true }, { 100, 60, false }, { 100, 64, false },
+                                                          { 48000, 70, true }, { 48100, 70, false } }), &times);
+    CHECK (held.size() == 16);
+    for (size_t i = 0; i < held.size(); ++i)
+        CHECK (times[i] < 48000 ? (held[i] == 60 || held[i] == 64) : held[i] == 70);
+
+    // Gate 100%: the next note starts before the old one stops, so Legato can slide.
+    Arp l;
+    l.prepare (sr);
+    l.setSettings (Arp::Mode::up, 3, 1, 1.0f, false);
+    auto legato = runArp (l, 13000, 120.0, { { 0, 60, true }, { 0, 64, true } });
+    CHECK (legato.size() >= 3);
+    CHECK (legato[1].on && legato[1].note == 64 && legato[1].at == 6000);
+    CHECK (! legato[2].on && legato[2].note == 60 && legato[2].at == 6000);
+}
+
+TEST ("synth arp: in the plugin it plays in tempo, turns on and off cleanly, allocates nothing")
+{
+    ModuleProcessor p (std::make_unique<SynthModule>());
+    auto set = [&p] (const char* id, float value) {
+        auto* param = p.getState().getParameter (id);
+        param->setValueNotifyingHost (param->convertTo0to1 (value));
+    };
+    set (SynthModule::ids::arpOn, 1.0f);
+    set (SynthModule::ids::arpGate, 0.3f);
+    set (SynthModule::ids::attack, 1.0f);
+    set (SynthModule::ids::release, 10.0f);
+    set (ChorusModule::ids::on, 0.0f);
+    p.prepareToPlay (sr, 512);
+    const int n = (int) sr;
+    std::vector<float> l ((size_t) n), r ((size_t) n);
+    std::vector<juce::MidiBuffer> blocks ((size_t) (n + 511) / 512);
+    for (int note : { 48, 52, 55 })
+        blocks[0].addEvent (on (note), 0);
+    allocations = 0;
+    countAllocations = true;
+    for (int b = 0; b * 512 < n; ++b)
+    {
+        const int len = std::min (512, n - b * 512);
+        float* chans[] { l.data() + 512 * b, r.data() + 512 * b };
+        juce::AudioBuffer<float> buffer (chans, 2, len);
+        p.processBlock (buffer, blocks[(size_t) b]);
+    }
+    countAllocations = false;
+    CHECK (allocations.load() == 0);
+    CHECK (finite (l.data(), n));
+    // The host gives no tempo here, so 120 BPM: a 1/16 step is 6000 samples, the gate 30% of it. Each step is loud
+    // at its start and nearly silent before the next one.
+    for (int step = 1; step < 7; ++step)
+    {
+        const float start = rms (l.data() + step * 6000 + 100, 400), gap = rms (l.data() + step * 6000 + 5000, 400);
+        INFO ("step " << step << ": " << db (start) << " dB at the start, " << db (gap) << " dB in the gap");
+        CHECK_GT (start, gap * 8.0f);
+    }
+
+    // Arp off while the keys are still down: they sound straight again, as a chord.
+    set (SynthModule::ids::arpOn, 0.0f);
+    std::vector<float> l2 (24000), r2 (24000);
+    play (p, l2, r2, {});
+    CHECK_GT (rms (l2.data() + 12000, 4800), rms (l.data() + 5000, 400) * 4.0f);
+}

@@ -27,6 +27,18 @@ const juce::StringArray& SynthModule::lfoDivisionNames()
     return names;
 }
 
+const juce::StringArray& SynthModule::arpModeNames()
+{
+    static const juce::StringArray names { "Up", "Down", "Up-down", "Random", "As played" };
+    return names;
+}
+
+const juce::StringArray& SynthModule::arpDivisionNames()
+{
+    static const juce::StringArray names { "1/4", "1/8", "1/8 triplet", "1/16", "1/16 triplet", "1/32" };
+    return names;
+}
+
 SynthModule::SynthModule()
 {
     // No Return switches: the effects are part of the instrument here, not an FX return.
@@ -98,6 +110,13 @@ void SynthModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLa
     addFloat (layout, ids::width, "Width", Range (0.0f, 1.0f), 0.6f, formatPercent);
     addFloat (layout, ids::glide, "Glide", skewed (0.0f, 2000.0f, 200.0f), 0.0f, [] (float v, int) { return v < 0.5f ? juce::String ("Off") : formatMs (v, 0); });
 
+    addBool (layout, ids::arpOn, "Arp On", false);
+    choice (ids::arpMode, "Arp Mode", arpModeNames(), 0);
+    choice (ids::arpDivision, "Arp Division", arpDivisionNames(), 3);
+    addFloat (layout, ids::arpOctaves, "Arp Octaves", Range (1.0f, 4.0f, 1.0f), 1.0f, [] (float v, int) { return juce::String (juce::roundToInt (v)) + " oct"; });
+    addFloat (layout, ids::arpGate, "Arp Gate", Range (0.05f, 1.0f), 0.5f, formatPercent);
+    addBool (layout, ids::arpHold, "Arp Hold", false);
+
     chorus.addParameters (layout);
     delay.addParameters (layout);
     reverb.addParameters (layout);
@@ -147,6 +166,15 @@ juce::String SynthModule::help (const juce::String& id)
         { ids::detune, "How far the unison copies spread, in cents." },
         { ids::width, "How far the unison copies spread left and right." },
         { ids::glide, "Mono and Legato: the time a note takes to slide to the next one. Off: it jumps." },
+        { ids::arpOn, "The arpeggiator: hold a chord and it plays the notes one after another, in the song's tempo." },
+        { ids::arpMode, "The order: Up, Down, Up-down (bounces back without repeating the ends), Random, or As played "
+                        "(the order the keys went down)." },
+        { ids::arpDivision, "How fast: one note per quarter, eighth or sixteenth of a beat, or triplets. 1/16 is the "
+                            "classic synthwave arp." },
+        { ids::arpOctaves, "How many octaves the pattern climbs before it starts again." },
+        { ids::arpGate, "How long each note sounds, as a share of a step: short for plucky arps, 100% for notes that "
+                        "touch (in Legato they slide)." },
+        { ids::arpHold, "The notes keep playing after you let go of the keys; a new chord replaces them." },
     };
     auto key = id;
     for (auto prefix : { "syn_o2_", "syn_l2_" })
@@ -210,6 +238,12 @@ void SynthModule::attach (juce::AudioProcessorValueTreeState& s)
     detune = param (s, ids::detune);
     width = param (s, ids::width);
     glide = param (s, ids::glide);
+    arpOn = param (s, ids::arpOn);
+    arpMode = param (s, ids::arpMode);
+    arpDivision = param (s, ids::arpDivision);
+    arpOctaves = param (s, ids::arpOctaves);
+    arpGate = param (s, ids::arpGate);
+    arpHold = param (s, ids::arpHold);
     chorus.attach (s);
     delay.attach (s);
     reverb.attach (s);
@@ -262,6 +296,8 @@ Settings SynthModule::readSettings() const
 void SynthModule::prepare (double sampleRate, int maxBlock, int numChannels)
 {
     engine.prepare (sampleRate);
+    arp.prepare (sampleRate);
+    arpWasOn = false;
     scratch.assign ((size_t) maxBlock, 0.0f);
     chorus.prepare (sampleRate, maxBlock, 2);
     delay.prepare (sampleRate, maxBlock, 2);
@@ -272,9 +308,59 @@ void SynthModule::prepare (double sampleRate, int maxBlock, int numChannels)
 void SynthModule::reset()
 {
     engine.reset();
+    arp.reset();
+    arpWasOn = false;
     chorus.reset();
     delay.reset();
     reverb.reset();
+}
+
+void SynthModule::handleMidi (const juce::MidiMessage& m)
+{
+    engine.setMode ((synth::VoiceMode) juce::roundToInt (val (mode)));
+    updateArp();
+    if (m.isNoteOn())
+        arp.keyDown (m.getNoteNumber(), m.getFloatVelocity());
+    else if (m.isNoteOff())
+        arp.keyUp (m.getNoteNumber());
+    else if (m.isAllNotesOff() || m.isAllSoundOff())
+        arp.reset();
+    if (! arpWasOn || ! (m.isNoteOn() || m.isNoteOff()))
+        engine.handleMidi (m);
+}
+
+void SynthModule::updateArp()
+{
+    const bool on = val (arpOn) > 0.5f;
+    arp.setSettings ((synth::Arp::Mode) juce::roundToInt (val (arpMode)), juce::roundToInt (val (arpDivision)),
+                     juce::roundToInt (val (arpOctaves)), val (arpGate), val (arpHold) > 0.5f);
+    if (on == arpWasOn)
+        return;
+    if (on)
+    {
+        // The keys held now stop sounding straight and start in the pattern.
+        for (int i = 0; i < arp.numHeld(); ++i)
+            engine.handleMidi (juce::MidiMessage::noteOff (1, arp.held (i).note));
+        arp.forgetSounding();
+    }
+    else
+    {
+        // Back to playing straight: the arp's note stops, the keys still down sound again.
+        if (arp.soundingNote() >= 0)
+            engine.handleMidi (juce::MidiMessage::noteOff (1, arp.soundingNote()));
+        arp.forgetSounding();
+        for (int i = 0; i < arp.numHeld(); ++i)
+            engine.handleMidi (juce::MidiMessage::noteOn (1, arp.held (i).note, arp.held (i).velocity));
+    }
+    arpWasOn = on;
+}
+
+void SynthModule::playArpEvent (const synth::Arp::Event& e)
+{
+    if (e.velocity > 0.0f)
+        engine.handleMidi (juce::MidiMessage::noteOn (1, e.note, e.velocity));
+    else
+        engine.handleMidi (juce::MidiMessage::noteOff (1, e.note));
 }
 
 void SynthModule::setTempo (double bpm)
@@ -291,7 +377,37 @@ void SynthModule::process (float* const* channels, int numChannels, int n)
     float* right = numChannels > 1 ? channels[1] : scratch.data();
     juce::FloatVectorOperations::clear (left, n);
     juce::FloatVectorOperations::clear (right, n);
-    engine.render (left, right, n, readSettings(), tempo);
+    const auto settings = readSettings();
+    updateArp();
+    if (! arpWasOn)
+        engine.render (left, right, n, settings, tempo);
+    else
+    {
+        // Render up to each arp note, play it, go on: every note starts on its own sample.
+        int done = 0, guard = 0;
+        while (done < n)
+        {
+            arp.advance (0, tempo);
+            int run = arp.samplesUntilEvent (n - done);
+            if (run == 0)
+            {
+                synth::Arp::Event events[3];
+                const int count = arp.next (events);
+                for (int i = 0; i < count; ++i)
+                    playArpEvent (events[i]);
+                run = arp.samplesUntilEvent (n - done);
+                if (run == 0 && (count == 0 || ++guard > 8))
+                    run = 1; // never stall: at most a sample late
+            }
+            if (run > 0)
+            {
+                engine.render (left + done, right + done, run, settings, tempo);
+                arp.advance (run, tempo);
+                done += run;
+                guard = 0;
+            }
+        }
+    }
 
     float* stereo[2] { left, right };
     for (EffectModule* fx : { (EffectModule*) &chorus, (EffectModule*) &delay, (EffectModule*) &reverb })
@@ -639,12 +755,29 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
             { R::decay, 5 }, { ids::volume, 5.6f } },
           "Synthwave", "a single high ping that echoes across", "", "Textures & FX" },
         { "Neon rain",
-          { { ids::wave[0], 0 }, { ids::level[0], 0.4f }, { ids::level[1], 0 }, { ids::noise, 1 }, { ids::filterType, 2 }, { ids::cutoff, 2000 },
+          { { ids::wave[0], 0 }, { ids::level[0], 0.6f }, { ids::level[1], 0 }, { ids::noise, 1 }, { ids::filterType, 2 }, { ids::cutoff, 2000 },
             { ids::resonance, 0.4f }, { ids::keyTrack, 0 }, { ids::attack, 500 }, { ids::sustain, 1 }, { ids::release, 1500 },
             { ids::lfoShape[0], 3 }, { ids::lfoTarget[0], 1 }, { ids::lfoSync[0], 1 }, { ids::lfoDivision[0], 6 }, { ids::lfoAmount[0], 0.4f },
             { C::on, 1 }, { C::mix, 0.5f }, { D::on, 1 }, { D::sync, 1 }, { D::division, 1 }, { D::feedback, 0.4f }, { D::mix, 0.25f },
             { D::pingPong, 1 }, { R::on, 1 }, { R::mix, 0.35f }, { R::size, 0.8f }, { R::decay, 4 }, { ids::volume, 6 } },
           "Synthwave", "noise flickering in a resonant band, in tempo", "", "Textures & FX" },
+        // Arp presets: hold a chord and the pattern plays in the song's tempo.
+        { "Night drive arp",
+          { { ids::wave[0], 0 }, { ids::wave[1], 1 }, { ids::shape[1], 0.3f }, { ids::fine[1], 7 }, { ids::level[1], 0.4f },
+            { ids::cutoff, 900 }, { ids::resonance, 0.3f }, { ids::envAmount, 28 }, { ids::fAttack, 1 }, { ids::fDecay, 180 }, { ids::fSustain, 0.1f },
+            { ids::attack, 1 }, { ids::decay, 300 }, { ids::sustain, 0.3f }, { ids::release, 150 },
+            { ids::arpOn, 1 }, { ids::arpMode, 0 }, { ids::arpDivision, 3 }, { ids::arpOctaves, 2 }, { ids::arpGate, 0.5f },
+            { C::on, 1 }, { C::mix, 0.35f }, { D::on, 1 }, { D::sync, 1 }, { D::division, 1 }, { D::feedback, 0.35f }, { D::mix, 0.22f },
+            { R::on, 1 }, { R::mix, 0.2f }, { R::size, 0.6f }, { R::decay, 2.0f }, { ids::volume, 4.1f } },
+          "Synthwave", "hold a chord: a 16th saw arp over two octaves, the night-drive classic", "", "Plucks & arps" },
+        { "Darksynth arp",
+          { { ids::wave[0], 0 }, { ids::wave[1], 0 }, { ids::fine[1], 12 }, { ids::level[1], 0.6f }, { ids::drive, 0.7f },
+            { ids::cutoff, 700 }, { ids::resonance, 0.5f }, { ids::envAmount, 32 }, { ids::fAttack, 1 }, { ids::fDecay, 140 }, { ids::fSustain, 0.05f },
+            { ids::attack, 1 }, { ids::decay, 200 }, { ids::sustain, 0.4f }, { ids::release, 80 },
+            { ids::arpOn, 1 }, { ids::arpMode, 2 }, { ids::arpDivision, 3 }, { ids::arpOctaves, 2 }, { ids::arpGate, 0.4f },
+            { C::on, 0 }, { D::on, 1 }, { D::sync, 1 }, { D::division, 2 }, { D::feedback, 0.25f }, { D::mix, 0.15f },
+            { R::on, 1 }, { R::mix, 0.15f }, { R::size, 0.5f }, { R::decay, 1.5f }, { ids::volume, 6.0f } },
+          "Synthwave", "hold a chord: a driven, resonant up-down arp, fast and menacing", "", "Plucks & arps" },
         // Darker, harder synthwave (darksynth, the top-down 80s action-game soundtrack) and the warm, nostalgic kind.
         { "Darksynth bass",
           { { ids::wave[0], 0 }, { ids::octave[0], -1 }, { ids::wave[1], 0 }, { ids::octave[1], -1 }, { ids::fine[1], 12 }, { ids::level[1], 0.6f },
@@ -885,6 +1018,13 @@ std::vector<FactoryBlockPreset> SynthModule::factoryPresets()
             { ids::velocity, 0.6f }, { ids::lfoTarget[0], 4 }, { ids::lfoRate[0], 0.3f }, { ids::lfoAmount[0], 0.5f }, { C::on, 1 },
             { C::mix, 0.45f }, { R::on, 1 }, { R::mix, 0.4f }, { R::size, 0.8f }, { R::decay, 5 }, { ids::volume, 0 } },
           "Ambient", "electric-piano chords that pan slowly in the haze", "", "Keys" },
+        { "Starlight arp",
+          { { ids::wave[0], 3 }, { ids::wave[1], 2 }, { ids::octave[1], 1 }, { ids::level[1], 0.3f }, { ids::cutoff, 5000 },
+            { ids::attack, 5 }, { ids::decay, 900 }, { ids::sustain, 0.2f }, { ids::release, 900 },
+            { ids::arpOn, 1 }, { ids::arpMode, 3 }, { ids::arpDivision, 1 }, { ids::arpOctaves, 3 }, { ids::arpGate, 0.8f },
+            { C::on, 1 }, { C::mix, 0.4f }, { D::on, 1 }, { D::sync, 1 }, { D::division, 1 }, { D::feedback, 0.5f }, { D::mix, 0.3f },
+            { D::pingPong, 1 }, { R::on, 1 }, { R::mix, 0.45f }, { R::size, 0.85f }, { R::decay, 6 }, { ids::volume, 3.3f } },
+          "Ambient", "hold a chord: soft bell notes in random order over three octaves, in echoes", "", "Plucks & arps" },
         { "Kalimba drift",
           { { ids::wave[0], 3 }, { ids::wave[1], 1 }, { ids::shape[1], 0.5f }, { ids::octave[1], 2 }, { ids::level[1], 0.08f },
             { ids::cutoff, 5000 }, { ids::attack, 1 }, { ids::decay, 600 }, { ids::sustain, 0 }, { ids::release, 700 }, { ids::velocity, 0.7f },
@@ -1572,6 +1712,13 @@ namespace
             amp->knob (I::release, "Release");
             amp->knob (I::velocity, "Velocity");
             amp->knob (I::volume, "Volume");
+            auto* arpeggio = section (1, s, m, "ARP", amber, 4);
+            arpeggio->toggle (0, I::arpOn, "ARP");
+            arpeggio->toggle (0, I::arpHold, "HOLD");
+            arpeggio->choice (1, I::arpMode, SynthModule::arpModeNames());
+            arpeggio->choice (1, I::arpDivision, SynthModule::arpDivisionNames());
+            arpeggio->knob (I::arpOctaves, "Octaves");
+            arpeggio->knob (I::arpGate, "Gate");
 
             for (int i = 0; i < 2; ++i)
             {

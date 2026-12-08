@@ -18,8 +18,14 @@ void Engine::prepare (double sampleRate)
 
 void Engine::reset()
 {
+    // The random start phases and noise begin from the same seeds after every reset, so a preset sounds (and
+    // measures) the same whatever played before it.
+    uint32_t seed = 0x9e3779b9u;
+    lfoNoise.state = seed;
     for (auto& v : voices)
     {
+        seed = seed * 1664525u + 1013904223u;
+        v.noise.state = seed | 1u;
         v.amp.reset();
         v.filterEnv.reset();
         for (auto& f : v.filter)
