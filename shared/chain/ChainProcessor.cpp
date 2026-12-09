@@ -1,4 +1,5 @@
 #include "ChainProcessor.h"
+#include "shared/core/ReplaceState.h"
 
 #include "ChainEditor.h"
 #include "shared/core/Settings.h"
@@ -391,7 +392,7 @@ void ChainProcessor::setStateInformation (const void* data, int sizeInBytes)
                 child.setProperty ("value", value, nullptr);
                 tree.appendChild (child, nullptr);
             }
-    state.replaceState (tree);
+    replaceStateFully (state, tree);
     if (sampleRate > 0.0)
         setLatencySamples (computeLatency());
 }

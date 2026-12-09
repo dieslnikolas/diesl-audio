@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "shared/core/ReplaceState.h"
 
 #include "PluginEditor.h"
 #include "SoundKit.h"
@@ -1138,18 +1139,7 @@ void AmpStackProcessor::applyStateXml (const juce::XmlElement& xml, bool fromPre
         // The guitar level only ever set the guitar against the bass voice.
         set (ids::guitarLevel, 0.0f);
     }
-    apvts.replaceState (tree);
-
-    // replaceState skips a parameter whose stored value already maps to the same plain value (a bool
-    // at 0.74 reads as "on"), leaving the odd raw value behind. Push every value through explicitly.
-    for (auto* param : getParameters())
-        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (param))
-            if (auto child = tree.getChildWithProperty ("id", ranged->paramID); child.isValid())
-            {
-                const float normalised = ranged->convertTo0to1 ((float) child.getProperty ("value"));
-                if (normalised != ranged->getValue())
-                    ranged->setValueNotifyingHost (normalised);
-            }
+    diesl::replaceStateFully (apvts, tree);
 
     // Files come as absolute paths (host state, own presets) or as library references ("@Amps/...|keyword",
     // factory presets). A reference whose download is not in the library yet leaves a clear message.

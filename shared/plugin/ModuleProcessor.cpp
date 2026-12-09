@@ -1,4 +1,5 @@
 #include "ModuleProcessor.h"
+#include "shared/core/ReplaceState.h"
 #include "../core/LibraryFolder.h"
 
 namespace diesl
@@ -295,7 +296,7 @@ void ModuleProcessor::setStateInformation (const void* data, int sizeInBytes)
                     tree.appendChild (child, nullptr);
                 }
         tree.removeProperty ("group", nullptr);
-        state.replaceState (tree);
+        replaceStateFully (state, tree);
         module->loadExtraState (*xml);
         registry.setGroup (xml->getIntAttribute ("group", InstanceRegistry::none));
         if (module->supportsLowLatency())

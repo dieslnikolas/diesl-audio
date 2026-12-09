@@ -10,6 +10,9 @@
 - **Diesl Mix and Space see only their own DAW.** Every plugin now tells the others which process (host) it runs
   in, so with two DAWs open on one machine Diesl Mix no longer lists or steers the other DAW's tracks, and Space no
   longer offers them as a source.
+- **Fix: loading a project restores every switch.** A host could leave an on/off switch at an in-between raw value
+  that loading the project did not put back (pluginval found it in BassStack). AmpStack already handled it; now
+  every plugin does.
 - **Fixes:** your own Diesl Synth presets saved before per-oscillator unison keep Osc 2's unison and detune (the
   preset list upgrades them like projects), and the two downloaded drum packs (80s pop, TR-8 / Airbase) can download
   at the same time instead of one blocking the other.

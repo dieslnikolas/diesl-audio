@@ -347,3 +347,21 @@ TEST ("bassstack: the built VST3 loads in a host and plays, next to AmpStack (bo
     CHECK_LT (out.getMagnitude (0, 0, out.getNumSamples()), 1.0f);
     plugin->releaseResources();
 }
+
+TEST ("BassStack: a restored state brings back switches a host left at an odd raw value (pluginval)")
+{
+    ChainProcessor p (bassStackSpec());
+    auto* cab = p.getState().getParameter (BassAmpModule::ids::cab);
+    auto* compOn = p.getState().getParameter (CompModule::ids::on);
+    cab->setValueNotifyingHost (1.0f);
+    compOn->setValueNotifyingHost (0.0f);
+    juce::MemoryBlock blob;
+    p.getStateInformation (blob);
+
+    // A host sets raw values that snap to the saved ones, then restores the state.
+    cab->setValueNotifyingHost (0.55f);
+    compOn->setValueNotifyingHost (0.48f);
+    p.setStateInformation (blob.getData(), (int) blob.getSize());
+    CHECK (cab->getValue() == 1.0f);
+    CHECK (compOn->getValue() == 0.0f);
+}
