@@ -61,6 +61,21 @@ TEST ("registry: an instance claimed in one binary is seen by another")
     t.file.deleteFile();
 }
 
+TEST ("registry: each host sees only its own instances")
+{
+    TwoBinaries t;
+    t.b.setHost (t.a.getHost() + 1); // `b` acts as a plugin in a second DAW on the same machine
+    auto here = t.a.claim ("Diesl EQ", "Kick", InstanceRegistry::drums);
+    auto there = t.b.claim ("Diesl EQ", "Snare", InstanceRegistry::drums);
+    CHECK (here->publish (-10.0f) && there->publish (-10.0f));
+
+    const auto seenA = t.a.list(), seenB = t.b.list();
+    CHECK (seenA.size() == 1 && seenA[0].name == "Kick" && seenA[0].host == InstanceRegistry::currentProcessId());
+    CHECK (seenB.size() == 1 && seenB[0].name == "Snare");
+    CHECK (t.a.list (-1, true).size() == 2);
+    t.file.deleteFile();
+}
+
 TEST ("registry: commands reach the owner once, the newest wins")
 {
     TwoBinaries t;

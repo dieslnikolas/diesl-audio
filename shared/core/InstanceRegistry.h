@@ -10,6 +10,12 @@
 #include <memory>
 #include <vector>
 
+#if JUCE_WINDOWS
+extern "C" __declspec (dllimport) unsigned long __stdcall GetCurrentProcessId();
+#else
+ #include <unistd.h>
+#endif
+
 namespace diesl
 {
 
@@ -18,7 +24,9 @@ namespace diesl
 //
 // Each plugin is its own shared library with its own statics, so the table lives in a memory-mapped file (in the
 // temp folder, one per user and layout version) that every Diesl binary in the host maps; two hosts on one machine
-// share it too, which only means more rows. Everything in it is a plain integer read and written through
+// share it too, so every slot carries the host's process id and list() shows only the caller's own host (Diesl Mix
+// must not steer, nor Space listen to, a track in another DAW; their audio cannot meet anyway). A host that runs
+// plugins in separate processes (Reaper's "run as separate process", bridges) splits them the same way. Everything in it is a plain integer read and written through
 // std::atomic_ref: no locks anywhere, so publish(), takeCommand() and the reads are real-time safe. claim(),
 // release(), setName() and opening the file are not (message thread). If the file cannot be made, the registry
 // lives in memory and only this binary sees it.
@@ -35,7 +43,7 @@ public:
     static constexpr int nameBytes = 32, pluginBytes = 16;
     static constexpr std::uint32_t aliveMs = 2000, staleMs = 30000;
     static constexpr std::uint32_t magic = 0x44524731; // "DRG1"
-    static constexpr int version = 1;                  // bump with every change of Slot / Table, it is in the file name
+    static constexpr int version = 2;                  // bump with every change of Slot / Table, it is in the file name
 
     // Group tags, the same order as Diesl Mix's lanes 1-4.
     enum Group : std::int32_t { none = 0, drums, bass, guitars, vox, groupCount };
@@ -52,6 +60,7 @@ public:
         int slot = -1;
         juce::String plugin, name;
         int group = none;
+        std::uint32_t host = 0; // process id of the host it runs in
         float levelDb = -100.0f;
         std::array<float, bands> spectrumDb {};
     };
@@ -121,6 +130,18 @@ public:
 
     // Overrides the clock (milliseconds, wraps) for the tests.
     void setClock (std::uint32_t (*c)()) { clock = c; }
+
+    // The process id written into claimed slots and used by list(); the tests set it to act as a second host.
+    static std::uint32_t currentProcessId()
+    {
+       #if JUCE_WINDOWS
+        return (std::uint32_t) GetCurrentProcessId();
+       #else
+        return (std::uint32_t) getpid();
+       #endif
+    }
+    void setHost (std::uint32_t processId) { host = processId; }
+    std::uint32_t getHost() const { return host; }
 
     // --- the owner's side ------------------------------------------------------------------------------------------
 
@@ -270,8 +291,9 @@ public:
         return true;
     }
 
-    // Message thread (makes Strings): the instances alive now, except `exceptSlot` (pass your own).
-    std::vector<Info> list (int exceptSlot = -1) const
+    // Message thread (makes Strings): the instances alive now in this host, except `exceptSlot` (pass your own);
+    // allHosts lists the ones in other hosts too.
+    std::vector<Info> list (int exceptSlot = -1, bool allHosts = false) const
     {
         std::vector<Info> out;
         for (int i = 0; i < slots; ++i)
@@ -279,11 +301,15 @@ public:
             if (i == exceptSlot || ! isAlive (i))
                 continue;
             const auto& s = table->slot[i];
+            const auto slotHost = ref (s.host).load (std::memory_order_relaxed);
+            if (! allHosts && slotHost != host)
+                continue;
             Info info;
             info.slot = i;
             info.plugin = readText (s.plugin);
             info.name = readText (s.name);
             info.group = ref (s.group).load (std::memory_order_relaxed);
+            info.host = slotHost;
             info.levelDb = std::bit_cast<float> (ref (s.level).load (std::memory_order_relaxed));
             for (int b = 0; b < bands; ++b)
                 info.spectrumDb[(size_t) b] = std::bit_cast<float> (ref (s.spectrum[b]).load (std::memory_order_relaxed));
@@ -300,6 +326,7 @@ private:
         std::uint64_t command; // seq (16) | Command (16) | value (32, float bits)
         std::uint32_t beat;    // clock() of the last sign of life
         std::int32_t group;
+        std::uint32_t host;    // process id (version 2)
         std::uint32_t level;
         std::uint32_t spectrum[bands];
         std::uint32_t plugin[pluginBytes / 4];
@@ -375,6 +402,7 @@ private:
                 h.slot = i;
                 h.seenCommand = (std::uint16_t) (ref (s.command).load (std::memory_order_acquire) >> 48); // not the last owner's
                 ref (s.group).store (h.group, std::memory_order_relaxed);
+                ref (s.host).store (host, std::memory_order_relaxed);
                 ref (s.level).store (std::bit_cast<std::uint32_t> (-100.0f), std::memory_order_relaxed);
                 for (auto& b : s.spectrum)
                     ref (b).store (std::bit_cast<std::uint32_t> (-110.0f), std::memory_order_relaxed);
@@ -389,6 +417,7 @@ private:
     std::unique_ptr<Table> local;
     Table* table = nullptr;
     std::uint32_t (*clock)() = &juce::Time::getMillisecondCounter;
+    std::uint32_t host = currentProcessId();
 };
 
 } // namespace diesl

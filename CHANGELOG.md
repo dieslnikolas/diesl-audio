@@ -2,6 +2,17 @@
 
 ## 2026-12-09
 
+- **Downloads for Linux.** Each CI build (Actions > Build, Linux only unless you pick "all"; a v* tag builds all
+  three) now also packs every plugin into its own zip (VST3, plus the standalone app where there is one, stripped,
+  under one `Diesl Audio/` folder with an install README) and runs pluginval on every plugin, not just four.
+  `scripts/publish-downloads.sh` puts a run's zips on the server, and the next diesl-web deploy puts them on the
+  download page, which merges the ticked plugins into one zip in the browser. Windows and macOS follow later.
+- **Diesl Mix and Space see only their own DAW.** Every plugin now tells the others which process (host) it runs
+  in, so with two DAWs open on one machine Diesl Mix no longer lists or steers the other DAW's tracks, and Space no
+  longer offers them as a source.
+- **Fixes:** your own Diesl Synth presets saved before per-oscillator unison keep Osc 2's unison and detune (the
+  preset list upgrades them like projects), and the two downloaded drum packs (80s pop, TR-8 / Airbase) can download
+  at the same time instead of one blocking the other.
 - **Diesl Drums: Dust, Swing and Humanize.** A new **Lo-fi / groove** section under the pads, for every kit. **Dust**
   is lo-fi on one knob: lower sample rate (to about 11 kHz) and bit depth (to 8 bits), soft tape saturation, a closing
   low-pass, vinyl crackle and hiss. **Swing** moves the off-beat 16ths later while the DAW plays (about 67 % is the
