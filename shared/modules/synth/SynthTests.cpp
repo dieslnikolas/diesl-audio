@@ -237,6 +237,21 @@ TEST ("synth: each oscillator has its own switch and unison")
     CHECK_LT (last, 1.0e-4f);
 }
 
+TEST ("synth: an own preset from before per-oscillator unison gives Osc 2 the old unison and detune")
+{
+    ModuleProcessor p (std::make_unique<SynthModule>());
+    const auto spec = BlockPresetSpec::forModule (p.getModule());
+    const auto root = presetRoot(); // presetRoot() starts empty each call: one root for the file and the presets
+    const auto file = root.getChildFile (spec.folder).getChildFile ("User").getChildFile (juce::String ("Old supersaw") + BlockPresets::extension);
+    file.getParentDirectory().createDirectory();
+    file.replaceWithText ("<BlockPreset block=\"Synth\"><PARAM id=\"syn_unison\" value=\"5\"/><PARAM id=\"syn_detune\" value=\"18\"/></BlockPreset>");
+    BlockPresets presets (p.getState(), spec, root);
+    CHECK (presets.load ("Old supersaw"));
+    CHECK_NEAR (p.getState().getRawParameterValue (SynthModule::ids::oscUnison[1])->load(), 5.0f, 1.0e-4);
+    CHECK_NEAR (p.getState().getRawParameterValue (SynthModule::ids::oscDetune[1])->load(), 18.0f, 1.0e-3);
+    file.deleteFile();
+}
+
 TEST ("synth: a state from before per-oscillator unison gives Osc 2 the old unison and detune")
 {
     ModuleProcessor p (std::make_unique<SynthModule>());

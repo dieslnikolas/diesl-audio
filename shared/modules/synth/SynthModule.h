@@ -118,7 +118,8 @@ public:
     void saveExtraState (juce::XmlElement& xml) const override { reverb.saveExtraState (xml); }
     void loadExtraState (const juce::XmlElement& xml) override { reverb.loadExtraState (xml); }
     // Before 2026-12-08 unison and detune were one setting for both oscillators: Osc 2 takes Osc 1's.
-    void upgradeState (juce::ValueTree&) const override;
+    StateUpgrade getStateUpgrade() const override { return &upgradeOldUnison; }
+    static void upgradeOldUnison (juce::ValueTree&);
 
     // The knobs as the engine takes them (message or audio thread; reads the parameters).
     synth::Settings readSettings() const;

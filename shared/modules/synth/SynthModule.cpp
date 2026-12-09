@@ -141,7 +141,7 @@ void SynthModule::addParameters (juce::AudioProcessorValueTreeState::ParameterLa
     addFloat (layout, ids::oscDetune[1], "Osc 2 Detune", Range (0.0f, 50.0f, 0.1f), 12.0f, formatCents);
 }
 
-void SynthModule::upgradeState (juce::ValueTree& tree) const
+void SynthModule::upgradeOldUnison (juce::ValueTree& tree)
 {
     for (int k = 0; k < 2; ++k)
     {

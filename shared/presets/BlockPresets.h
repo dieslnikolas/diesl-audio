@@ -60,6 +60,8 @@ struct BlockPresetSpec
     // compared when matching) and how to load a preset's file. Unset: presets carry values only.
     std::function<juce::String()> currentFile;
     std::function<void (const juce::String&)> loadFile;
+    // Brings a preset saved before some parameters existed up to date (EffectModule::upgradeState); unset: as stored.
+    std::function<void (juce::ValueTree&)> upgrade;
 
     // Folder from the plugin name ("Diesl EQ" -> "EQ"), prefix from the on/off id, presets from the module;
     // a module that plays a file gets currentFile / loadFile wired to it.

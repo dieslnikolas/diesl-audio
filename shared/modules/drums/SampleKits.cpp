@@ -239,7 +239,12 @@ namespace
         return s;
     }
 
-    std::atomic<bool> installing { false };
+    // One download at a time per pack (two instances must not write the same zip), the packs side by side.
+    std::atomic<bool>& installingFlag (const SampleKitSpec& spec)
+    {
+        static std::atomic<bool> flags[2] { false, false };
+        return flags[&spec == &hardwareKit() ? 1 : 0];
+    }
 } // namespace
 
 juce::StringArray sampleKitFiles (const SampleKitSpec& spec)
@@ -348,9 +353,10 @@ bool isNeededSampleEntry (const SampleKitSpec& spec, const juce::String& path)
 bool installSampleKit (const SampleKitSpec& spec, const std::function<bool()>& shouldStop, const std::function<void (float)>& progress,
                        juce::String& error)
 {
+    auto& installing = installingFlag (spec);
     if (installing.exchange (true))
     {
-        error = "Another Diesl Drums is downloading the kit; it loads here once it is there";
+        error = "Another Diesl Drums is downloading this pack; it loads here once it is there";
         return false;
     }
     const auto folder = sampleKitFolder (spec);

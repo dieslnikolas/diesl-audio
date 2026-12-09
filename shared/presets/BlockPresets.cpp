@@ -18,6 +18,8 @@ BlockPresetSpec BlockPresetSpec::forModule (const EffectModule& m)
     BlockPresetSpec spec { juce::String (info.pluginName).fromFirstOccurrenceOf ("Diesl ", false, false),
                            enableId.upToFirstOccurrenceOf ("_", true, false), enableId, m.getFactoryPresets() };
     spec.paramIds = m.getPresetParameterIds();
+    if (auto upgrade = m.getStateUpgrade())
+        spec.upgrade = upgrade;
     if (m.usesFile())
     {
         auto* module = const_cast<EffectModule*> (&m);
@@ -98,7 +100,23 @@ void BlockPresets::refresh()
         {
             names.add (f.getFileNameWithoutExtension());
             juce::String fileRef;
-            cache[f.getFileNameWithoutExtension()] = read (f, fileRef);
+            auto values = read (f, fileRef);
+            if (spec.upgrade)
+            {
+                // A preset from before some parameters existed: the module fills in what follows from the old ones.
+                juce::ValueTree tree ("PRESET");
+                for (const auto& [id, v] : values)
+                {
+                    juce::ValueTree child ("PARAM");
+                    child.setProperty ("id", id, nullptr);
+                    child.setProperty ("value", v, nullptr);
+                    tree.appendChild (child, nullptr);
+                }
+                spec.upgrade (tree);
+                for (const auto& child : tree)
+                    values[child.getProperty ("id").toString()] = (float) child.getProperty ("value");
+            }
+            cache[f.getFileNameWithoutExtension()] = values;
             if (fileRef.isNotEmpty())
                 files[f.getFileNameWithoutExtension()] = fileRef;
             else

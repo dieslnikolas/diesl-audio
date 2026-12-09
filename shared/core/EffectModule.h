@@ -128,7 +128,14 @@ public:
     virtual std::vector<std::pair<const char*, float>> getLegacyValues() const { return {}; }
     // The same when the new value follows from the old ones: a saved state (PARAM children with id and value) before
     // the missing parameters are filled in; add a PARAM child for each one derived.
-    virtual void upgradeState (juce::ValueTree&) const {}
+    virtual void upgradeState (juce::ValueTree& tree) const
+    {
+        if (auto upgrade = getStateUpgrade())
+            upgrade (tree);
+    }
+    // The same as a plain function (no module needed), for saved block presets: their spec may outlive the module.
+    using StateUpgrade = void (*) (juce::ValueTree&);
+    virtual StateUpgrade getStateUpgrade() const { return nullptr; }
 
     bool isOn() const { return enable != nullptr && enable->load() > 0.5f; }
 
