@@ -11,7 +11,8 @@
     targets: clean build 6 min 40 s with LTO vs 8 min 20 s without (LTO skips codegen for unused code), but a rebuild
     after one shared `.cpp` takes 2 min 46 s vs 4 s, because every plugin link (~100-145 s each) redoes codegen.
     `--release` and day-to-day share `build/`, so switching between them recompiles everything.
-  - CI (`.github/workflows/build.yml`) builds without LTO: its links cannot come from ccache, the 2-3 core runners
+  - CI (`.github/workflows/build.yml`) is disabled since 2026-12-09 (private repo, paid minutes); releases are built
+    locally (docs/release.md). When enabled it builds without LTO: its links cannot come from ccache, the 2-3 core runners
     would spend ~45 CPU-min on Linux links alone (more for the macOS universal build at 10x minutes), and the DSP
     gain is unmeasured.
   Tests must pass before installing; add a test with every DSP change.

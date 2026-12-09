@@ -5,12 +5,15 @@ installer. Each build is packed by `scripts/package-plugins.py`, put on the home
 `scripts/publish-downloads.sh` and goes online with the next diesl-web deploy (`npm run deploy` on nikolas-debian;
 its `scripts/downloads-sync.mjs` copies `~/Developing/Moje/diesl-downloads/<os>/` into the site).
 
-GitHub Actions (`.github/workflows/build.yml`) can do the builds too, but it does not have to: it is mainly the test
-run. macOS is parked there (repo variable `DIESL_MACOS=true` brings it back) and on the page it says "soon".
+Releases are built locally, not on GitHub: the repo is private, so Actions minutes are limited and paid beyond the
+free quota. The workflow `.github/workflows/build.yml` stays in the repo but is **disabled** (2026-12-09,
+`gh workflow disable build.yml`; `gh workflow enable build.yml` brings it back). macOS is parked in it as well
+(repo variable `DIESL_MACOS=true`) and on the page it says "soon". Tests run locally (`scripts/deploy.sh`, AGENTS.md).
 
 ## Linux (this PC, no GitHub)
 
 ```sh
+sudo systemctl start docker               # docker is installed but not enabled on this PC; stop it again afterwards
 scripts/build-linux-release.sh            # Ubuntu 24.04 container: tests, then dist/linux
 scripts/publish-downloads.sh --from dist/linux
 ```
