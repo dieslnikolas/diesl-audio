@@ -9,6 +9,8 @@
   newer one updates in place). Releases do not need GitHub: `scripts/build-linux-release.sh` builds the portable
   Linux set in an Ubuntu 24.04 container, the Windows set is built by hand on a Windows PC, and
   `scripts/publish-downloads.sh --from <dir>` puts either on the server (docs/release.md). macOS is parked in CI.
+  `scripts/release-linux.sh` does the whole Linux release in one command. The GitHub workflow is disabled (private
+  repo, paid minutes); the first Linux set is live on diesl.cz.
 - **Downloads for Linux.** Each CI build (Actions > Build, Linux only unless you pick "all"; a v* tag builds all
   three) now also packs every plugin into its own zip (VST3, plus the standalone app where there is one, stripped,
   under one `Diesl Audio/` folder with an install README) and runs pluginval on every plugin, not just four.
