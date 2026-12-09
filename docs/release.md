@@ -12,6 +12,9 @@ free quota. The workflow `.github/workflows/build.yml` stays in the repo but is 
 
 ## Linux (this PC, no GitHub)
 
+All of it in one command: `scripts/release-linux.sh` (build in the container with the tests, publish, deploy
+diesl.cz). Step by step:
+
 ```sh
 sudo systemctl start docker               # docker is installed but not enabled on this PC; stop it again afterwards
 scripts/build-linux-release.sh            # Ubuntu 24.04 container: tests, then dist/linux
