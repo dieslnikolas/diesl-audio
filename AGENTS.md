@@ -21,5 +21,8 @@
 - Real-time rules for `processBlock`: no allocation, no locks other than `ScopedTryLock`, no file access.
   Loading (models, IRs) happens on the loader thread or JUCE's convolution thread.
 - Third-party code lives in `external/` as submodules; do not edit it, wrap it.
+- Never open windows on the owner's desktop (they steal focus while he types): pluginval with `--skip-gui-tests` or
+  through `scripts/headless.sh` (an invisible KWin display that ends with the command), no `DISPLAY=:0`, no Reaper or
+  standalone launches, Chrome only headless. Announce builds before running them.
 - UI follows `docs/UI.md` (one header / menu / footer frame for every plugin, sections without empty space). Check UI
   changes with `AMPSTACK_SCREENSHOT=docs/screenshots` and look at the PNGs.
