@@ -1,0 +1,45 @@
+# Releasing the downloads on diesl.cz
+
+The download page (diesl.cz/<lang>/music/download/) serves one zip per plugin and system, plus the Windows
+installer. Each build is packed by `scripts/package-plugins.py`, put on the home server by
+`scripts/publish-downloads.sh` and goes online with the next diesl-web deploy (`npm run deploy` on nikolas-debian;
+its `scripts/downloads-sync.mjs` copies `~/Developing/Moje/diesl-downloads/<os>/` into the site).
+
+GitHub Actions (`.github/workflows/build.yml`) can do the builds too, but it does not have to: it is mainly the test
+run. macOS is parked there (repo variable `DIESL_MACOS=true` brings it back) and on the page it says "soon".
+
+## Linux (this PC, no GitHub)
+
+```sh
+scripts/build-linux-release.sh            # Ubuntu 24.04 container: tests, then dist/linux
+scripts/publish-downloads.sh --from dist/linux
+```
+
+The container is needed for portability: a build made straight on CachyOS needs glibc 2.44 and would not load on
+Ubuntu or Debian. The zips carry `install.sh` (packaging/linux), which installs and updates for the user.
+
+## Windows (a Windows PC, by hand)
+
+Once: Visual Studio 2022 Build Tools (C++), CMake, Ninja, Git, Python 3 and Inno Setup (6 or 7), and the repo cloned
+with `git clone --recursive`. Then, in a "x64 Native Tools Command Prompt for VS 2022":
+
+```bat
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+cmake --build build --parallel
+build\plugins\ampstack\AmpStackTests_artefacts\Release\AmpStackTests.exe
+python scripts\package-plugins.py build dist\windows windows 2026-12-31-abcdef0
+```
+
+That gives `dist\windows` with the zips, `diesl-audio-windows-setup.exe` (Inno Setup: one component per plugin, all
+ticked; VST3 into Common Files\VST3, the standalone apps into Program Files\Diesl Audio; the same app id every time,
+so a newer installer updates in place) and `manifest.json`. Copy the folder to Linux (or the server) and run
+`scripts/publish-downloads.sh --from <folder>`.
+
+The installer is not signed yet, so Windows SmartScreen asks once ("More info > Run anyway"); the install page says
+so. Cloudflare takes files up to 25 MiB: the solid-compressed installer of all plugins should land around 22-23 MiB
+(the Linux binaries compress to 22.6 MiB that way). If it grows over, split it (stacks / the rest).
+
+## Version
+
+Use `YYYY-MM-DD-<commit>` for now (what the scripts default to); it shows in the zips' README and on the page, and
+the page uses it to bust the cache.

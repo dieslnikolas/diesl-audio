@@ -2,6 +2,13 @@
 
 ## 2026-12-09
 
+- **Installing and updating.** The Linux zips carry `install.sh`: it puts the VST3 into `~/.vst3` and the standalone
+  apps into `~/.local/bin` with an app menu entry, no root; running it from a newer download updates, `--uninstall`
+  removes (presets and sound kits stay). On Windows `scripts/package-plugins.py` also builds an installer (Inno
+  Setup: pick the plugins, all ticked; VST3 into Common Files, apps into Program Files with Start menu entries; a
+  newer one updates in place). Releases do not need GitHub: `scripts/build-linux-release.sh` builds the portable
+  Linux set in an Ubuntu 24.04 container, the Windows set is built by hand on a Windows PC, and
+  `scripts/publish-downloads.sh --from <dir>` puts either on the server (docs/release.md). macOS is parked in CI.
 - **Downloads for Linux.** Each CI build (Actions > Build, Linux only unless you pick "all"; a v* tag builds all
   three) now also packs every plugin into its own zip (VST3, plus the standalone app where there is one, stripped,
   under one `Diesl Audio/` folder with an install README) and runs pluginval on every plugin, not just four.

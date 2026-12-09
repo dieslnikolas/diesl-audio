@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: Which systems to build
+        description: Which systems to build (macOS only with the repo variable DIESL_MACOS=true)
         type: choice
         options: [linux, all]
         default: linux
@@ -34,9 +34,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # macOS is parked (2026-12-09: no Apple Developer account to sign and notarise, and its minutes count ten
+        # times); the job stays here and comes back with the repo variable DIESL_MACOS=true.
         include: ${{ fromJSON(inputs.platforms == 'linux'
           && '[{"name":"Linux","os":"ubuntu-24.04"}]'
-          || '[{"name":"Linux","os":"ubuntu-24.04"},{"name":"Windows","os":"windows-2022"},{"name":"macOS","os":"macos-15"}]') }}
+          || (vars.DIESL_MACOS == 'true'
+              && '[{"name":"Linux","os":"ubuntu-24.04"},{"name":"Windows","os":"windows-2022"},{"name":"macOS","os":"macos-15"}]'
+              || '[{"name":"Linux","os":"ubuntu-24.04"},{"name":"Windows","os":"windows-2022"}]')) }}
     defaults:
       run:
         shell: bash
