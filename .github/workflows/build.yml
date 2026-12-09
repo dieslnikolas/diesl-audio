@@ -1,11 +1,18 @@
 # Builds all plugins on Linux, Windows (MSVC) and macOS (universal arm64 + x86_64), runs the test suite and
-# pluginval, and uploads one zip per OS. Manual only (Actions > Build > Run workflow) or on a pushed v* tag:
-# the repo is private and macOS minutes count ten times, so it does not run on every push.
-# A tag also creates a draft GitHub release with the three zips attached.
+# pluginval, and uploads one zip per OS plus the per-plugin zips for the download page on diesl.cz
+# (artifact downloads-<os>, published by scripts/publish-downloads.sh). Manual only (Actions > Build > Run workflow,
+# Linux only by default) or on a pushed v* tag (all three): the repo is private and macOS minutes count ten times,
+# so it does not run on every push. A tag also creates a draft GitHub release with the three zips attached.
 name: Build
 
 on:
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: Which systems to build
+        type: choice
+        options: [linux, all]
+        default: linux
   push:
     tags: ["v*"]
 
@@ -27,13 +34,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Linux
-            os: ubuntu-24.04
-          - name: Windows
-            os: windows-2022
-          - name: macOS
-            os: macos-15
+        include: ${{ fromJSON(inputs.platforms == 'linux'
+          && '[{"name":"Linux","os":"ubuntu-24.04"}]'
+          || '[{"name":"Linux","os":"ubuntu-24.04"},{"name":"Windows","os":"windows-2022"},{"name":"macOS","os":"macos-15"}]') }}
     defaults:
       run:
         shell: bash
@@ -114,10 +117,8 @@ jobs:
             Windows) pluginval=("$tmp/pluginval/pluginval.exe") ;;
             macOS)   pluginval=("$tmp/pluginval/pluginval.app/Contents/MacOS/pluginval") ;;
           esac
-          for bundle in "build/plugins/ampstack/AmpStack_artefacts/Release/VST3/AmpStack.vst3" \
-                        "build/plugins/modules/DieslGate_artefacts/Release/VST3/Diesl Gate.vst3" \
-                        "build/plugins/modules/DieslComp_artefacts/Release/VST3/Diesl Comp.vst3" \
-                        "build/plugins/modules/DieslEQ_artefacts/Release/VST3/Diesl EQ.vst3"; do
+          # Every plugin that goes to the download page.
+          for bundle in build/plugins/*/*_artefacts/Release/VST3/*.vst3; do
             echo "::group::pluginval $bundle"
             "${pluginval[@]}" --strictness-level 8 --validate "$bundle"
             echo "::endgroup::"
@@ -147,6 +148,21 @@ jobs:
           fi
           echo "zip=$zip_name" >> "$GITHUB_OUTPUT"
 
+      - name: Package for the download page
+        run: |
+          python=python3; [[ "$RUNNER_OS" == Windows ]] && python=python
+          os=$(tr '[:upper:]' '[:lower:]' <<< "$RUNNER_OS")
+          version="$GITHUB_REF_NAME"
+          [[ "$GITHUB_REF_TYPE" == tag ]] || version="$(date +%Y-%m-%d)-${GITHUB_SHA::7}"
+          "$python" scripts/package-plugins.py build "downloads/$os" "$os" "$version"
+          echo "DOWNLOADS_OS=$os" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: downloads-${{ env.DOWNLOADS_OS }}
+          path: downloads/${{ env.DOWNLOADS_OS }}
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@v7
         with:
           path: ${{ steps.package.outputs.zip }}
@@ -164,6 +180,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: dist
+          pattern: DieslAudio-*
           # The artefacts are the zips themselves; keep them as they are.
           skip-decompress: true
 
