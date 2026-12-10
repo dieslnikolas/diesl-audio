@@ -26,15 +26,24 @@ Ubuntu or Debian. The zips carry `install.sh` (packaging/linux), which installs 
 
 ## Windows (a Windows PC, by hand)
 
-Once: Visual Studio 2022 Build Tools (C++), CMake, Ninja, Git, Python 3 and Inno Setup (6 or 7), and the repo cloned
-with `git clone --recursive`. Then, in a "x64 Native Tools Command Prompt for VS 2022":
+Once: Visual Studio 2022 or its Build Tools with "Desktop development with C++", CMake, Ninja, Git, Python 3 and Inno
+Setup 6 or 7 (`winget install Kitware.CMake Ninja-build.Ninja Git.Git Python.Python.3.13 JRSoftware.InnoSetup`), and
+the repo cloned with `git clone --recursive`. Then, in PowerShell in the repo (no Developer prompt needed, the script
+finds Visual Studio itself):
 
-```bat
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
-cmake --build build --parallel
-build\plugins\ampstack\AmpStackTests_artefacts\Release\AmpStackTests.exe
-python scripts\package-plugins.py build dist\windows windows 2026-12-31-abcdef0
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-windows-release.ps1            # build, tests, dist\windows
+powershell -ExecutionPolicy Bypass -File scripts\build-windows-release.ps1 -Publish   # + copy to the server, deploy
 ```
+
+`-Publish` needs passwordless SSH from that PC to `nikolas@nikolas-debian` (`-Server` picks another login); without
+it, copy `dist\windows` to the Linux PC and run `scripts/publish-downloads.sh --from <folder>`. The build tree stays
+in `build-windows-release\`, so the next run is incremental. Written on Linux and not run on Windows yet: the first
+run may need a fix or two.
+
+The site follows by itself: with a Windows manifest the download page gets a system switch and the installer button,
+the install page a Windows section, and the "Linux only" sentence goes. The other pages (home, music overview, plugin
+pages, CV) say "Linux" in plain text; update them by hand then.
 
 That gives `dist\windows` with the zips, `diesl-audio-windows-setup.exe` (Inno Setup: one component per plugin, all
 ticked; VST3 into Common Files\VST3, the standalone apps into Program Files\Diesl Audio; the same app id every time,
