@@ -1,60 +1,61 @@
-# Releasing the downloads on diesl.cz
+# Building the release packages
 
-The download page (diesl.cz/<lang>/music/download/) serves one zip per plugin and system, plus the Windows
-installer. Each build is packed by `scripts/package-plugins.py`, put on the home server by
-`scripts/publish-downloads.sh` and goes online with the next diesl-web deploy (`npm run deploy` on nikolas-debian;
-its `scripts/downloads-sync.mjs` copies `~/Developing/Moje/diesl-downloads/<os>/` into the site).
+Release builds are made locally, one script per system. Each one builds every plugin in Release, runs the test suite
+and packs the result with `scripts/package-plugins.py` into `dist/<os>/`:
 
-Releases are built locally, not on GitHub: the repo is private, so Actions minutes are limited and paid beyond the
-free quota. The workflow `.github/workflows/build.yml` stays in the repo but is **disabled** (2026-12-09,
-`gh workflow disable build.yml`; `gh workflow enable build.yml` brings it back). macOS is parked in it as well
-(repo variable `DIESL_MACOS=true`) and on the page it says "soon". Tests run locally (`scripts/deploy.sh`, AGENTS.md).
+- one zip per plugin (`<slug>.zip`), each under a top folder `Diesl Audio/` so several can be merged into one;
+- on Linux an `install.sh` in every zip (packaging/linux: installs, updates and removes for the user, no root);
+- on Windows `diesl-audio-windows-setup.exe` (Inno Setup: one component per plugin, all ticked; VST3 into
+  `Common Files\VST3`, the standalone apps into `Program Files\Diesl Audio` with Start menu entries; the same app id
+  every time, so a newer installer updates in place);
+- `manifest.json` with the version and every file's size, for whatever publishes them.
 
-## Linux (this PC, no GitHub)
+Publishing the packages (the download page on diesl.cz) is not part of this repository.
 
-All of it in one command: `scripts/release-linux.sh` (build in the container with the tests, publish, deploy
-diesl.cz). Step by step:
+The GitHub workflow (`.github/workflows/build.yml`) is disabled: the repo is private and Actions minutes are limited.
+macOS is parked there as well (repo variable `DIESL_MACOS=true`) and has no local script.
+
+## Linux
 
 ```sh
-sudo systemctl start docker               # docker is installed but not enabled on this PC; stop it again afterwards
-scripts/build-linux-release.sh            # Ubuntu 24.04 container: tests, then dist/linux
-scripts/publish-downloads.sh --from dist/linux
+scripts/build-linux-release.sh [version]      # default version: YYYY-MM-DD-<commit>; JOBS=n for the compile jobs
 ```
 
-The container is needed for portability: a build made straight on CachyOS needs glibc 2.44 and would not load on
-Ubuntu or Debian. The zips carry `install.sh` (packaging/linux), which installs and updates for the user.
+It builds in an Ubuntu 24.04 container (docker or podman): a build made straight on a rolling distribution needs its
+newer glibc and would not load elsewhere. The container's glibc 2.38 runs on Ubuntu 24.04, Debian 13, Fedora 39 and
+newer. The build tree stays in `build-linux-release/`, so the next run is incremental (about 20 minutes from scratch
+with 4 jobs). The binaries need a CPU with AVX2 (`DIESL_ARCH_FLAGS`).
 
-## Windows (a Windows PC, by hand)
+## Windows
 
 Once: Visual Studio 2022 or its Build Tools with "Desktop development with C++", CMake, Ninja, Git, Python 3 and Inno
-Setup 6 or 7 (`winget install Kitware.CMake Ninja-build.Ninja Git.Git Python.Python.3.13 JRSoftware.InnoSetup`), and
-the repo cloned with `git clone --recursive`. Then, in PowerShell in the repo (no Developer prompt needed, the script
-finds Visual Studio itself):
+Setup 6 or 7:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build-windows-release.ps1            # build, tests, dist\windows
-powershell -ExecutionPolicy Bypass -File scripts\build-windows-release.ps1 -Publish   # + copy to the server, deploy
+winget install Kitware.CMake Ninja-build.Ninja Git.Git Python.Python.3.13 JRSoftware.InnoSetup
+git clone --recursive <repo url>
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned      # PowerShell's default blocks every script
 ```
 
-`-Publish` needs passwordless SSH from that PC to `nikolas@nikolas-debian` (`-Server` picks another login); without
-it, copy `dist\windows` to the Linux PC and run `scripts/publish-downloads.sh --from <folder>`. The build tree stays
-in `build-windows-release\`, so the next run is incremental. Written on Linux and not run on Windows yet: the first
-run may need a fix or two.
+Then in PowerShell in the repo (the script finds Visual Studio itself, no Developer prompt needed):
 
-The site follows by itself: with a Windows manifest the download page gets a system switch and the installer button,
-the install page a Windows section, and the "Linux only" sentence goes. The other pages (home, music overview, plugin
-pages, CV) say "Linux" in plain text; update them by hand then.
+```powershell
+.\scripts\build-windows-release.ps1 [-Version <text>] [-Jobs <n>]
+```
 
-That gives `dist\windows` with the zips, `diesl-audio-windows-setup.exe` (Inno Setup: one component per plugin, all
-ticked; VST3 into Common Files\VST3, the standalone apps into Program Files\Diesl Audio; the same app id every time,
-so a newer installer updates in place) and `manifest.json`. Copy the folder to Linux (or the server) and run
-`scripts/publish-downloads.sh --from <folder>`.
+The build tree stays in `build-windows-release\`. The script was written on Linux and has not run on Windows yet: the
+first run may need a fix or two.
 
-The installer is not signed yet, so Windows SmartScreen asks once ("More info > Run anyway"); the install page says
-so. Cloudflare takes files up to 25 MiB: the solid-compressed installer of all plugins should land around 22-23 MiB
-(the Linux binaries compress to 22.6 MiB that way). If it grows over, split it (stacks / the rest).
+The installer is not signed, so Windows SmartScreen asks once ("More info > Run anyway"). The download page takes
+files up to 25 MiB: the solid-compressed installer of all plugins should land around 22-23 MiB (the Linux binaries
+compress to 22.6 MiB that way); the script warns when it grows over.
 
 ## Version
 
-Use `YYYY-MM-DD-<commit>` for now (what the scripts default to); it shows in the zips' README and on the page, and
-the page uses it to bust the cache.
+`YYYY-MM-DD-<commit>` unless given; it shows in the zips' README and in `manifest.json`.
+
+## Tests with windows
+
+Some tests (pluginval's editor tests, standalone apps) open windows. On a KDE desktop run them through
+`scripts/headless.sh <command>`, an invisible display that ends with the command; elsewhere pass pluginval
+`--skip-gui-tests`.

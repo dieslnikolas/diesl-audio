@@ -1,19 +1,15 @@
 # Builds the Windows release on a Windows PC: all plugins (VST3 + the stacks' standalone apps), the tests, one zip per
 # plugin and the installer (Inno Setup) in dist\windows. The Windows twin of scripts/build-linux-release.sh.
 #
-#   powershell -ExecutionPolicy Bypass -File scripts\build-windows-release.ps1
-#   powershell -ExecutionPolicy Bypass -File scripts\build-windows-release.ps1 -Publish
+#   .\scripts\build-windows-release.ps1 [-Version <text>] [-Jobs <n>]
 #
-# -Publish also copies dist\windows to the home server (~/Developing/Moje/diesl-downloads/windows) and deploys
-# diesl.cz, like scripts/publish-downloads.sh --from + npm run deploy. It needs passwordless SSH to -Server.
-# Without it, copy dist\windows to the Linux PC and run scripts/publish-downloads.sh --from <folder> there.
+# PowerShell runs local scripts once the user allows it (Windows' default blocks every script):
+#   Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 #
 # Needs once (docs/release.md): Visual Studio 2022 or its Build Tools with "Desktop development with C++", CMake,
 # Ninja, Git, Python 3 and Inno Setup 6 or 7; the repo cloned with `git clone --recursive`.
 # Opens no windows; the tests run in this console.
 param(
-    [switch]$Publish,
-    [string]$Server = "nikolas@nikolas-debian.tail907e3f.ts.net",
     [string]$Version = "",
     [int]$Jobs = 0
 )
@@ -72,18 +68,3 @@ $setup = (Get-Item dist\windows\diesl-audio-windows-setup.exe).Length / 1MB
 if ($setup -gt 25) { Write-Warning ("installer is {0:N1} MiB, Cloudflare takes 25 MiB at most: split it (docs/release.md)" -f $setup) }
 Write-Host ("== dist\windows ready in {0:N0} min, installer {1:N1} MiB" -f ((Get-Date) - $started).TotalMinutes, $setup)
 
-# --- publish ----------------------------------------------------------------------------------------------------------
-if (-not $Publish) {
-    Write-Host "Publish: copy dist\windows to the Linux PC and run scripts/publish-downloads.sh --from <folder>,"
-    Write-Host "or run this script again with -Publish."
-    exit 0
-}
-Need ssh "Windows' OpenSSH client is needed for -Publish."
-$dest = "Developing/Moje/diesl-downloads/windows"
-ssh -o BatchMode=yes $Server "rm -rf ~/$dest.new && mkdir -p ~/$dest.new"
-if ($LASTEXITCODE) { throw "no passwordless SSH to $Server" }
-scp -q -r dist\windows\* "${Server}:$dest.new/"
-if ($LASTEXITCODE) { throw "copy failed" }
-ssh $Server "rm -f ~/$dest.new/*.iss && rm -rf ~/$dest && mv ~/$dest.new ~/$dest && cd ~/Developing/Moje/diesl-web && git pull -q --ff-only && npm run deploy"
-if ($LASTEXITCODE) { throw "deploy failed" }
-Write-Host "Released: https://diesl.cz/en/music/download/"

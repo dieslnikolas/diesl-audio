@@ -1,6 +1,6 @@
 # Builds all plugins on Linux, Windows (MSVC) and macOS (universal arm64 + x86_64), runs the test suite and
 # pluginval, and uploads one zip per OS plus the per-plugin zips for the download page on diesl.cz
-# (artifact downloads-<os>, published by scripts/publish-downloads.sh). Manual only (Actions > Build > Run workflow,
+# (artifact downloads-<os>, docs/release.md). Manual only (Actions > Build > Run workflow,
 # Linux only by default) or on a pushed v* tag (all three): the repo is private and macOS minutes count ten times,
 # so it does not run on every push. A tag also creates a draft GitHub release with the three zips attached.
 name: Build

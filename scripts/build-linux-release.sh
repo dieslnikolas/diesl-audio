@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Linux release locally, without GitHub, in an Ubuntu 24.04 container: binaries built on this machine
 # (CachyOS, glibc 2.44) would not load on most other distributions, the container's glibc 2.38 runs on Ubuntu 24.04,
-# Debian 13, Fedora 39 and newer. Output: dist/linux (zips + manifest.json), then
-#   scripts/publish-downloads.sh --from dist/linux
+# Debian 13, Fedora 39 and newer. Output: dist/linux (zips + manifest.json, see scripts/package-plugins.py).
 #
 #   scripts/build-linux-release.sh [version]      (default: YYYY-MM-DD-<commit>)
 #   JOBS=3 scripts/build-linux-release.sh         how many compile jobs (default 4, keep the PC usable)
@@ -35,4 +34,4 @@ nice -n 19 "$engine" run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -v "$P
   rm -rf dist/linux
   python3 scripts/package-plugins.py build-linux-release dist/linux linux '$version'
 "
-echo "dist/linux ready ($version). Publish: scripts/publish-downloads.sh --from dist/linux"
+echo "dist/linux ready ($version)."
