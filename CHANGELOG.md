@@ -9,9 +9,11 @@
   2026-12-10, and in public certificate logs anyway) and home-directory paths in old presets; the history stays as it is.
 - **About says AGPLv3.** The About box of every plugin (shared chrome, AmpStack, the chain plugins) names the licence and
   links the source repository.
-- **Windows release on GitHub.** `.github/workflows/windows-release.yml` runs `build-windows-release.ps1` on a GitHub
-  runner (free now that the repo is public) and uploads the zips and the installer; the installer is not signed yet
-  (#41).
+- **Windows is out.** `.github/workflows/windows-release.yml` runs `build-windows-release.ps1` on a GitHub runner (free
+  now that the repo is public, about 50 min) and uploads the zips and the installer. The first Windows release,
+  2026-12-12-4a23797 (25 plugins, a 12.2 MiB installer, 235 tests pass on Windows), is live on diesl.cz and tagged.
+  Not signed yet, so SmartScreen asks once (#41). Two fixes it took: `NOMINMAX` on Windows (windows.h's min / max
+  macros broke NAM's resampler headers) and a test that expected `/` in a path.
 - **Release tags.** Every published build gets a git tag named like its version; the first one, `2026-12-10-34d29a6`,
   is tagged. See docs/release.md.
 - **Short README.** The README is now a page: what it is, the link to diesl.cz/en/music, the licence, bugs, how to build. The
