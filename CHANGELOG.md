@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-12
+
+- **Licence: AGPLv3.** `LICENSE` added and the README Licensing section decided (JUCE 8 is used under its AGPLv3
+  option, so the plugins are AGPLv3, source = this repository at the release tag). Pull requests are not accepted, so
+  the code keeps a single copyright holder. Before the repository goes public the history was scanned for tokens, keys
+  and server details: nothing found, only home-directory paths in old test presets.
+
 ## 2026-12-09
 
 - **Installing and updating.** The Linux zips carry `install.sh`: it puts the VST3 into `~/.vst3` and the standalone

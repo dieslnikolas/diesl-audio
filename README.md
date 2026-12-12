@@ -307,9 +307,13 @@ A local macOS universal build: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=
 
 ## Licensing
 
-Not decided yet. JUCE 8 is available under AGPLv3 (or a commercial licence), so a public release of these
-plugins would be AGPLv3. Neural Amp Modeler core is MIT. Signalsmith Stretch and Linear (MIT) are used only by the
-pitch A/B render tool in the tests, not by the plugins.
+Diesl Audio is free software under the **GNU Affero General Public License v3** (see [LICENSE](LICENSE)). The
+plugins are built on JUCE 8, which is offered under AGPLv3 or a paid commercial licence; this project uses the AGPLv3
+option. Everyone who gets a plugin may also get its source, change it and pass it on under the same licence. The source
+of every release is this repository, at the release's tag. Neural Amp Modeler core is MIT. Signalsmith Stretch and
+Linear (MIT) are used only by the pitch A/B render tool in the tests, not by the plugins.
+
+This is a one-person project: bug reports and ideas are welcome as issues, pull requests are not accepted.
 
 Diesl Drums' kit, DRSKit 2.1 by the DrumGizmo team (drumgizmo.org), is under Creative Commons Attribution 4.0: free
 to use, also in commercial music, and to pass on, as long as it is credited ("Drums: DRSKit by DrumGizmo") wherever
