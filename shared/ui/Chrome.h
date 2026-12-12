@@ -83,6 +83,7 @@ namespace chrome
         juce::String text;
         text << pluginName << " " << dieslVersion << "\n\n" << description << "\n\n"
              << "Diesl Audio - plugins for songs, made by Nikolas Diesl.\n" << website << "\n\n"
+             << "Free software under the GNU AGPLv3. Source: " << github << "\n\n"
              << "Hover over any control: the line at the bottom of the window says what it does.";
         juce::AlertWindow::showAsync (juce::MessageBoxOptions()
                                           .withIconType (juce::MessageBoxIconType::InfoIcon)

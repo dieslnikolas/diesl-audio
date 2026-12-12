@@ -301,6 +301,7 @@ private:
                     showText ("About", processor.getSpec().name + " " + processor.getSpec().version + " by Diesl Audio\n\n"
                               + processor.getSpec().description + "\n\nChain: " + blocks.joinIntoString (", ") + ".\n\n"
                               "Built on JUCE. The same blocks are plugins of their own (Diesl Gate, Comp, EQ, ...).\n"
+                              "Free software under the GNU AGPLv3. Source: https://github.com/dieslnikolas/diesl-audio\n"
                               "Presets: " + processor.getPresets().getUserDirectory().getParentDirectory().getFullPathName() + "\n"
                               "Settings: " + processor.settings().getFile().getFullPathName());
                     break;

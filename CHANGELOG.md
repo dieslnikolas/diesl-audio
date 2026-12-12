@@ -6,6 +6,8 @@
   option, so the plugins are AGPLv3, source = this repository at the release tag). Pull requests are not accepted, so
   the code keeps a single copyright holder. Before the repository goes public the history was scanned for tokens, keys
   and server details: nothing found, only home-directory paths in old test presets.
+- **About says AGPLv3.** The About box of every plugin (shared chrome, AmpStack, the chain plugins) names the licence and
+  links the source repository. Text only; not built or installed yet.
 
 ## 2026-12-09
 

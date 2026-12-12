@@ -261,6 +261,7 @@ void HeaderBar::showMainMenu()
                           "A native Linux guitar rig: NAM captures, pedal, cab IR, dynamics, EQ, doubler, delay,\n"
                           "reverb, bass sim and a tuner.\n\n"
                           "Built on JUCE and Neural Amp Modeler core (Steven Atkinson, MIT).\n"
+                          "Free software under the GNU AGPLv3. Source: https://github.com/dieslnikolas/diesl-audio\n"
                           "Presets: " + PresetManager::defaultDirectory().getFullPathName() + "\n"
                           "Settings: " + Library::defaultSettingsFile().getFullPathName());
                 break;
