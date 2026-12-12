@@ -8,6 +8,8 @@
   and server details: nothing found, only home-directory paths in old test presets.
 - **About says AGPLv3.** The About box of every plugin (shared chrome, AmpStack, the chain plugins) names the licence and
   links the source repository. Text only; not built or installed yet.
+- **Short README.** The README is now a page: what it is, the link to diesl.cz/music, the licence, bugs, how to build. The
+  long one (plugin by plugin, tests, builds) moved to `docs/developing.md`.
 
 ## 2026-12-09
 
@@ -559,7 +561,7 @@
   EVH 5150 III flavours) show no Gain knob.
 - Builds for Windows and macOS: a GitHub Actions workflow builds all four plugins on Linux, Windows (MSVC) and
   macOS (universal arm64 + x86_64) as VST3, LV2, standalone and AU (macOS), runs the tests and pluginval, and
-  uploads a zip per OS. Run it by hand or push a `v*` tag (that also drafts a release); see README > Builds.
+  uploads a zip per OS. Run it by hand or push a `v*` tag (that also drafts a release); see docs/developing.md > Builds.
 - The CMake build is portable now: AU only on macOS, MSVC gets `/utf-8 /bigobj`, macOS targets 11.0, and the
   changelog for "What's new" is compiled in as bytes (MSVC refuses string literals over 16 KB).
 - Latency in the header (LAT x ms, third line under CPU / RAM); hovering it lists what it is made of: a
