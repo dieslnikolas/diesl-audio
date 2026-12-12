@@ -13,7 +13,6 @@ Everything here builds and runs natively on Linux, no Wine or yabridge.
 | `plugins/bassstack/` | **BassStack** - the bass rig (DI blend, NAM bass amp, cab, comp, drive, octave) |
 | `plugins/modules/` | **Diesl Gate**, **Comp**, **EQ**, **De-esser**, **Pitch**, **Doubler**, **Delay**, **Reverb** - the blocks as plugins of their own |
 | `shared/` | Code shared by all plugins: effect modules, DSP helpers, look and feel, widgets |
-| `reaper/scripts/` | Reaper scripts (none yet) |
 | `plugins/ampstack/presets/` | Genre presets (copies of what the generator installs) |
 | `docs/` | Guides and screenshots |
 | `scripts/` | Build and install helpers |
@@ -257,12 +256,6 @@ Measured on the DI at -12 / -5 / -2 / +12 (pitch wobble between 20 ms frames): 2
 under 3 cents, CPU about 0.2 % of a core. Signalsmith Stretch (MIT, a phase vocoder) is as clean only with 120 ms
 blocks (120 ms latency); at 60 ms it drifts up to 7 cents and smears chords. Held notes float 4-30 ms behind; chords
 at large intervals get a slight chorus, like the hardware.
-
-## Reaper
-
-`reaper/scripts/new-synthwave-song`: the action **Diesl: New synthwave song** starts a song with the Diesl plugins
-(warm 80s or darksynth): tracks on their presets, a gated reverb return, tape on the folder, tempo and a 4-bar MIDI
-loop. Install notes in its README.
 
 ## Build
 

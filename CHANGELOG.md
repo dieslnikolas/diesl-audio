@@ -11,6 +11,8 @@
 - **Short README.** The README is now a page: what it is, the link to diesl.cz/en/music, the licence, bugs, how to build. The
   long one (plugin by plugin, tests, builds) moved to `docs/developing.md`.
   It also lists every plugin with a link to its page on diesl.cz.
+- **Reaper script moved out.** "Diesl: New synthwave song" now lives in the owner's machine-setup repo with his other
+  Reaper scripts; this repository holds the plugins only.
 
 ## 2026-12-09
 
