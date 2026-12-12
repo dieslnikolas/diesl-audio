@@ -4,10 +4,13 @@
 
 - **Licence: AGPLv3.** `LICENSE` added and the README Licensing section decided (JUCE 8 is used under its AGPLv3
   option, so the plugins are AGPLv3, source = this repository at the release tag). Pull requests are not accepted, so
-  the code keeps a single copyright holder. Before the repository goes public the history was scanned for tokens, keys
-  and server details: nothing found, only home-directory paths in old test presets.
+  the code keeps a single copyright holder. Before the repository went public the whole history was scanned for
+  tokens, keys and passwords: none. Old commits still name the home server's tailnet address (out of the tree since
+  2026-12-10, and in public certificate logs anyway) and home-directory paths in old presets; the history stays as it is.
 - **About says AGPLv3.** The About box of every plugin (shared chrome, AmpStack, the chain plugins) names the licence and
   links the source repository.
+- **Release tags.** Every published build gets a git tag named like its version; the first one, `2026-12-10-34d29a6`,
+  is tagged. See docs/release.md.
 - **Short README.** The README is now a page: what it is, the link to diesl.cz/en/music, the licence, bugs, how to build. The
   long one (plugin by plugin, tests, builds) moved to `docs/developing.md`.
   It also lists every plugin with a link to its page on diesl.cz.

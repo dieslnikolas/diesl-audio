@@ -12,7 +12,13 @@ and packs the result with `scripts/package-plugins.py` into `dist/<os>/`:
 
 Publishing the packages (the download page on diesl.cz) is not part of this repository.
 
-The GitHub workflow (`.github/workflows/build.yml`) is disabled: the repo is private and Actions minutes are limited.
+Every published build gets a git tag named like its version (`YYYY-MM-DD-<commit>`) on the commit it was built from:
+the AGPLv3 promises the source of each release, and the tag is where it is. The publishing side (diesl-web's
+`release-linux.sh`) tags and pushes it; a build published another way is tagged by hand:
+`git tag -a <version> <commit> -m "Release <version>" && git push origin <version>`.
+
+The GitHub workflow (`.github/workflows/build.yml`) is disabled for now (it was off while the repo was private and
+Actions minutes were paid; see #11 and #41 for turning it on).
 macOS is parked there as well (repo variable `DIESL_MACOS=true`) and has no local script.
 
 ## Linux
