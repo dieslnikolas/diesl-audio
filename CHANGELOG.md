@@ -9,6 +9,9 @@
   2026-12-10, and in public certificate logs anyway) and home-directory paths in old presets; the history stays as it is.
 - **About says AGPLv3.** The About box of every plugin (shared chrome, AmpStack, the chain plugins) names the licence and
   links the source repository.
+- **Windows release on GitHub.** `.github/workflows/windows-release.yml` runs `build-windows-release.ps1` on a GitHub
+  runner (free now that the repo is public) and uploads the zips and the installer; the installer is not signed yet
+  (#41).
 - **Release tags.** Every published build gets a git tag named like its version; the first one, `2026-12-10-34d29a6`,
   is tagged. See docs/release.md.
 - **Short README.** The README is now a page: what it is, the link to diesl.cz/en/music, the licence, bugs, how to build. The

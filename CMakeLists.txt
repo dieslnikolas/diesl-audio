@@ -25,6 +25,10 @@ set(DIESL_ARCH_FLAGS "${_diesl_arch}" CACHE STRING "Architecture flags for DSP c
 set(DIESL_OPT_FLAGS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O3>")
 # MSVC: the sources are UTF-8, and the Eigen-heavy files need more object sections than the default.
 set(DIESL_MSVC_FLAGS "$<$<CXX_COMPILER_ID:MSVC>:/utf-8;/bigobj>")
+# Windows: windows.h must not define the min / max macros, they break std::min( in NAM's resampler headers.
+if(WIN32)
+  add_compile_definitions(NOMINMAX)
+endif()
 
 # Plugin formats; Audio Unit only exists on macOS.
 # Plugin formats (2026-11-26: LV2 dropped, Reaper and most hosts take VST3). The stacks (AmpStack, VoxStack) also

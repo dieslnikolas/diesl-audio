@@ -34,6 +34,12 @@ with 4 jobs). The binaries need a CPU with AVX2 (`DIESL_ARCH_FLAGS`).
 
 ## Windows
 
+Without a Windows PC: Actions > **Windows release** > Run workflow (`gh workflow run windows-release.yml`) runs the
+same script on a GitHub runner (free for the public repo) and uploads `dist\windows` as the artifact `windows-release`
+(`gh run download <run-id> -n windows-release -D dist/windows`). Then publish it like the Linux build and tag the commit.
+
+On a Windows PC:
+
 Once: Visual Studio 2022 or its Build Tools with "Desktop development with C++", CMake, Ninja, Git, Python 3 and Inno
 Setup 6 or 7:
 
@@ -49,8 +55,7 @@ Then in PowerShell in the repo (the script finds Visual Studio itself, no Develo
 .\scripts\build-windows-release.ps1 [-Version <text>] [-Jobs <n>]
 ```
 
-The build tree stays in `build-windows-release\`. The script was written on Linux and has not run on Windows yet: the
-first run may need a fix or two.
+The build tree stays in `build-windows-release\`.
 
 The installer is not signed, so Windows SmartScreen asks once ("More info > Run anyway"). The download page takes
 files up to 25 MiB: the solid-compressed installer of all plugins should land around 22-23 MiB (the Linux binaries
