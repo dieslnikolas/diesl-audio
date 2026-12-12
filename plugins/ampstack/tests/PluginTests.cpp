@@ -1547,7 +1547,7 @@ TEST ("library panel: shows a pack as one row, picking it loads a step")
     int packRow = -1, notesRow = -1, packRows = 0;
     for (int row = 0; row < model->getNumRows(); ++row)
     {
-        const auto tip = model->getTooltipForRow (row);
+        const auto tip = model->getTooltipForRow (row).replaceCharacter ('\\', '/'); // Windows paths use backslashes
         if (tip.contains ("A pack of 4 captures") && tip.contains ("Panel Pack"))
         {
             packRow = row;
