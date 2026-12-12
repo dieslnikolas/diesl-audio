@@ -5,6 +5,16 @@ mixing tools. VST3 and standalone, built natively for Linux (Windows and macOS l
 
 **Plugins, screenshots, downloads and install guide: [diesl.cz/en/music](https://diesl.cz/en/music/)**
 
+## Plugins
+
+- **Rigs:** [AmpStack](https://diesl.cz/en/music/plugins/ampstack/), [VoxStack](https://diesl.cz/en/music/plugins/voxstack/), [BassStack](https://diesl.cz/en/music/plugins/bassstack/)
+- **Instruments:** [Synth](https://diesl.cz/en/music/plugins/synth/), [Drums](https://diesl.cz/en/music/plugins/drums/)
+- **Mix:** [EQ](https://diesl.cz/en/music/plugins/eq/), [Comp](https://diesl.cz/en/music/plugins/comp/), [Limiter](https://diesl.cz/en/music/plugins/limiter/), [Gate](https://diesl.cz/en/music/plugins/gate/), [Mix](https://diesl.cz/en/music/plugins/mix/), [Space](https://diesl.cz/en/music/plugins/space/), [Drum Bus](https://diesl.cz/en/music/plugins/drum-bus/)
+- **Voice:** [De-esser](https://diesl.cz/en/music/plugins/de-esser/), [Tune](https://diesl.cz/en/music/plugins/tune/), [Pitch](https://diesl.cz/en/music/plugins/pitch/), [Vocoder](https://diesl.cz/en/music/plugins/vocoder/)
+- **Space:** [Reverb](https://diesl.cz/en/music/plugins/reverb/), [Delay](https://diesl.cz/en/music/plugins/delay/), [Doubler](https://diesl.cz/en/music/plugins/doubler/)
+- **Colour:** [Chorus](https://diesl.cz/en/music/plugins/chorus/), [Saturation](https://diesl.cz/en/music/plugins/saturation/), [Tape](https://diesl.cz/en/music/plugins/tape/), [Bitcrush](https://diesl.cz/en/music/plugins/bitcrush/)
+- **Tools:** [Key](https://diesl.cz/en/music/plugins/key/), [Tuner](https://diesl.cz/en/music/plugins/tuner/)
+
 ## Licence
 
 Free software under the **GNU Affero General Public License v3** (see [LICENSE](LICENSE)). The plugins are built on

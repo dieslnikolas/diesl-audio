@@ -10,6 +10,7 @@
   links the source repository. Text only; not built or installed yet.
 - **Short README.** The README is now a page: what it is, the link to diesl.cz/en/music, the licence, bugs, how to build. The
   long one (plugin by plugin, tests, builds) moved to `docs/developing.md`.
+  It also lists every plugin with a link to its page on diesl.cz.
 
 ## 2026-12-09
 
