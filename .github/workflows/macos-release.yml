@@ -1,0 +1,37 @@
+# The macOS release on a GitHub runner: scripts/build-macos-release.sh (every plugin for Apple Silicon, the tests, an
+# ad-hoc signature, one zip per plugin with install.sh), uploaded as the artifact macos-release (dist/macos, with
+# manifest.json for the download page). Manual only: Actions > macOS release > Run workflow, or
+# `gh workflow run macos-release.yml`. Not signed or notarised by Apple (no Developer ID).
+name: macOS release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-release
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # nam-core brings Eigen and AudioDSPTools as submodules of its own.
+          submodules: recursive
+
+      - name: Tools (Ninja)
+        run: command -v ninja || brew install ninja
+
+      - name: Build, test and pack
+        run: scripts/build-macos-release.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          path: dist/macos
+          if-no-files-found: error

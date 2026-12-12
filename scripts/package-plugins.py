@@ -11,7 +11,7 @@ Each zip holds the plugin under one top folder, so the page can merge the ticked
     Diesl Audio/Standalone/<Plugin>        (where the plugin has one; .exe on Windows, .app on macOS)
     Diesl Audio/AU/<Plugin>.component      (macOS)
     Diesl Audio/README.txt                 (the same in every zip, so the merged zip keeps one)
-    Diesl Audio/install.sh                 (Linux: installs / updates / removes for the user, packaging/linux)
+    Diesl Audio/install.sh                 (Linux and macOS: installs / updates / removes for the user, packaging/<os>)
 Binaries are stripped on Linux (the debug symbols are most of the size). Next to the zips it writes manifest.json:
 {"version", "built", "os", "files": {"<slug>": {"file", "bytes", "name"}}, "installer": {"file", "bytes"} (Windows)};
 the slug is the plugin's page on
@@ -54,10 +54,18 @@ C:\\Program Files\\Common Files\\VST3 and rescan the plugins in your DAW; the st
 
 More: https://diesl.cz/en/music/install/
 """,
-    "macos": """Diesl Audio {version} for macOS
+    "macos": """Diesl Audio {version} for macOS (Apple Silicon)
 
-Copy VST3/*.vst3 into ~/Library/Audio/Plug-Ins/VST3 and AU/*.component into ~/Library/Audio/Plug-Ins/Components,
-then rescan the plugins in your DAW. More: https://diesl.cz/en/music/install/
+Free audio plugins by Nikolas Diesl: https://diesl.cz/en/music/
+
+Install or update: open Terminal in this folder and run  sh install.sh
+  VST3 go to ~/Library/Audio/Plug-Ins/VST3, AU to ~/Library/Audio/Plug-Ins/Components, the standalone apps to
+  ~/Applications. No admin password needed. sh install.sh --uninstall removes them again.
+The plugins are not signed by Apple yet: macOS blocks them as downloaded, and install.sh lifts that block from the
+copies it installs. Copying them by hand works too, then run: xattr -dr com.apple.quarantine <the copied bundle>
+Needs a Mac with Apple Silicon (M1 or newer) and macOS 11 or newer.
+
+More: https://diesl.cz/en/music/install/
 """,
 }
 README_TAIL = """
@@ -216,8 +224,8 @@ def main() -> int:
                 info = zipfile.ZipInfo(f"{TOP}/README.txt", date_time=(2026, 1, 1, 0, 0, 0))
                 info.external_attr = 0o644 << 16
                 z.writestr(info, README[target].format(version=version) + README_TAIL)
-                if target == "linux":
-                    add_tree(z, REPO / "packaging/linux/install.sh", f"{TOP}/install.sh")
+                if target in ("linux", "macos"):
+                    add_tree(z, REPO / f"packaging/{target}/install.sh", f"{TOP}/install.sh")
                 for fmt, dst in staged:
                     add_tree(z, dst, f"{TOP}/{fmt}/{dst.name}")
             size = zip_path.stat().st_size
