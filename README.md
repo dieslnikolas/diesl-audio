@@ -3,7 +3,7 @@
 Audio plugins for songs, made by Nikolas Diesl: guitar, bass and vocal rigs, a drum machine, a synth and a set of
 mixing tools. VST3 and standalone, built natively for Linux (Windows and macOS later), no Wine or yabridge.
 
-**Plugins, screenshots, downloads and install guide: [diesl.cz/music](https://diesl.cz/music)**
+**Plugins, screenshots, downloads and install guide: [diesl.cz/en/music](https://diesl.cz/en/music/)**
 
 ## Licence
 

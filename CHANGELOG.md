@@ -8,7 +8,7 @@
   and server details: nothing found, only home-directory paths in old test presets.
 - **About says AGPLv3.** The About box of every plugin (shared chrome, AmpStack, the chain plugins) names the licence and
   links the source repository. Text only; not built or installed yet.
-- **Short README.** The README is now a page: what it is, the link to diesl.cz/music, the licence, bugs, how to build. The
+- **Short README.** The README is now a page: what it is, the link to diesl.cz/en/music, the licence, bugs, how to build. The
   long one (plugin by plugin, tests, builds) moved to `docs/developing.md`.
 
 ## 2026-12-09
