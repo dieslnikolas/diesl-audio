@@ -37,7 +37,6 @@ juce_add_plugin(AmpStack
   PLUGIN_MANUFACTURER_CODE Dsla
   PLUGIN_CODE Amps
   FORMATS ${DIESL_PLUGIN_FORMATS}
-  LV2URI "https://music.dieslnikolas.cz/plugins/ampstack"
   IS_SYNTH FALSE
   NEEDS_MIDI_INPUT FALSE
   NEEDS_MIDI_OUTPUT FALSE

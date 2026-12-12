@@ -43,5 +43,5 @@ cd diesl-audio
 scripts/deploy.sh        # build, run the tests, install to ~/.vst3 and ~/.local/bin
 ```
 
-More (every plugin, tests, release builds, packaging): [docs/developing.md](docs/developing.md) and
-[docs/release.md](docs/release.md).
+More: [docs/plugins.md](docs/plugins.md) (every plugin in detail, host routing), [docs/developing.md](docs/developing.md)
+(code layout, tests) and [docs/release.md](docs/release.md) (release builds, packaging).

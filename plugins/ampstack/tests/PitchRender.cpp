@@ -356,8 +356,13 @@ TEST ("pitch render: A/B files and measurements (AMPSTACK_PITCH_RENDER)")
     const auto outDir = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_PITCH_RENDER", {});
     if (outDir.isEmpty())
         return;
-    const auto diPath = juce::SystemStats::getEnvironmentVariable (
-        "AMPSTACK_PITCH_DI", "/home/nikolas/Music/Reaper/AB - bass from guitar/0 guitar DI (source).wav");
+    // A mono guitar DI recording to shift (any WAV file).
+    const auto diPath = juce::SystemStats::getEnvironmentVariable ("AMPSTACK_PITCH_DI", {});
+    if (diPath.isEmpty())
+    {
+        std::printf ("\nAMPSTACK_PITCH_RENDER needs AMPSTACK_PITCH_DI=<guitar DI .wav>, skipped.\n");
+        return;
+    }
     const auto di = loadMono (juce::File (diPath));
     CHECK (! di.empty());
     if (di.empty())

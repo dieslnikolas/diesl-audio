@@ -13,6 +13,13 @@
   It also lists every plugin with a link to its page on diesl.cz.
 - **Reaper script moved out.** "Diesl: New synthwave song" now lives in the owner's machine-setup repo with his other
   Reaper scripts; this repository holds the plugins only.
+- **Repository tidy-up before going public.** The README's long tail split in two: `docs/plugins.md` (every plugin in
+  detail, host routing, the drum map) and `docs/developing.md` (code layout, modules, CPU, the pitch shifter, build,
+  tests, releases and CI, licence details; about 130 lines instead of 320, with the stale bits fixed: 25 plugins pass
+  pluginval, not four; CI is off only while the repo is private; the pitch shifter lives in `shared/modules/pitch`).
+  The unused LV2 URIs (old music.dieslnikolas.cz domain, LV2 is gone since 2026-11-26) are out of the CMake files.
+  The pitch A/B render test no longer defaults to a file in the owner's home: it needs `AMPSTACK_PITCH_DI` and says so.
+  The drum machine research note moved to the owner's notes. Not built yet.
 
 ## 2026-12-09
 

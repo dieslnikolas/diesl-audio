@@ -8,7 +8,6 @@ juce_add_plugin(VoxStack
   PLUGIN_MANUFACTURER_CODE Dsla
   PLUGIN_CODE Voxs
   FORMATS ${DIESL_PLUGIN_FORMATS}
-  LV2URI "https://music.dieslnikolas.cz/plugins/voxstack"
   IS_SYNTH FALSE
   NEEDS_MIDI_INPUT FALSE
   NEEDS_MIDI_OUTPUT FALSE

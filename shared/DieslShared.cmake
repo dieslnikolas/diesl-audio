@@ -123,7 +123,6 @@ function(diesl_add_module_plugin target)
     PLUGIN_MANUFACTURER_CODE Dsla
     PLUGIN_CODE ${ARG_CODE}
     FORMATS ${DIESL_MODULE_FORMATS}
-    LV2URI "https://music.dieslnikolas.cz/plugins/${_lower}"
     IS_SYNTH ${_synth}
     NEEDS_MIDI_INPUT ${_synth}
     NEEDS_MIDI_OUTPUT FALSE
