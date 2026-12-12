@@ -7,7 +7,7 @@
   the code keeps a single copyright holder. Before the repository goes public the history was scanned for tokens, keys
   and server details: nothing found, only home-directory paths in old test presets.
 - **About says AGPLv3.** The About box of every plugin (shared chrome, AmpStack, the chain plugins) names the licence and
-  links the source repository. Text only; not built or installed yet.
+  links the source repository.
 - **Short README.** The README is now a page: what it is, the link to diesl.cz/en/music, the licence, bugs, how to build. The
   long one (plugin by plugin, tests, builds) moved to `docs/developing.md`.
   It also lists every plugin with a link to its page on diesl.cz.
@@ -19,7 +19,7 @@
   pluginval, not four; CI is off only while the repo is private; the pitch shifter lives in `shared/modules/pitch`).
   The unused LV2 URIs (old music.dieslnikolas.cz domain, LV2 is gone since 2026-11-26) are out of the CMake files.
   The pitch A/B render test no longer defaults to a file in the owner's home: it needs `AMPSTACK_PITCH_DI` and says so.
-  The drum machine research note moved to the owner's notes. Not built yet.
+  The drum machine research note moved to the owner's notes.
 
 ## 2026-12-09
 
