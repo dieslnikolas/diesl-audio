@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-13
+
+- **macOS release, beta.** `.github/workflows/macos-release.yml` runs the new `scripts/build-macos-release.sh` on a
+  GitHub runner: Apple Silicon only, VST3 + AU + the standalone apps, `-dead_strip` and `strip -x` (a plugin went from
+  10.5 to 4.5 MB), an ad-hoc signature on every bundle, the tests, one zip per plugin. Not signed or notarised by Apple:
+  the zips carry `packaging/macos/install.sh` (`sh install.sh` in Terminal) which installs for the user and lifts the
+  download quarantine; the macOS README says so. First build 2026-12-13-a6a44b0, not tried on a real Mac yet.
+  docs/release.md has a macOS section.
+
 ## 2026-12-12
 
 - **Licence: AGPLv3.** `LICENSE` added and the README Licensing section decided (JUCE 8 is used under its AGPLv3
