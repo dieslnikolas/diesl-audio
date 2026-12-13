@@ -52,7 +52,7 @@ fi
 killall -9 AudioComponentRegistrar 2>/dev/null || true
 echo
 if [ "$mode" = install ]; then
-  echo "Done. Rescan the plugins in your DAW (Logic checks the Audio Units by itself on the next start)."
+  echo "Done. Rescan the plugins in your DAW."
 else
   echo "Removed. Presets, settings and sound kits stay."
 fi

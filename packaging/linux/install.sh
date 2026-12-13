@@ -77,7 +77,7 @@ if [ "$count" -eq 0 ]; then
 fi
 if [ "$mode" = install ]; then
   echo
-  echo "Done. Rescan the plugins in your DAW (Reaper: Options > Preferences > Plug-ins > VST > Re-scan)."
+  echo "Done. Rescan the plugins in your DAW."
   case ":$PATH:" in *":$bin:"*) ;; *) [ -d "$here/Standalone" ] && echo "Note: $bin is not in your PATH; the app menu entries work anyway." ;; esac
 else
   echo
