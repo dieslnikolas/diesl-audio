@@ -20,12 +20,16 @@ build=build-macos-release
 started=$SECONDS
 
 echo "== Diesl Audio $version for macOS ($jobs jobs)"
+# -dead_strip drops unreferenced code; the download page takes 25 MiB for the whole set.
 cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+  -DCMAKE_MODULE_LINKER_FLAGS=-Wl,-dead_strip -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-dead_strip -DCMAKE_EXE_LINKER_FLAGS=-Wl,-dead_strip \
   ${CMAKE_EXTRA:-}
 cmake --build "$build" --parallel "$jobs"
 
-# Ad-hoc signature over each whole bundle (the linker signs only the binary inside); inner code first.
+# Local symbols out (about a third of each binary, like the strip on Linux), then an ad-hoc signature over each whole
+# bundle (the linker signs only the binary inside). Stripping breaks a signature, so it comes first.
 while IFS= read -r -d '' bundle; do
+  find "$bundle/Contents/MacOS" -type f -perm -u+x -exec strip -x {} +
   codesign --force --deep --sign - "$bundle"
 done < <(find "$build/plugins" -path '*_artefacts/Release/*' \( -name '*.vst3' -o -name '*.component' -o -name '*.app' \) -prune -print0)
 
