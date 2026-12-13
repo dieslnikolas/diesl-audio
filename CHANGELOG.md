@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+- `packaging/{linux,macos}/install.sh` end with a plain "Rescan the plugins in your DAW" (no Reaper / Logic hints); in the
+  archives from the next build on. The macOS build 2026-12-13-a6a44b0 is published on diesl.cz and tagged.
 - **macOS release, beta.** `.github/workflows/macos-release.yml` runs the new `scripts/build-macos-release.sh` on a
   GitHub runner: Apple Silicon only, VST3 + AU + the standalone apps, `-dead_strip` and `strip -x` (a plugin went from
   10.5 to 4.5 MB), an ad-hoc signature on every bundle, the tests, one zip per plugin. Not signed or notarised by Apple:
